@@ -13,13 +13,13 @@ from models import HotelRoom, Author, Product, Customer, Purchase, Employee, Pro
 from fastapi.templating import Jinja2Templates
 
 templates = Jinja2Templates(directory="templates")
-from routers.payments import router as payments_router
-app.include_router(payments_router)
 import json
 app = FastAPI()
 
 from routers.auth import router as auth_router
+from routers.payments import router as payments_router
 app.include_router(auth_router)
+app.include_router(payments_router)
 cloudinary.config(
     cloud_name=os.environ.get("CLOUDINARY_CLOUD_NAME"),
     api_key=os.environ.get("CLOUDINARY_API_KEY"),
