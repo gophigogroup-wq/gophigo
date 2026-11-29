@@ -8,6 +8,8 @@ import base64
 from io import BytesIO
 from datetime import datetime, timedelta, timezone
 from security import hash_password, verify_and_upgrade_password, set_signed_cookie, get_signed_cookie
+from database import engine, run_safe_schema_migrations
+from models import HotelRoom, Author, Product, Customer, Purchase, Employee, ProductTrack, Review
 from fastapi.templating import Jinja2Templates
 
 templates = Jinja2Templates(directory="templates")
@@ -20,158 +22,11 @@ cloudinary.config(
     api_secret=os.environ.get("CLOUDINARY_API_SECRET")
 )
 
-database_url = os.environ.get("DATABASE_URL")
-if database_url:
-    if database_url.startswith("postgres://"):
-        database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
-    elif database_url.startswith("postgresql://"):
-        database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
-    sqlite_url = database_url
-else:
-    sqlite_url = "sqlite:///gophigo.db"
-engine = create_engine(sqlite_url)
-from sqlalchemy import text
-with engine.connect() as conn:
-    try:
-        conn.execute(text("ALTER TABLE author ADD COLUMN slug VARCHAR;"))
-        conn.commit()
-    except Exception:
-        pass
-    try:
-        conn.execute(text("ALTER TABLE author ADD COLUMN is_hidden BOOLEAN DEFAULT FALSE;"))
-        conn.commit()
-    except Exception:
-        pass
-    try:
-        conn.execute(text("ALTER TABLE purchase ADD COLUMN created_at TIMESTAMP;"))
-        conn.commit()
-    except Exception:
-        pass
-with engine.connect() as conn:
-    try:
-        conn.execute(text("ALTER TABLE purchase ADD COLUMN created_at TIMESTAMP;"))
-        conn.commit()
-    except Exception:
-        pass
-    try:
-        conn.execute(text("ALTER TABLE author ADD COLUMN book_id VARCHAR;"))
-        conn.commit()
-    except Exception:
-        pass  
-    try:
-        conn.execute(text("ALTER TABLE product ADD COLUMN religion VARCHAR;"))
-        conn.commit()
-    except Exception:
-        pass
-    try:
-        conn.execute(text("ALTER TABLE product ADD COLUMN year_of_study VARCHAR;"))
-        conn.commit()
-    except Exception:
-        pass
-    try:
-        conn.execute(text("ALTER TABLE product ADD COLUMN language VARCHAR;"))
-        conn.commit()
-    except Exception:
-        pass
-    try:
-        conn.execute(text("ALTER TABLE product ADD COLUMN sub_category VARCHAR;"))
-        conn.commit()
-    except Exception:
-        pass
+from database import engine, run_safe_schema_migrations
+from models import HotelRoom, Author, Product, Customer, Purchase, Employee, ProductTrack, Review
 
-    try:
-        conn.execute(text("ALTER TABLE product ADD COLUMN year_of_study VARCHAR;"))
-        conn.commit()
-    except Exception:
-        pass
-with engine.connect() as conn:
-    try:
-        conn.execute(text("ALTER TABLE product ADD COLUMN religion VARCHAR;"))
-        conn.commit()
-    except Exception:
-        pass
-    try:
-        conn.execute(text("ALTER TABLE product ADD COLUMN year_of_study VARCHAR;"))
-        conn.commit()
-    except Exception:
-        pass
-    try:
-        conn.execute(text("ALTER TABLE product ADD COLUMN language VARCHAR;"))
-        conn.commit()
-    except Exception:
-        pass
-    try:
-        conn.execute(text("ALTER TABLE product ADD COLUMN sub_category VARCHAR;"))
-        conn.commit()
-    except Exception:
-        pass
-with engine.connect() as conn:
-    try:
-        conn.execute(text("ALTER TABLE purchase ADD COLUMN snippe_ref VARCHAR;"))
-        conn.commit()
-    except Exception:
-        pass
-with engine.connect() as conn:
-     try:
-        conn.execute(text("ALTER TABLE purchase ADD COLUMN scanned BOOLEAN DEFAULT FALSE;"))
-        conn.commit()
-     except Exception:
-         pass
-with engine.connect() as conn:
-    for stmt in [
-        "ALTER TABLE product ADD COLUMN media_type VARCHAR;",
-        "ALTER TABLE product ADD COLUMN trailer_url VARCHAR;",
-        "ALTER TABLE product ADD COLUMN duration VARCHAR;",
-        "ALTER TABLE product ADD COLUMN cast_or_artist VARCHAR;",
-        "ALTER TABLE purchase ADD COLUMN amount_paid FLOAT;",
-        "ALTER TABLE purchase ADD COLUMN supporter_tier VARCHAR DEFAULT 'Standard';",
-    ]:
-        try:
-            conn.execute(text(stmt))
-            conn.commit()
-        except Exception:
-            pass
-with engine.connect() as conn:
-    for stmt in [
-        "ALTER TABLE purchase ADD COLUMN referrer_id INTEGER;",
-        "ALTER TABLE purchase ADD COLUMN referral_commission FLOAT DEFAULT 0.0;",
-    ]:
-        try:
-            conn.execute(text(stmt))
-            conn.commit()
-        except Exception:
-            pass  
-with engine.connect() as conn:
-    for stmt in [
-        "ALTER TABLE author ADD COLUMN phone_number VARCHAR;",
-        "ALTER TABLE author ADD COLUMN author_reg_no VARCHAR;",
-        "ALTER TABLE author ADD COLUMN nida_number VARCHAR;",
-        "ALTER TABLE author ADD COLUMN nida_doc_url VARCHAR;",
-        "ALTER TABLE author ADD COLUMN tin_number VARCHAR;",
-        "ALTER TABLE author ADD COLUMN tin_doc_url VARCHAR;",
-        "ALTER TABLE author ADD COLUMN kyc_status VARCHAR DEFAULT 'Pending Verification';",
-    ]:
-        try:
-            conn.execute(text(stmt))
-            conn.commit()
-        except Exception:
-            pass
-with engine.connect() as conn:
-    for stmt in [
-        "ALTER TABLE product ADD COLUMN region VARCHAR;",
-        "ALTER TABLE product ADD COLUMN district VARCHAR;",
-        "ALTER TABLE product ADD COLUMN venue_type VARCHAR;",
-        "ALTER TABLE product ADD COLUMN address VARCHAR;",
-        "ALTER TABLE purchase ADD COLUMN room_id INTEGER;",
-        "ALTER TABLE purchase ADD COLUMN check_in_date VARCHAR;",
-        "ALTER TABLE purchase ADD COLUMN nights INTEGER DEFAULT 1;",
-        "ALTER TABLE purchase ADD COLUMN rooms_booked INTEGER DEFAULT 1;",
-    ]:
-        try:
-            conn.execute(text(stmt))
-            conn.commit()
-        except Exception:
-            pass
+run_safe_schema_migrations()
+
 TZ_REGIONS_DISTRICTS = {
     "Arusha": ["Arusha City", "Arusha DC", "Karatu", "Longido", "Meru", "Monduli", "Ngorongoro"],
     "Dar es Salaam": ["Ilala", "Kigamboni", "Kinondoni", "Temeke", "Ubungo"],
@@ -206,101 +61,6 @@ TZ_REGIONS_DISTRICTS = {
     "Unguja Kusini": ["Kati", "Kusini"],
 }
 
-class HotelRoom(SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    product_id: int = Field(foreign_key="product.id")
-    room_type: str = Field(default="Normal")  # Suite, Executive, Normal, Restaurant Table/Package
-    rate_per_night: float = Field(default=0.0)
-    total_rooms: int = Field(default=1)
-    available_rooms: int = Field(default=1)
-    amenities: str | None = Field(default=None)
-
-class Author(SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    fullname: str; email: str; password: str; book_title: str
-    slug: str | None = Field(default=None, index=True) # NEW: For /book/the-book-title links
-    book_id: str | None = Field(default=None, index=True, unique=True)
-    ebook_price: float = Field(default=0.0); paperback_price: float = Field(default=0.0)
-    book_format: str = Field(default="Ebook"); membership_status: str = "Pending" 
-    book_status: str = Field(default="Pending Review"); reset_token: str | None = Field(default=None)
-    cover_image: str | None = Field(default=None); pdf_file: str | None = Field(default=None) 
-    is_read: bool = Field(default=False)
-    is_hidden: bool = Field(default=False) # NEW: For soft delete
-    phone_number: str | None = Field(default=None)
-    author_reg_no: str | None = Field(default=None, index=True, unique=True)  # e.g., GOP-AUTH-2026-0001
-    nida_number: str | None = Field(default=None)
-    nida_doc_url: str | None = Field(default=None)
-    tin_number: str | None = Field(default=None)
-    tin_doc_url: str | None = Field(default=None)
-    kyc_status: str = Field(default="Pending Verification")  # Pending Verification, Verified
-class Product(SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    author_id: int = Field(foreign_key="author.id") # Links to the Author/Seller
-    title: str
-    category: str = Field(default="Book") # Book, Newspaper, Manual, Ticket
-    institution: str | None = Field(default=None) # e.g., CBE, UDSM (for Manuals)
-    course_code: str | None = Field(default=None) # e.g., BUS 101 (for Manuals)
-    price: float = Field(default=0.0)
-    description: str | None = Field(default=None)
-    cover_image: str | None = Field(default=None)
-    file_url: str | None = Field(default=None) # The PDF or Audio/Video link
-    product_code: str | None = Field(default=None, index=True, unique=True) # e.g., GOP-2026-0001
-    status: str = Field(default="Approved") # Approved, Pending, Flagged
-    is_hidden: bool = Field(default=False)
-    religion: str | None = Field(default=None) 
-    sub_category: str | None = Field(default=None)
-    year_of_study: str | None = Field(default=None) # First Year, Second Year, etc.
-    language: str | None = Field(default=None)
-    media_type: str | None = Field(default=None)      # Single Track, Full Album / EP, Feature Movie, Series / Episode, Comedy / Podcast
-    trailer_url: str | None = Field(default=None)     # Free 30s audio hook or 60s video trailer
-    duration: str | None = Field(default=None)        # e.g., 3:45 or 1h 55m
-    cast_or_artist: str | None = Field(default=None)  # Featured artists or movie cast
-    region: str | None = Field(default=None)
-    district: str | None = Field(default=None)
-    venue_type: str | None = Field(default=None)  # Hotel, Lodge & Apartments, Restaurant
-    address: str | None = Field(default=None)
-    
-class Customer(SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    fullname: str; email: str; password: str; reset_token: str | None = Field(default=None)
-
-class Purchase(SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    customer_id: int; author_id: int; book_title: str
-    pdf_file: str | None = Field(default=None)
-    format_bought: str = Field(default="Ebook")
-    phone_number: str | None = Field(default=None)
-    region: str | None = Field(default=None)
-    shipping_address: str | None = Field(default=None)
-    reference: str | None = Field(default=None, index=True)
-    snippe_ref: str | None = Field(default=None)
-    scanned: bool = Field(default=False)
-    status: str = Field(default="pending")
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    amount_paid: float | None = Field(default=None)
-    supporter_tier: str | None = Field(default="Standard")
-    referrer_id: int | None = Field(default=None)
-    referral_commission: float = Field(default=0.0)
-    room_id: int | None = Field(default=None)
-    check_in_date: str | None = Field(default=None)
-    nights: int = Field(default=1)
-    rooms_booked: int = Field(default=1)
-    
-class Employee(SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    fullname: str; email: str; password: str; role: str 
-    must_change_password: bool = Field(default=True); reset_token: str | None = Field(default=None)
-class ProductTrack(SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    product_id: int = Field(foreign_key="product.id")
-    track_number: int = Field(default=1)
-    track_title: str
-    duration: str | None = Field(default=None)
-    file_url: str
-
-class Review(SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    author_id: int; customer_id: int; rating: int; comment: str
 SQLModel.metadata.create_all(engine)
 
 with Session(engine) as session:
