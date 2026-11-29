@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block title %}{{ author.fullname }}'s Dashboard — Gophigo{% endblock %}
+
+{% block content %}
+<div style="padding: 25px 0; text-align: center;">
+    <h2 style="color: #2c3e50; margin-bottom: 20px;">{{ author.fullname }}'s Dashboard</h2>
+
+    <div class="card" style="max-width: 640px; margin: 0 auto; text-align: center;">
+        <!-- KYC & Creator Profile Box -->
+        <div style="background:#f8f9fa; border:1px solid #dce1e7; padding:16px; border-radius:8px; margin-bottom:20px; text-align:left;">
+            <p style="margin:4px 0;">
+                <strong>Author Reg No:</strong>
+                <span style="background:#2c3e50; color:#f1c40f; padding:3px 8px; border-radius:4px; font-weight:bold;">
+                    {{ reg_no }}
+                </span>
+            </p>
+            <p style="margin:6px 0;"><strong>Phone:</strong> {{ author.phone_number or "Not provided" }}</p>
+            <p style="margin:6px 0;">
+                <strong>NIDA:</strong> {{ author.nida_number or "Pending" }} |
+                <strong>TIN:</strong> {{ author.tin_number or "Not submitted" }}
+            </p>
+            <p style="margin:6px 0;">
+                <strong>KYC Due Diligence Status:</strong>
+                <span style="color:{{ kyc_badge_color }}; font-weight:bold;">
+                    {{ author.kyc_status }}
+                </span>
+            </p>
+        </div>
+
+        <!-- Featured / Primary Work -->
+        {% if author.cover_image %}
+        <img src="{{ author.cover_image }}" alt="{{ author.book_title }}"
+             style="width:150px; height:200px; object-fit:cover; border-radius:6px; margin-bottom:10px;">
+        {% endif %}
+        <h3 style="margin:8px 0 4px 0;">{{ author.book_title }}</h3>
+        <p style="color:#7f8c8d; margin-top:0;">{{ author.book_format }}</p>
+
+        <div style="margin: 18px 0;">
+            <a href="/register" class="btn-primary" style="background:#2ecc71;">+ Publish Another Work / Property</a>
+        </div>
+
+        <!-- Membership, Price Update & Share Link Controls -->
+        {{ pay_html | safe }}
+        {{ price_form | safe }}
+        {{ share_link_form | safe }}
+
+        <!-- All Published Listings by This Creator -->
+        {% if products %}
+        <div style="margin-top: 28px; text-align: left; border-top: 1px solid #eee; padding-top: 18px;">
+            <h3 style="margin-top:0; color:#2c3e50;">Your Published Listings ({{ products|length }})</h3>
+            {% for item in products %}
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:10px; border:1px solid #e5e7eb; border-radius:6px; margin-bottom:8px; background:#fafafa;">
+                <div>
+                    <strong>{{ item.title if item.title is defined else item.book_title }}</strong>
+                    <div style="font-size:12px; color:#666;">
+                        {{ item.category }} • TZS {{ "{:,.0f}".format(item.price or 0) }} • Status: <strong>{{ item.status }}</strong>
+                    </div>
+                </div>
+                <a href="/item/{{ item.product_code }}" style="color:#2980b9; font-weight:bold; font-size:13px; text-decoration:none;">View</a>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
