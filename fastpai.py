@@ -1381,7 +1381,7 @@ def process_login(response: Response, email: str = Form(...), password: str = Fo
     with Session(engine) as session:
         author = session.exec(select(Author).where(Author.email == email)).first()
         if author:
-            is_valid, upgraded_hash = verify_and_upgrade_password(password, author.password)
+            is_valid, upgraded_hash = verify_and_upgrade_password(password, author.password) 
             if is_valid:
                 if upgraded_hash:
                     author.password = upgraded_hash
