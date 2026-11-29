@@ -10,3 +10,4 @@ pillow
 passlib[bcrypt]
 bcrypt==4.0.1
 itsdangerous
+jinja2
