@@ -1371,7 +1371,7 @@ def process_registration(
     if not agree_terms:
         return HTMLResponse(content="<h1>Error</h1><p>You must agree to the Terms and Conditions and Owner Responsibility Declaration.</p>", status_code=400)
 
-    author_email = get_signed_cookie(request, "author_email"))
+    author_email = get_signed_cookie(request, "author_email")
     current_year = datetime.now().year
 
     cover_url = cloudinary.uploader.upload(cover.file, folder="gophigo_covers", resource_type="image").get("secure_url")
