@@ -10,6 +10,8 @@ from datetime import datetime, timedelta, timezone
 from security import hash_password, verify_and_upgrade_password, set_signed_cookie, get_signed_cookie
 from database import engine, run_safe_schema_migrations
 from models import HotelRoom, Author, Product, Customer, Purchase, Employee, ProductTrack, Review
+from routers.auth import router as auth_router
+app.include_router(auth_router)
 from fastapi.templating import Jinja2Templates
 
 templates = Jinja2Templates(directory="templates")
@@ -1022,21 +1024,6 @@ def add_product_track(
     return RedirectResponse(url=f"/manage-tracks/{product_id}", status_code=303)
     
 
-@app.post("/login")
-def process_login(response: Response, email: str = Form(...), password: str = Form(...)):
-    with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == email)).first()
-        if author:
-            is_valid, upgraded_hash = verify_and_upgrade_password(password, author.password) 
-            if is_valid:
-                if upgraded_hash:
-                    author.password = upgraded_hash
-                    session.add(author)
-                    session.commit()
-                redirect = RedirectResponse(url="/author-dashboard", status_code=303)
-                set_signed_cookie(redirect, "author_email", author.email)
-                return redirect
-        return HTMLResponse(content=f"<h1>Login Failed. <a href='/login'>Try again</a></h1>{FOOTER}", status_code=401)
         
 @app.get("/author-dashboard", response_class=HTMLResponse)
 def author_dashboard(request: Request):
@@ -1091,66 +1078,8 @@ def logout():
 def customer_gateway(request: Request, next: str = "/"):
     return f'<html><body style="font-family:Arial; background:#f4f4f4;">{get_navbar(request)}<div style="padding:50px;"><div style="background:white; padding:40px; border-radius:8px; max-width:400px; margin:auto; text-align:center;"><h2>Before you buy...</h2><a href="/customer-login?next={next}" style="background:#3498db; color:white; padding:12px; text-decoration:none; border-radius:5px; display:block; margin-bottom:15px;">Login</a><a href="/customer-register?next={next}" style="background:#2ecc71; color:white; padding:12px; text-decoration:none; border-radius:5px; display:block;">Register</a></div></div>{FOOTER}</body></html>'
 
-@app.get("/login", response_class=HTMLResponse)
-def login_page(request: Request):
-    return templates.TemplateResponse(
-        request=request,
-        name="auth/login.html",
-        context={
-            "navbar": get_navbar(request),
-            "footer": FOOTER,
-            "page_title": "Creator & Partner Login",
-            "heading": "Creator & Owner Login",
-            "subtitle": "Manage your books, media, event tickets, and hospitality listings.",
-            "form_action": "/login",
-            "next_url": "",
-            "submit_label": "Sign In to Dashboard",
-            "footer_prompt": "New creator or business partner?",
-            "register_url": "/register",
-            "register_label": "Register & Publish",
-        },
-    )
-
-@app.get("/customer-login", response_class=HTMLResponse)
-def customer_login_page(request: Request, next: str = "/"):
-    return templates.TemplateResponse(
-        request=request,
-        name="auth/login.html",
-        context={
-            "navbar": get_navbar(request),
-            "footer": FOOTER,
-            "page_title": "Customer Login",
-            "heading": "Customer Sign In",
-            "subtitle": "Sign in to view your library, tickets, and bookings.",
-            "form_action": "/customer-login",
-            "next_url": next,
-            "submit_label": "Sign In",
-            "footer_prompt": "Don't have an account yet?",
-            "register_url": f"/customer-register?next={next}",
-            "register_label": "Create Account",
-        },
-    )
 
 
-@app.get("/customer-register", response_class=HTMLResponse)
-def customer_register_page(request: Request, next: str = "/"):
-    return templates.TemplateResponse(
-        request=request,
-        name="auth/customer_register.html",
-        context={
-            "navbar": get_navbar(request),
-            "footer": FOOTER,
-            "next_url": next,
-        },
-    )
-@app.post("/customer-register")
-def process_customer_register(fullname: str = Form(...), email: str = Form(...), password: str = Form(...), next: str = Form("/")):
-    with Session(engine) as session:
-        session.add(Customer(fullname=fullname, email=email, password=hash_password(password)))
-        session.commit()
-        res = RedirectResponse(url=next, status_code=303)
-        set_signed_cookie(res, "customer_email", email)
-        return res
         
 @app.get("/customer-logout")
 def customer_logout():
@@ -1281,12 +1210,6 @@ def process_reset_password(request: Request, token: str = Form(...), new_passwor
 @app.get("/admin-login", response_class=HTMLResponse)
 def admin_login_page(request: Request):
     return f'<html><body style="font-family:Arial; background:#f4f4f4;">{get_navbar(request)}<div style="padding:50px;"><div style="background:white; padding:30px; border-radius:8px; max-width:400px; margin:auto;"><h2 style="color:#e74c3c; text-align:center;">Admin Login</h2><form action="/admin-login" method="POST"><input type="text" name="username" required style="width:100%; padding:10px; margin:10px 0;" placeholder="Username"><input type="password" name="password" required style="width:100%; padding:10px; margin:10px 0;" placeholder="Password"><button type="submit" style="background:#e74c3c; color:white; padding:12px; border:none; width:100%; border-radius:5px;">Login</button></form></div></div>{FOOTER}</body></html>'
-
-@app.post("/admin-login")
-def admin_login(response: Response, username: str = Form(...), password: str = Form(...)):
-    if username == "admin" and password == "gophigo2026":
-        res = RedirectResponse(url="/admin", status_code=303); res.set_cookie(key="admin_session", value="true", httponly=True); return res
-    return HTMLResponse(content=f"<h1>Invalid Credentials. <a href='/admin-login'>Try again</a></h1>{FOOTER}", status_code=401)
 
 @app.get("/admin", response_class=HTMLResponse)
 def admin_dashboard(request: Request):
@@ -1797,15 +1720,6 @@ def run_migration_v2():
         
     return {"status": "success", "message": "Product table updated with religion, sub_category, year_of_study, and language!"}
 
-@app.post("/customer-login")
-def process_customer_login(response: Response, email: str = Form(...), password: str = Form(...), next: str = Form("/")):
-    with Session(engine) as session:
-        c = session.exec(select(Customer).where(Customer.email == email, Customer.password == hashlib.sha256(password.encode()).hexdigest())).first()
-        if c:
-            res = RedirectResponse(url=next, status_code=303)
-            res.set_cookie(key="customer_email", value=c.email, httponly=True)
-            return res
-    return HTMLResponse(content=f"<h1>Login Failed. <a href='/customer-login?next={next}'>Try again</a></h1>{FOOTER}", status_code=401)
 @app.get("/admin-toggle-product/{product_id}")
 def admin_toggle_product(request: Request, product_id: int, action: str):
     if get_signed_cookie(request, "admin_session") != "true": 
