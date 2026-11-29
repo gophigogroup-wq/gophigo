@@ -122,7 +122,7 @@ with Session(engine) as session:
 def get_navbar(request: Request):
     a = get_signed_cookie(request, "author_email")
     c = get_signed_cookie(request, "customer_email")
-    e = get_signed_cookie("employee_email")
+    e = get_signed_cookie(request, "employee_email")
     ad = get_signed_cookie(request, "admin_session")
     links = ''
     
