@@ -13,6 +13,8 @@ from models import HotelRoom, Author, Product, Customer, Purchase, Employee, Pro
 from fastapi.templating import Jinja2Templates
 
 templates = Jinja2Templates(directory="templates")
+from routers.payments import router as payments_router
+app.include_router(payments_router)
 import json
 app = FastAPI()
 
@@ -269,119 +271,6 @@ def checkout_product(request: Request, product_id: int):
                 "supporters": supporters,
             },
         )
-
-@app.post("/pay-product/{product_id}")
-def process_payment_product(request: Request, product_id: int, phone: str = Form(...), supporter_tier: str = Form("Standard")):
-    customer_email = get_signed_cookie(request, "customer_email")
-    if not customer_email:
-        return RedirectResponse(url="/customer-login", status_code=303)
-
-    with Session(engine) as session:
-        c = session.exec(select(Customer).where(Customer.email == customer_email)).first()
-        p = session.get(Product, product_id)
-
-        if not p or not c:
-            return HTMLResponse(content="<h1>Error: Product or Customer not found.</h1>", status_code=400)
-
-        multiplier = 5.0 if supporter_tier == "Executive Producer" else (2.0 if supporter_tier == "VIP Supporter" else 1.0)
-        final_amount = float(p.price) * multiplier
-        purchase_ref = str(uuid.uuid4())
-
-        purchase = Purchase(
-            customer_id=c.id,
-            author_id=p.author_id,
-            book_title=p.title,
-            pdf_file=p.file_url,
-            format_bought=p.category,
-            phone_number=phone,
-            reference=purchase_ref,
-            amount_paid=final_amount,
-            supporter_tier=supporter_tier,
-            status="pending",
-        )
-        session.add(purchase)
-        session.commit()
-
-        api_key = os.environ.get("SNIPPE_API_KEY")
-        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-
-        name_parts = c.fullname.split(" ", 1)
-        first_name = name_parts[0]
-        last_name = name_parts[1] if len(name_parts) > 1 else "Customer"
-
-        clean_phone = phone.strip()
-        if clean_phone.startswith("0"):
-            clean_phone = "255" + clean_phone[1:]
-
-        payload = {
-            "phone_number": clean_phone,
-            "webhook_url": "https://www.gophigo.co.tz/snippe-webhook",
-            "customer": {"firstname": first_name, "lastname": last_name, "email": c.email},
-            "business_name": "Gophigo Store",
-            "details": {"amount": int(final_amount), "currency": "TZS", "description": f"Gophigo ({supporter_tier}): {p.title}"},
-            "metadata": {"purchase_reference": purchase_ref}
-        }
-
-        try:
-            response = requests.post("https://api.snippe.sh/v1/payments", json=payload, headers=headers, timeout=15)
-
-            if response.status_code in [200, 201]:
-                data = response.json()
-                snippe_ref = data.get("data", {}).get("reference")
-                if snippe_ref:
-                    purchase.snippe_ref = snippe_ref
-                    session.add(purchase)
-                    session.commit()
-                payment_url = data.get("data", {}).get("checkout_url") or data.get("data", {}).get("payment_url")
-
-                if payment_url:
-                    return RedirectResponse(url=payment_url, status_code=303)
-
-                return HTMLResponse(content=f'<html><body style="font-family:Arial; text-align:center; padding:50px;"><h1 style="color:#2ecc71;">Payment Prompt Sent!</h1><p>We have sent a payment request of <strong>{final_amount:,.0f} TZS</strong> to <strong>{phone}</strong>.</p><p>Please check your phone and enter your mobile money PIN to complete the purchase.</p><p style="color:#7f8c8d;">Reference: {purchase_ref}</p><br><a href="/my-library" style="background:#3498db; color:white; padding:12px 25px; text-decoration:none; border-radius:5px;">I have paid - Go to My Library</a></body></html>', status_code=200)
-            else:
-                purchase.status = "failed"
-                session.add(purchase)
-                session.commit()
-                return HTMLResponse(content=f"<h1>Snippe Error</h1><p>{response.text}</p>", status_code=400)
-
-        except Exception as e:
-            return HTMLResponse(content=f"<h1>Connection Error</h1><p>{str(e)}</p>", status_code=500)
-
-@app.get("/shipping-address/{author_id}", response_class=HTMLResponse)
-def shipping_address_form(request: Request, author_id: int):
-    return '<html><body style="font-family:Arial; background:#f4f4f4;">' + get_navbar(request) + f'<div style="padding:50px;"><div style="background:white; padding:30px; border-radius:8px; max-width:400px; margin:auto;"><h2>Shipping Details</h2><p>Where should we deliver your paperback?</p><form action="/calculate-shipping/{author_id}" method="POST"><label>Phone Number:</label><br><input type="text" name="phone" required style="width:100%; padding:10px; margin:10px 0;"><br><label>Region / City:</label><br><input type="text" name="region" required style="width:100%; padding:10px; margin:10px 0;"><br><label>Delivery Address:</label><br><textarea name="address" required style="width:100%; padding:10px; margin:10px 0;"></textarea><br><button type="submit" style="background:#2ecc71; color:white; padding:12px; border:none; width:100%; border-radius:5px;">Complete Order</button></form></div></div>' + FOOTER + '</body></html>'
-
-@app.post("/calculate-shipping/{author_id}", response_class=HTMLResponse)
-def calculate_shipping(request: Request, author_id: int, phone: str = Form(...), region: str = Form(...), address: str = Form(...)):  
-    with Session(engine) as session:
-        a = session.get(Author, author_id)
-        book_price = a.paperback_price
-        shipping_fee = 15000.0
-        total_price = book_price + shipping_fee
-        
-        html = f'<html><body style="font-family:Arial; background:#f4f4f4;">{get_navbar(request)}<div style="padding:50px;"><div style="background:white; padding:40px; border-radius:8px; max-width:400px; margin:auto;"><h2 style="text-align:center; color:#2c3e50;">Order Summary</h2><img src="{a.cover_image}" style="width:100px; height:150px; object-fit:cover; display:block; margin:0 auto 20px;"><div style="display:flex; justify-content:space-between; margin-bottom:10px;"><span>Book Price:</span><strong>{book_price} TZS</strong></div><div style="display:flex; justify-content:space-between; margin-bottom:10px;"><span>Delivery Fee:</span><strong>{shipping_fee} TZS</strong></div><hr><div style="display:flex; justify-content:space-between; margin-bottom:20px; font-size:20px; color:#2ecc71;"><span>Total:</span><strong>{total_price} TZS</strong></div><form action="/confirm-paperback/{author_id}" method="POST"><input type="hidden" name="phone" value="{phone}"><input type="hidden" name="region" value="{region}"><input type="hidden" name="address" value="{address}"><button type="submit" style="background:#3498db; color:white; padding:15px; border:none; width:100%; border-radius:5px; font-size:16px; font-weight:bold; cursor:pointer;">Confirm & Pay {total_price} TZS</button></form></div></div>{FOOTER}</body></html>'
-        return html
-@app.post("/confirm-paperback/{author_id}", response_class=HTMLResponse)
-def confirm_paperback(request: Request, author_id: int, phone: str = Form(...), region: str = Form(...), address: str = Form(...)):
-    customer_email = get_signed_cookie(request, "customer_email")
-    with Session(engine) as session:
-        c = session.exec(select(Customer).where(Customer.email == customer_email)).first()
-        a = session.get(Author, author_id)
-        
-        if not session.exec(select(Purchase).where(Purchase.customer_id == c.id, Purchase.author_id == a.id, Purchase.format_bought == "Paperback")).first():
-            session.add(Purchase(
-                customer_id=c.id, 
-                author_id=a.id, 
-                book_title=a.book_title, 
-                format_bought="Paperback", 
-                phone_number=phone, 
-                region=region, 
-                shipping_address=address,
-                status="paid"
-            ))
-            session.commit()
-            
-    return f"<html><body style='font-family:Arial; background:#f4f4f4;'>{get_navbar(request)}<div style='text-align:center; padding:100px;'><h1 style='color:#2ecc71;'>Order Successful!</h1><p>Your paperback is being prepared for printing.</p><p>We will deliver it to: {address}, {region}.</p><a href='/' style='background:#3498db; color:white; padding:12px 25px; text-decoration:none; border-radius:5px;'>Continue Shopping</a></div>{FOOTER}</body></html>"
 
             
 @app.post("/review/{purchase_id}")
@@ -1491,36 +1380,6 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
             res.set_cookie(key="gophigo_ref", value=str(ref), max_age=86400 * 7)
         return res
         
-@app.post("/snippe-webhook")
-async def snippe_webhook(request: Request):
-    body = await request.body()
-    try:
-        event = json.loads(body)
-    except:
-        return {"status": "error", "message": "invalid json"}
-
-    # Get references from Snippe's payload
-    metadata = event.get("data", {}).get("metadata", {}) or {}
-    purchase_ref = metadata.get("purchase_reference")
-    snippe_ref_from_payload = event.get("data", {}).get("reference")
-    
-    if purchase_ref or snippe_ref_from_payload:
-        with Session(engine) as session:
-            # Match by our UUID or Snippe's SN...
-            purchase = session.exec(select(Purchase).where(
-                (Purchase.reference == purchase_ref) | (Purchase.snippe_ref == snippe_ref_from_payload)
-            )).first()
-            if purchase and purchase.status != "paid":
-                purchase.status = "paid"
-                session.add(purchase)
-                if purchase.room_id:
-                    booked_room = session.get(HotelRoom, purchase.room_id)
-                    if booked_room:
-                        booked_room.available_rooms = max(0, booked_room.available_rooms - (purchase.rooms_booked or 1))
-                        session.add(booked_room)
-                session.commit()
-                
-    return {"status": "success"}
 @app.get("/scanner", response_class=HTMLResponse)
 def scanner_page(request: Request):
     if not get_signed_cookie(request, "admin_session") and not get_signed_cookie("employee_email"):
