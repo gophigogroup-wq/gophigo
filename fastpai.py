@@ -1115,7 +1115,7 @@ def register_page(request: Request):
                         </select>
                         <input type="text" name="cast_or_artist" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;" placeholder="Artist / Cast Name">
                         <input type="text" name="duration" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;" placeholder="Duration (e.g. 03:45 or 1h 40m)">
-                        <label style="font-size:12px;font-weight:bold;">Free 30s/60s Trailer or Hook (Optional):</label>
+                        <label style="font-size:12px; font-weight:bold;">Free 30s/60s Trailer or Hook (Optional):</label>
                         <input type="file" name="trailer_file" accept="audio/*,video/*" style="width:100%; padding:6px 0;">
                     </div>
 
