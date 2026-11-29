@@ -1021,15 +1021,11 @@ document.getElementById('categorySelect').addEventListener('change', function() 
         fileLabel.style.display = "block";
         fileInput.accept = ".pdf,.doc,.docx";
         fileLabel.innerText = "Upload PDF / Document:";
-    }
-});
-<div style="margin: 15px 0; display: flex; align-items: flex-start; gap: 10px; background:#fff8e1; padding:12px; border-radius:6px; border:1px solid #f1c40f;">
-    <input type="checkbox" name="agree_terms" value="yes" required style="margin-top: 4px; transform: scale(1.3);">
-    <label style="font-size: 12.5px; color: #333; line-height:1.4;">
-        <strong>Owner Declaration & Responsibility:</strong> I declare that I am the lawful owner/authorized operator of this work or hospitality property, all information and rates entered are accurate, and I bear full legal and operational responsibility to customers. I agree to the <a href="/terms" target="_blank" style="color: #3498db;">Gophigo Terms & Conditions</a>.
-    </label>
-</div>            
-          
+}
+    });
+    </script>
+    </body></html>
+    """        
 @app.get("/register", response_class=HTMLResponse)
 def register_page(request: Request):
     author_email = request.cookies.get("author_email")
