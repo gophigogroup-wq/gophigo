@@ -20,6 +20,8 @@ from routers.auth import router as auth_router
 from routers.payments import router as payments_router
 app.include_router(auth_router)
 app.include_router(payments_router)
+from routers.admin import router as admin_router
+app.include_router(admin_router)
 cloudinary.config(
     cloud_name=os.environ.get("CLOUDINARY_CLOUD_NAME"),
     api_key=os.environ.get("CLOUDINARY_API_KEY"),
@@ -803,174 +805,11 @@ def process_reset_password(request: Request, token: str = Form(...), new_passwor
     if success: return f"<html><body style='text-align:center; padding:50px;'><h1 style='color:green;'>Password Updated!</h1><a href='/login'>Login</a></body></html>"
     return HTMLResponse(content=f"<h1>Invalid token. <a href='/forgot-password'>Try again</a></h1>{FOOTER}", status_code=400)
 
-@app.get("/admin-login", response_class=HTMLResponse)
-def admin_login_page(request: Request):
-    return f'<html><body style="font-family:Arial; background:#f4f4f4;">{get_navbar(request)}<div style="padding:50px;"><div style="background:white; padding:30px; border-radius:8px; max-width:400px; margin:auto;"><h2 style="color:#e74c3c; text-align:center;">Admin Login</h2><form action="/admin-login" method="POST"><input type="text" name="username" required style="width:100%; padding:10px; margin:10px 0;" placeholder="Username"><input type="password" name="password" required style="width:100%; padding:10px; margin:10px 0;" placeholder="Password"><button type="submit" style="background:#e74c3c; color:white; padding:12px; border:none; width:100%; border-radius:5px;">Login</button></form></div></div>{FOOTER}</body></html>'
-
-@app.get("/admin", response_class=HTMLResponse)
-def admin_dashboard(request: Request):
-    if get_signed_cookie(request, "admin_session") != "true":
-        return RedirectResponse(url="/admin-login", status_code=303)
-
-    with Session(engine) as session:
-        authors = session.exec(select(Author)).all()
-        products = session.exec(select(Product)).all()
-        purchases = session.exec(select(Purchase)).all()
-        customers = session.exec(select(Customer)).all()
-
-        author_map = {a.id: a for a in authors}
-        customer_map = {c.id: c for c in customers}
-
-        paid_purchases = [
-            p for p in purchases
-            if str(getattr(p, "status", "")).lower() in ["paid", "completed", "success"]
-        ]
-
-        total_sales_count = len(paid_purchases)
-        gophigo_revenue = 0.0
-        author_payouts = 0.0
-        affiliate_payouts = 0.0
-
-        for p in paid_purchases:
-            amt = float(getattr(p, "amount_paid", 0) or 0)
-            if amt <= 0:
-                au = author_map.get(getattr(p, "author_id", None))
-                if au:
-                    fmt = getattr(p, "format_bought", "Ebook")
-                    amt = float(getattr(au, "ebook_price", 0) or 0) if fmt == "Ebook" else float(getattr(au, "paperback_price", 0) or 0)
-            ref_comm = float(getattr(p, "referral_commission", 0) or 0)
-            affiliate_payouts += ref_comm
-            net_after_ref = max(0.0, amt - ref_comm)
-            gophigo_revenue += net_after_ref * 0.5
-            author_payouts += net_after_ref * 0.5
-
-        pending_kyc_count = sum(1 for a in authors if "pending" in str(getattr(a, "kyc_status", "")).lower())
-        active_listings_count = sum(1 for pr in products if str(getattr(pr, "status", "")).lower() == "approved")
-
-        authors_list = []
-        for a in authors:
-            k_status = getattr(a, "kyc_status", "Pending Verification")
-            badge_bg = "#2ecc71" if str(k_status).lower() == "verified" else ("#e74c3c" if str(k_status).lower() == "suspended" else "#f39c12")
-            authors_list.append({
-                "id": a.id,
-                "name": getattr(a, "fullname", None) or "N/A",
-                "email": getattr(a, "email", "N/A"),
-                "phone": getattr(a, "phone_number", None) or "N/A",
-                "nida": getattr(a, "nida_number", None) or "Not Provided",
-                "reg_no": getattr(a, "author_reg_no", None) or "Unassigned",
-                "nida_doc_url": getattr(a, "nida_doc_url", None),
-                "tin_number": getattr(a, "tin_number", None),
-                "tin_doc_url": getattr(a, "tin_doc_url", None),
-                "kyc_status": k_status,
-                "badge_bg": badge_bg,
-            })
-
-        products_list = []
-        for pr in products:
-            owner = author_map.get(getattr(pr, "author_id", None))
-            cat = getattr(pr, "category", "Book")
-            loc_info = f" ({pr.region} - {pr.district})" if cat == "Hotel" and getattr(pr, "region", None) else ""
-            p_status = getattr(pr, "status", "Pending KYC")
-            p_bg = "#2ecc71" if str(p_status).lower() == "approved" else ("#e74c3c" if str(p_status).lower() == "suspended" else "#f39c12")
-            products_list.append({
-                "id": pr.id,
-                "title": pr.title,
-                "category": cat,
-                "loc_info": loc_info,
-                "owner_name": owner.fullname if owner else "Unknown",
-                "price": float(pr.price or 0),
-                "status": p_status,
-                "badge_bg": p_bg,
-            })
-
-        purchases_list = []
-        for pur in reversed(purchases[-30:]):
-            cust = customer_map.get(getattr(pur, "customer_id", None))
-            buyer_label = f"{cust.fullname} ({pur.phone_number or cust.email})" if cust else (pur.phone_number or "Guest")
-            purchases_list.append({
-                "id": pur.id,
-                "item_title": getattr(pur, "book_title", None) or f"Item #{pur.id}",
-                "buyer": buyer_label,
-                "amount": float(getattr(pur, "amount_paid", 0) or 0),
-                "status": getattr(pur, "status", "pending"),
-            })
-
-        return templates.TemplateResponse(
-            request=request,
-            name="dashboards/admin_dashboard.html",
-            context={
-                "navbar": get_navbar(request),
-                "footer": FOOTER,
-                "total_sales_count": total_sales_count,
-                "gophigo_revenue": gophigo_revenue,
-                "author_payouts": author_payouts,
-                "affiliate_payouts": affiliate_payouts,
-                "pending_kyc_count": pending_kyc_count,
-                "active_listings_count": active_listings_count,
-                "authors_list": authors_list,
-                "products_list": products_list,
-                "purchases_list": purchases_list,
-            },
-        )  
-@app.get("/admin-logout")
-def admin_logout():
-    res = RedirectResponse(url="/admin-login", status_code=303); res.delete_cookie("admin_session"); return res
 
 @app.get("/terms", response_class=HTMLResponse)
 def terms_page(request: Request):
     return '<html><body style="font-family:Arial; background:#f4f4f4; margin:0;">' + get_navbar(request) + f'<div style="padding: 50px; max-width: 800px; margin: auto; background: white; border-radius: 8px; margin-top: 40px; box-shadow: 0 4px 12px rgba(0,0,0,0.1);"><h1 style="color: #2c3e50; text-align: center;">Gophigo Author Terms & Conditions</h1><hr style="border: 1px solid #eee; margin: 20px 0;"><h3 style="color: #e74c3c;">1. Platform Role</h3><p>Gophigo store operates as a digital marketplace and distribution platform. Gophigo is not the publisher, creator, or owner of the books uploaded by authors.</p><h3 style="color: #e74c3c;">2. Author Responsibility</h3><p>By uploading a manuscript, the Author declares that they are the sole creator and copyright owner of the work, or have obtained all necessary legal rights and permissions to distribute the work.</p><h3 style="color: #e74c3c;">3. Prohibited Content</h3><p>Authors are strictly prohibited from uploading any material that is illegal, defamatory, infringing on copyright, plagiarized, or pornographic.</p><h3 style="color: #e74c3c;">4. Indemnification (Liability)</h3><p>The Author agrees to fully indemnify and hold harmless Gophigo store, its founders, and employees from any and all legal claims, damages, or expenses (including legal fees) arising from the Author\'s uploaded content. <strong>Gophigo will not be held responsible for any copyright disputes, legal actions, or damages resulting from the Author\'s actions.</strong> If a copyright claim is made against Gophigo due to an Author\'s book, Gophigo reserves the right to immediately remove the book and deduct any legal costs from the Author\'s pending royalties.</p><h3 style="color: #e74c3c;">5. Royalties and Fees</h3><p>Gophigo will retain a 50% commission on all net sales. The remaining 50% will be credited to the Author\'s dashboard. Gophigo reserves the right to adjust this fee structure with 30 days\' notice to the Author.</p><h3 style="color: #e74c3c;">6. Account Termination</h3><p>Gophigo reserves the right to suspend or permanently ban any Author and delete their books if they violate these terms, without refunding the annual membership fee.</p><h3 style="color: #e74c3c;">7. Governing Law</h3><p>These terms are governed by the laws of the United Republic of Tanzania.</p><br><p style="text-align: center; color: #7f8c8d; font-size: 14px;">Last updated: November 2026</p><div style="text-align: center; margin-top: 20px;"><a href="/register" style="background: #3498db; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Back to Registration</a></div></div>' + FOOTER + '</body></html>'
 
-@app.get("/admin-reports", response_class=HTMLResponse)
-def admin_reports(request: Request, period: str = "all"):
-    if get_signed_cookie(request, "admin_session") != "true":
-        return RedirectResponse(url="/admin-login", status_code=303)
-
-    with Session(engine) as session:
-        all_purchases = session.exec(select(Purchase)).all()
-        now = datetime.utcnow()
-        purchases = []
-        for p in all_purchases:
-            if str(getattr(p, "status", "")).lower() not in ["paid", "completed", "success"]:
-                continue
-            created = getattr(p, "created_at", None)
-            if period == "today" and created and created.date() != now.date():
-                continue
-            elif period == "week" and created and (now - created).days > 7:
-                continue
-            elif period == "month" and created and (now - created).days > 30:
-                continue
-            purchases.append(p)
-
-        total_sales = len(purchases)
-        total_revenue = sum(float(getattr(p, "amount_paid", 0) or 0) * 0.5 for p in purchases)
-
-        html = f"""
-        <html><body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
-            {get_navbar(request)}
-            <div style="padding:40px 20px; max-width:1100px; margin:auto;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
-                    <h1 style="color:#2c3e50; margin:0;">Financial &amp; Sales Reports</h1>
-                    <a href="/admin" style="background:#2c3e50; color:white; padding:10px 18px; text-decoration:none; border-radius:6px; font-weight:bold;">Back to Admin</a>
-                </div>
-
-                <div style="margin-bottom:20px; display:flex; gap:10px; flex-wrap:wrap;">
-                    <a href="/admin-reports?period=today" style="background:{'#3498db' if period == 'today' else '#95a5a6'}; color:white; padding:8px 16px; text-decoration:none; border-radius:5px;">Today</a>
-                    <a href="/admin-reports?period=week" style="background:{'#3498db' if period == 'week' else '#95a5a6'}; color:white; padding:8px 16px; text-decoration:none; border-radius:5px;">This Week</a>
-                    <a href="/admin-reports?period=month" style="background:{'#3498db' if period == 'month' else '#95a5a6'}; color:white; padding:8px 16px; text-decoration:none; border-radius:5px;">This Month</a>
-                    <a href="/admin-reports?period=all" style="background:{'#3498db' if period == 'all' else '#95a5a6'}; color:white; padding:8px 16px; text-decoration:none; border-radius:5px;">All Time</a>
-                </div>
-
-                <div style="background:white; padding:20px; border-radius:8px; box-shadow:0 4px 8px rgba(0,0,0,0.08); margin-bottom:20px;">
-                    <h3 style="margin:0; color:#2c3e50;">Summary</h3>
-                    <p style="font-size:18px;"><strong>Total Paid Transactions:</strong> {total_sales}</p>
-                    <p style="font-size:18px;"><strong>Gophigo Revenue (50%):</strong> {total_revenue:,.2f} TZS</p>
-                </div>
-
-                <table border="1" style="width:100%; background:white; border-collapse:collapse;">
-                    <tr style="background:#34495e; color:white;">
-                        <th>Date</th><th>Reference</th><th>Item</th><th>Format</th><th>Phone</th><th>Status</th>
-                    </tr>
-        """
 
 @app.post("/update-price")
 def update_price(request: Request, ebook_price: float = Form(...), paperback_price: float = Form(...)):
@@ -1051,26 +890,6 @@ def author_reports(request: Request, period: str = "all"):
                     </tr>
         """
 
-@app.get("/admin-delete-book/{author_id}")
-def admin_delete_book(request: Request, author_id: int, action: str):
-    if get_signed_cookie(request, "admin_session") != "true": 
-        return RedirectResponse(url="/admin-login", status_code=303)
-        
-    with Session(engine) as session:
-        a = session.get(Author, author_id)
-        if a:
-            if action == "hide":
-                a.is_hidden = True
-            elif action == "unhide":
-                a.is_hidden = False
-            elif action == "delete":
-                a.book_status = "Flagged & Removed"
-                a.is_hidden = True
-            session.add(a)
-            session.commit()
-            
-            return HTMLResponse(content=f'<html><body style="font-family:Arial; text-align:center; padding:50px;"><h1 style="color:#2ecc71;">Payment Prompt Sent!</h1><p>We have sent a payment request to <strong>{phone}</strong>.</p><p>Please check your phone and enter your mobile money PIN to complete the purchase.</p><p style="color:#7f8c8d;">Reference: {purchase_ref}</p><br><p style="color:#e74c3c; font-weight:bold;">Redirecting to your library in 5 seconds...</p><meta http-equiv="refresh" content="5;url=/my-library" /><a href="/my-library" style="background:#3498db; color:white; padding:12px 25px; text-decoration:none; border-radius:5px;">Go to My Library Now</a></body></html>', status_code=200)
-from fastapi.responses import JSONResponse
 
 @app.get("/book/{book_id}")
 def direct_book_link(request: Request, book_id: str):
@@ -1156,47 +975,6 @@ def run_migration_v2():
         pass
         
     return {"status": "success", "message": "Product table updated with religion, sub_category, year_of_study, and language!"}
-
-@app.get("/admin-toggle-product/{product_id}")
-def admin_toggle_product(request: Request, product_id: int, action: str):
-    if get_signed_cookie(request, "admin_session") != "true": 
-        return RedirectResponse(url="/admin-login", status_code=303)
-        
-    with Session(engine) as session:
-        p = session.get(Product, product_id)
-        if p:
-            if action == "hide":
-                p.is_hidden = True
-            elif action == "unhide":
-                p.is_hidden = False
-            session.add(p)
-            session.commit()
-            
-    return RedirectResponse(url="/admin", status_code=303)
-
-@app.get("/admin-verify-author/{author_id}")
-def admin_verify_author(request: Request, author_id: int):
-    if get_signed_cookie(request, "admin_session") != "true":
-        return RedirectResponse(url="/admin-login", status_code=303)
-
-    with Session(engine) as session:
-        au = session.get(Author, author_id)
-        if au:
-            au.kyc_status = "Verified"
-            if not au.author_reg_no:
-                au.author_reg_no = f"GOP-AUTH-{datetime.now().year}-{au.id:04d}"
-            session.add(au)
-
-            pending_products = session.exec(
-                select(Product).where(Product.author_id == au.id, Product.status == "Pending KYC")
-            ).all()
-            for prod in pending_products:
-                prod.status = "Approved"
-                session.add(prod)
-
-            session.commit()
-
-    return RedirectResponse(url="/admin", status_code=303)
 
 @app.get("/my-library", response_class=HTMLResponse)
 def my_library(request: Request):
@@ -1447,39 +1225,6 @@ def play_media(request: Request, purchase_id: int):
         </body></html>
         """
 
-@app.post("/admin-create-employee", response_class=HTMLResponse)
-def admin_create_employee(request: Request, fullname: str = Form(...), email: str = Form(...), role: str = Form(...)):
-    if get_signed_cookie(request, "admin_session") != "true":
-        return RedirectResponse(url="/admin-login", status_code=303)
-
-    temp_password = secrets.token_hex(4)
-    with Session(engine) as session:
-        existing = session.exec(select(Employee).where(Employee.email == email)).first()
-        if existing:
-            return HTMLResponse(content=f"<h1>Employee email already exists.</h1><a href='/admin'>Back</a>", status_code=400)
-        emp = Employee(
-            fullname=fullname,
-            email=email,
-            password=hashlib.sha256(temp_password.encode()).hexdigest(),
-            role=role,
-            must_change_password=True
-        )
-        session.add(emp)
-        session.commit()
-
-    return HTMLResponse(content=f"""
-    <html><body style="font-family:Arial; text-align:center; padding:50px;">
-        {get_navbar(request)}
-        <div style="background:white; padding:30px; border-radius:8px; max-width:450px; margin:40px auto;">
-            <h2 style="color:#2ecc71;">Employee Created</h2>
-            <p><strong>Name:</strong> {fullname} ({role})</p>
-            <p><strong>Email:</strong> {email}</p>
-            <p><strong>Temporary Password:</strong> <code style="background:#eee; padding:4px 8px;">{temp_password}</code></p>
-            <a href="/admin" style="display:inline-block; margin-top:15px; background:#3498db; color:white; padding:10px 20px; text-decoration:none; border-radius:5px;">Back to Admin</a>
-        </div>
-        {FOOTER}
-    </body></html>
-    """)
 @app.get("/manage-rooms/{product_id}", response_class=HTMLResponse)
 def manage_rooms_page(request: Request, product_id: int):
     author_email = get_signed_cookie(request, "author_email")
@@ -1910,61 +1655,3 @@ def save_hotel_updates(
         session.commit()
 
     return RedirectResponse(url="/author-dashboard", status_code=303)                    
-@app.get("/admin-decision/{entity}/{item_id}/{action}")
-def admin_governance_decision(request: Request, entity: str, item_id: int, action: str):
-    if get_signed_cookie(request, "admin_session") != "true":
-        return RedirectResponse(url="/admin-login", status_code=303)
-
-    with Session(engine) as session:
-        if entity == "author":
-            au = session.get(Author, item_id)
-            if au:
-                if action == "approve":
-                    au.kyc_status = "Verified"
-                    if not au.author_reg_no:
-                        au.author_reg_no = f"GOP-AUTH-{datetime.now().year}-{au.id:04d}"
-                    session.add(au)
-                    for prod in session.exec(select(Product).where(Product.author_id == au.id)).all():
-                        if prod.status in ["Pending KYC", "Suspended"]:
-                            prod.status = "Approved"
-                            session.add(prod)
-                elif action == "suspend":
-                    au.kyc_status = "Suspended"
-                    session.add(au)
-                    for prod in session.exec(select(Product).where(Product.author_id == au.id)).all():
-                        prod.status = "Suspended"
-                        session.add(prod)
-                elif action == "delete":
-                    for prod in session.exec(select(Product).where(Product.author_id == au.id)).all():
-                        session.delete(prod)
-                    session.delete(au)
-                session.commit()
-
-        elif entity == "product":
-            prod = session.get(Product, item_id)
-            if prod:
-                if action == "approve":
-                    prod.status = "Approved"
-                    prod.is_hidden = False
-                    session.add(prod)
-                elif action == "suspend":
-                    prod.status = "Suspended"
-                    prod.is_hidden = True
-                    session.add(prod)
-                elif action == "delete":
-                    session.delete(prod)
-                session.commit()
-
-        elif entity == "purchase":
-            pur = session.get(Purchase, item_id)
-            if pur and action == "cancel":
-                pur.status = "cancelled"
-                if pur.room_id:
-                    rm = session.get(HotelRoom, pur.room_id)
-                    if rm:
-                        rm.available_rooms = min(rm.total_rooms, rm.available_rooms + (pur.rooms_booked or 1))
-                        session.add(rm)
-                session.add(pur)
-                session.commit()
-
-    return RedirectResponse(url="/admin", status_code=303)
