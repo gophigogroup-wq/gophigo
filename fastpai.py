@@ -1989,7 +1989,7 @@ def admin_governance_decision(request: Request, entity: str, item_id: int, actio
                     if hasattr(prod, "is_hidden"):
                         prod.is_hidden = True
                     session.add(prod)
-                elif action == "delete":
+                elif action == "delete": 
                     session.delete(prod)
                 session.commit()
 
