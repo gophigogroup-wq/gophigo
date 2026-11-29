@@ -1030,132 +1030,6 @@ document.getElementById('categorySelect').addEventListener('change', function() 
     </label>
 </div>            
           
-@app.post("/register", response_class=HTMLResponse)
-def process_registration(
-    request: Request,
-    fullname: str = Form(None),
-    email: str = Form(None),
-    phone_number: str = Form(None),
-    password: str = Form(None),
-    nida_number: str = Form(None),
-    tin_number: str = Form(None),
-    nida_doc: UploadFile = File(None),
-    tin_doc: UploadFile = File(None),
-    book_title: str = Form(...),
-    category: str = Form(...),
-    institution: str = Form(None),
-    course_code: str = Form(None),
-    media_type: str = Form(None),
-    cast_or_artist: str = Form(None),
-    duration: str = Form(None),
-    price: float = Form(...),
-    cover: UploadFile = File(...),
-    pdf_file: UploadFile = File(None),
-    trailer_file: UploadFile = File(None),
-    agree_terms: str = Form(None)
-):
-    if not agree_terms:
-        return HTMLResponse(content="<h1>Error</h1><p>You must agree to the Terms and Conditions.</p>", status_code=400)
-
-    author_email = request.cookies.get("author_email")
-    current_year = datetime.now().year
-
-    # 1. Upload cover, master file, and optional trailer
-    cover_url = cloudinary.uploader.upload(cover.file, folder="gophigo_covers", resource_type="image").get("secure_url")
-
-    file_url = None
-    if pdf_file and pdf_file.filename:
-        if category == "Media":
-            file_url = cloudinary.uploader.upload(pdf_file.file, folder="gophigo_media", resource_type="video").get("secure_url")
-        else:
-            file_url = cloudinary.uploader.upload(pdf_file.file, folder="gophigo_pdfs", resource_type="raw", access_mode="public").get("secure_url")
-
-    trailer_url = None
-    if trailer_file and trailer_file.filename:
-        trailer_url = cloudinary.uploader.upload(trailer_file.file, folder="gophigo_trailers", resource_type="video").get("secure_url")
-
-    with Session(engine) as session:
-        total_products = len(session.exec(select(Product)).all())
-        new_book_id = f"GOP-{current_year}-{total_products + 1:04d}"
-
-        if author_email:
-            author = session.exec(select(Author).where(Author.email == author_email)).first()
-            if not author:
-                return HTMLResponse(content="<h1>Error: Author session invalid. Please log in again.</h1>", status_code=400)
-            reg_no_display = author.author_reg_no or f"GOP-AUTH-{current_year}-{author.id:04d}"
-        else:
-            if not phone_number or not nida_number or not (nida_doc and nida_doc.filename):
-                return HTMLResponse(content="<h1>Error</h1><p>Phone number, NIDA number, and NIDA document are mandatory.</p>", status_code=400)
-
-            existing = session.exec(select(Author).where(Author.email == email)).first()
-            if existing:
-                return HTMLResponse(content="<h1>Email already registered.</h1><a href='/login'>Login here</a>", status_code=400)
-
-            nida_url = cloudinary.uploader.upload(nida_doc.file, folder="gophigo_kyc", resource_type="auto").get("secure_url")
-            tin_url = cloudinary.uploader.upload(tin_doc.file, folder="gophigo_kyc", resource_type="auto").get("secure_url") if (tin_doc and tin_doc.filename) else None
-
-            total_authors = len(session.exec(select(Author)).all())
-            reg_no_display = f"GOP-AUTH-{current_year}-{total_authors + 1:04d}"
-
-            author = Author(
-                fullname=fullname,
-                email=email,
-                phone_number=phone_number.strip(),
-                password=hashlib.sha256(password.encode()).hexdigest(),
-                author_reg_no=reg_no_display,
-                nida_number=nida_number.strip(),
-                nida_doc_url=nida_url,
-                tin_number=tin_number.strip() if tin_number else None,
-                tin_doc_url=tin_url,
-                kyc_status="Pending Verification",
-                book_title=book_title,
-                book_format=category,
-                ebook_price=price,
-                cover_image=cover_url,
-                pdf_file=file_url,
-                book_id=new_book_id,
-                membership_status="Pending"
-            )
-            session.add(author)
-            session.commit()
-            session.refresh(author)
-            author_email = email
-
-        product_status = "Approved" if author.kyc_status == "Verified" else "Pending KYC"
-
-        new_product = Product(
-            author_id=author.id,
-            title=book_title,
-            category=category,
-            institution=institution if institution else None,
-            course_code=course_code if course_code else None,
-            media_type=media_type if category == "Media" else None,
-            cast_or_artist=cast_or_artist if category == "Media" else None,
-            duration=duration if category == "Media" else None,
-            trailer_url=trailer_url if category == "Media" else None,
-            price=price,
-            cover_image=cover_url,
-            file_url=file_url,
-            product_code=new_book_id, 
-            status=product_status
-        )
-        session.add(new_product)
-        session.commit()
-
-         success_html = f'''<html><body style="font-family:Arial; text-align:center; padding:60px 15px; background:#f4f4f4; margin:0;">
-            <div style="text-align:center; padding:45px 30px; background:white; border-radius:10px; max-width:520px; margin:40px auto; box-shadow:0 4px 12px rgba(0,0,0,0.08);">
-                <h1 style="color:#2ecc71; margin-top:0;">Registration Complete!</h1>
-                <p style="margin:8px 0;">Official Author Registration Number:</p>
-                <div style="background:#2c3e50; color:#f1c40f; font-size:22px; font-weight:bold; padding:10px 18px; border-radius:6px; display:inline-block; margin-bottom:15px;">{reg_no}</div>
-                <p style="color:#e67e22; font-size:14px;"><strong>KYC Status:</strong> {author.kyc_status} (Your item <code>{new_book.title}</code> will go live automatically once KYC is verified.)</p>
-                <br>
-                <a href="/author-dashboard" style="background:#3498db; color:white; padding:12px 25px; text-decoration:none; border-radius:5px; font-weight:bold;">Go to My Dashboard</a>
-            </div>
-        ''' + FOOTER + '</body></html>'
-    response = HTMLResponse(content=success_html)
-    response.set_cookie(key="author_email", value=author_email, httponly=True)
-    return response
-
 @app.get("/register", response_class=HTMLResponse)
 def register_page(request: Request):
     author_email = request.cookies.get("author_email")
@@ -1337,6 +1211,141 @@ def register_page(request: Request):
     """
 
 
+@app.post("/register", response_class=HTMLResponse)
+def process_registration(
+    request: Request,
+    fullname: str = Form(None),
+    email: str = Form(None),
+    phone_number: str = Form(None),
+    password: str = Form(None),
+    nida_number: str = Form(None),
+    tin_number: str = Form(None),
+    nida_doc: UploadFile = File(None),
+    tin_doc: UploadFile = File(None),
+    book_title: str = Form(...),
+    category: str = Form(...),
+    institution: str = Form(None),
+    course_code: str = Form(None),
+    media_type: str = Form(None),
+    cast_or_artist: str = Form(None),
+    duration: str = Form(None),
+    venue_type: str = Form(None),
+    region: str = Form(None),
+    district: str = Form(None),
+    address: str = Form(None),
+    price: float = Form(...),
+    cover: UploadFile = File(...),
+    pdf_file: UploadFile = File(None),
+    trailer_file: UploadFile = File(None),
+    agree_terms: str = Form(None)
+):
+    if not agree_terms:
+        return HTMLResponse(content="<h1>Error</h1><p>You must agree to the Terms and Conditions and Owner Responsibility Declaration.</p>", status_code=400)
+
+    author_email = request.cookies.get("author_email")
+    current_year = datetime.now().year
+
+    cover_url = cloudinary.uploader.upload(cover.file, folder="gophigo_covers", resource_type="image").get("secure_url")
+
+    file_url = None
+    if pdf_file and pdf_file.filename:
+        if category == "Media":
+            file_url = cloudinary.uploader.upload(pdf_file.file, folder="gophigo_media", resource_type="video").get("secure_url")
+        else:
+            file_url = cloudinary.uploader.upload(pdf_file.file, folder="gophigo_pdfs", resource_type="raw", access_mode="public").get("secure_url")
+
+    trailer_url = None
+    if trailer_file and trailer_file.filename:
+        trailer_url = cloudinary.uploader.upload(trailer_file.file, folder="gophigo_trailers", resource_type="video").get("secure_url")
+
+    with Session(engine) as session:
+        total_products = len(session.exec(select(Product)).all())
+        new_book_id = f"GOP-{current_year}-{total_products + 1:04d}"
+
+        if author_email:
+            author = session.exec(select(Author).where(Author.email == author_email)).first()
+            if not author:
+                return HTMLResponse(content="<h1>Error: Author session invalid. Please log in again.</h1>", status_code=400)
+            reg_no_display = author.author_reg_no or f"GOP-AUTH-{current_year}-{author.id:04d}"
+        else:
+            if not phone_number or not nida_number or not (nida_doc and nida_doc.filename):
+                return HTMLResponse(content="<h1>Error</h1><p>Phone number, NIDA number, and NIDA document are mandatory.</p>", status_code=400)
+
+            existing = session.exec(select(Author).where(Author.email == email)).first()
+            if existing:
+                return HTMLResponse(content="<h1>Email already registered.</h1><a href='/login'>Login here</a>", status_code=400)
+
+            nida_url = cloudinary.uploader.upload(nida_doc.file, folder="gophigo_kyc", resource_type="auto").get("secure_url")
+            tin_url = cloudinary.uploader.upload(tin_doc.file, folder="gophigo_kyc", resource_type="auto").get("secure_url") if (tin_doc and tin_doc.filename) else None
+
+            total_authors = len(session.exec(select(Author)).all())
+            reg_no_display = f"GOP-AUTH-{current_year}-{total_authors + 1:04d}"
+
+            author = Author(
+                fullname=fullname,
+                email=email,
+                phone_number=phone_number.strip(),
+                password=hashlib.sha256(password.encode()).hexdigest(),
+                author_reg_no=reg_no_display,
+                nida_number=nida_number.strip(),
+                nida_doc_url=nida_url,
+                tin_number=tin_number.strip() if tin_number else None,
+                tin_doc_url=tin_url,
+                kyc_status="Pending Verification",
+                book_title=book_title,
+                book_format=category,
+                ebook_price=price,
+                cover_image=cover_url,
+                pdf_file=file_url,
+                book_id=new_book_id,
+                membership_status="Pending"
+            )
+            session.add(author)
+            session.commit()
+            session.refresh(author)
+            author_email = email
+
+        product_status = "Approved" if author.kyc_status == "Verified" else "Pending KYC"
+
+        new_product = Product(
+            author_id=author.id,
+            title=book_title,
+            category=category,
+            institution=institution if institution else None,
+            course_code=course_code if course_code else None,
+            media_type=media_type if category == "Media" else None,
+            cast_or_artist=cast_or_artist if category == "Media" else None,
+            duration=duration if category == "Media" else None,
+            trailer_url=trailer_url if category == "Media" else None,
+            venue_type=venue_type if category == "Hotel" else None,
+            region=region if category == "Hotel" else None,
+            district=district if category == "Hotel" else None,
+            address=address if category == "Hotel" else None,
+            price=price,
+            cover_image=cover_url,
+            file_url=file_url,
+            product_code=new_book_id,
+            status=product_status
+        )
+        session.add(new_product)
+        session.commit()
+
+        success_html = f"""<html><body style="font-family:Arial; text-align:center; padding:60px 15px; background:#f4f4f4; margin:0;">
+            {get_navbar(request)}
+            <div style="text-align:center; padding:45px 30px; background:white; border-radius:10px; max-width:520px; margin:40px auto; box-shadow:0 4px 12px rgba(0,0,0,0.08);">
+                <h1 style="color:#2ecc71; margin-top:0;">Registration Complete!</h1>
+                <p style="margin:8px 0;">Official Creator / Owner Registration Number:</p>
+                <div style="background:#2c3e50; color:#f1c40f; font-size:22px; font-weight:bold; padding:10px 18px; border-radius:6px; display:inline-block; margin-bottom:15px;">{reg_no_display}</div>
+                <p style="color:#e67e22; font-size:14px;"><strong>KYC Status:</strong> {author.kyc_status} (Your item <code>{new_product.title}</code> will go live automatically once KYC is verified.)</p>
+                <br>
+                <a href="/author-dashboard" style="background:#3498db; color:white; padding:12px 25px; text-decoration:none; border-radius:5px; font-weight:bold;">Go to My Dashboard</a>
+            </div>
+            {FOOTER}
+        </body></html>"""
+
+    response = HTMLResponse(content=success_html)
+    response.set_cookie(key="author_email", value=author_email, httponly=True)
+    return response
 @app.post("/register", response_class=HTMLResponse)
 def process_registration(
     request: Request,
