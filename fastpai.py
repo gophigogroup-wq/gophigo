@@ -816,9 +816,10 @@ def admin_dashboard(request: Request):
         authors = session.exec(select(Author)).all()
         products = session.exec(select(Product)).all()
         purchases = session.exec(select(Purchase)).all()
+        customers = session.exec(select(Customer)).all()
 
         author_map = {a.id: a for a in authors}
-        product_map = {p.id: p for p in products}
+        customer_map = {c.id: c for c in customers}
 
         paid_purchases = [
             p for p in purchases
@@ -826,7 +827,6 @@ def admin_dashboard(request: Request):
         ]
 
         total_sales_count = len(paid_purchases)
-        gross_revenue = 0.0
         gophigo_revenue = 0.0
         author_payouts = 0.0
         affiliate_payouts = 0.0
@@ -839,184 +839,79 @@ def admin_dashboard(request: Request):
                     fmt = getattr(p, "format_bought", "Ebook")
                     amt = float(getattr(au, "ebook_price", 0) or 0) if fmt == "Ebook" else float(getattr(au, "paperback_price", 0) or 0)
             ref_comm = float(getattr(p, "referral_commission", 0) or 0)
-            gross_revenue += amt
             affiliate_payouts += ref_comm
             net_after_ref = max(0.0, amt - ref_comm)
             gophigo_revenue += net_after_ref * 0.5
             author_payouts += net_after_ref * 0.5
 
-        pending_kyc_count = sum(
-            1 for a in authors if "pending" in str(getattr(a, "kyc_status", "")).lower()
-        )
-        active_listings_count = sum(
-            1 for pr in products if str(getattr(pr, "status", "")).lower() == "approved"
-        )
+        pending_kyc_count = sum(1 for a in authors if "pending" in str(getattr(a, "kyc_status", "")).lower())
+        active_listings_count = sum(1 for pr in products if str(getattr(pr, "status", "")).lower() == "approved")
 
-        # Build Creator & Hotel Owner Governance Rows
-        author_rows = ""
+        authors_list = []
         for a in authors:
-            a_name = getattr(a, "fullname", None) or getattr(a, "name", "N/A")
-            a_email = getattr(a, "email", "N/A")
-            a_phone = getattr(a, "phone", None) or getattr(a, "mobile_money_number", "N/A")
-            a_nida = getattr(a, "nida_number", "Not Provided")
-            a_reg = getattr(a, "author_reg_no", "Unassigned")
             k_status = getattr(a, "kyc_status", "Pending Verification")
             badge_bg = "#2ecc71" if str(k_status).lower() == "verified" else ("#e74c3c" if str(k_status).lower() == "suspended" else "#f39c12")
+            authors_list.append({
+                "id": a.id,
+                "name": getattr(a, "fullname", None) or "N/A",
+                "email": getattr(a, "email", "N/A"),
+                "phone": getattr(a, "phone_number", None) or "N/A",
+                "nida": getattr(a, "nida_number", None) or "Not Provided",
+                "reg_no": getattr(a, "author_reg_no", None) or "Unassigned",
+                "nida_doc_url": getattr(a, "nida_doc_url", None),
+                "tin_number": getattr(a, "tin_number", None),
+                "tin_doc_url": getattr(a, "tin_doc_url", None),
+                "kyc_status": k_status,
+                "badge_bg": badge_bg,
+            })
 
-            author_rows += (
-                f"<tr>"
-                f"<td style='padding:10px; border-bottom:1px solid #eee;'><strong>{a_name}</strong><br><small style='color:#666;'>{a_email} | {a_phone}</small></td>"
-                f"<td style='padding:10px; border-bottom:1px solid #eee;'>{a_nida}<br><small style='color:#2c3e50;'>{a_reg}</small></td>"
-                f"<td style='padding:10px; border-bottom:1px solid #eee;'><span style='background:{badge_bg}; color:white; padding:4px 8px; border-radius:4px; font-size:12px;'>{k_status}</span></td>"
-                f"<td style='padding:10px; border-bottom:1px solid #eee;'>"
-                f"<a href='/admin-decision/author/{a.id}/approve' style='background:#2ecc71; color:white; padding:5px 9px; text-decoration:none; border-radius:4px; font-size:12px; margin-right:4px;'>Approve</a>"
-                f"<a href='/admin-decision/author/{a.id}/suspend' style='background:#f39c12; color:white; padding:5px 9px; text-decoration:none; border-radius:4px; font-size:12px; margin-right:4px;'>Suspend</a>"
-                f"<a href='/admin-decision/author/{a.id}/delete' onclick=\"return confirm('Delete this owner and all their listings?')\" style='background:#e74c3c; color:white; padding:5px 9px; text-decoration:none; border-radius:4px; font-size:12px;'>Delete</a>"
-                f"</td></tr>"
-            )
-
-        # Build Product & Hotel Listing Governance Rows
-        product_rows = ""
+        products_list = []
         for pr in products:
             owner = author_map.get(getattr(pr, "author_id", None))
-            owner_name = (getattr(owner, "fullname", None) or getattr(owner, "name", "Unknown")) if owner else "Unknown"
             cat = getattr(pr, "category", "Book")
             loc_info = f" ({pr.region} - {pr.district})" if cat == "Hotel" and getattr(pr, "region", None) else ""
             p_status = getattr(pr, "status", "Pending KYC")
             p_bg = "#2ecc71" if str(p_status).lower() == "approved" else ("#e74c3c" if str(p_status).lower() == "suspended" else "#f39c12")
+            products_list.append({
+                "id": pr.id,
+                "title": pr.title,
+                "category": cat,
+                "loc_info": loc_info,
+                "owner_name": owner.fullname if owner else "Unknown",
+                "price": float(pr.price or 0),
+                "status": p_status,
+                "badge_bg": p_bg,
+            })
 
-            product_rows += (
-                f"<tr>"
-                f"<td style='padding:10px; border-bottom:1px solid #eee;'><strong>{pr.title}</strong><br><small style='color:#666;'>{cat}{loc_info}</small></td>"
-                f"<td style='padding:10px; border-bottom:1px solid #eee;'>{owner_name}</td>"
-                f"<td style='padding:10px; border-bottom:1px solid #eee;'>{float(pr.price or 0):,.0f} TZS</td>"
-                f"<td style='padding:10px; border-bottom:1px solid #eee;'><span style='background:{p_bg}; color:white; padding:4px 8px; border-radius:4px; font-size:12px;'>{p_status}</span></td>"
-                f"<td style='padding:10px; border-bottom:1px solid #eee;'>"
-                f"<a href='/admin-decision/product/{pr.id}/approve' style='background:#2ecc71; color:white; padding:5px 9px; text-decoration:none; border-radius:4px; font-size:12px; margin-right:4px;'>Approve</a>"
-                f"<a href='/admin-decision/product/{pr.id}/suspend' style='background:#f39c12; color:white; padding:5px 9px; text-decoration:none; border-radius:4px; font-size:12px; margin-right:4px;'>Suspend</a>"
-                f"<a href='/admin-decision/product/{pr.id}/delete' onclick=\"return confirm('Delete this listing permanently?')\" style='background:#e74c3c; color:white; padding:5px 9px; text-decoration:none; border-radius:4px; font-size:12px;'>Delete</a>"
-                f"</td></tr>"
-            )
-
-        # Build Orders & Bookings Decision Rows
-        purchase_rows = ""
+        purchases_list = []
         for pur in reversed(purchases[-30:]):
-            pid = getattr(pur, "product_id", None) or getattr(pur, "book_id", None)
-            prod_obj = product_map.get(pid)
-            item_title = prod_obj.title if prod_obj else f"Item #{pid or pur.id}"
-            buyer = getattr(pur, "buyer_name", None) or getattr(pur, "customer_email", "Guest")
-            amt = float(getattr(pur, "amount_paid", 0) or 0)
-            st = getattr(pur, "status", "pending")
-            cancel_btn = (
-                f"<a href='/admin-decision/purchase/{pur.id}/cancel' onclick=\"return confirm('Cancel this order/booking?')\" style='background:#e74c3c; color:white; padding:5px 9px; text-decoration:none; border-radius:4px; font-size:12px;'>Cancel</a>"
-                if str(st).lower() != "cancelled" else "<span style='color:#999; font-size:12px;'>Cancelled</span>"
-            )
-            purchase_rows += (
-                f"<tr>"
-                f"<td style='padding:10px; border-bottom:1px solid #eee;'>#{pur.id} - {item_title}</td>"
-                f"<td style='padding:10px; border-bottom:1px solid #eee;'>{buyer}</td>"
-                f"<td style='padding:10px; border-bottom:1px solid #eee;'>{amt:,.0f} TZS</td>"
-                f"<td style='padding:10px; border-bottom:1px solid #eee;'>{st}</td>"
-                f"<td style='padding:10px; border-bottom:1px solid #eee;'>{cancel_btn}</td>"
-                f"</tr>"
-            )
+            cust = customer_map.get(getattr(pur, "customer_id", None))
+            buyer_label = f"{cust.fullname} ({pur.phone_number or cust.email})" if cust else (pur.phone_number or "Guest")
+            purchases_list.append({
+                "id": pur.id,
+                "item_title": getattr(pur, "book_title", None) or f"Item #{pur.id}",
+                "buyer": buyer_label,
+                "amount": float(getattr(pur, "amount_paid", 0) or 0),
+                "status": getattr(pur, "status", "pending"),
+            })
 
-        return f"""
-        <html>
-        <body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
-            {get_navbar(request)}
-            <div style="padding:35px 20px; max-width:1150px; margin:auto;">
-                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-                    <h1 style="color:#2c3e50; margin:0;">Executive Decision &amp; Report Center</h1>
-                    <div>
-                        <a href="/admin-reports" style="background:#9b59b6; color:white; padding:10px 18px; text-decoration:none; border-radius:6px; font-weight:bold; margin-right:8px;">Financial Reports</a>
-                        <a href="/admin-logout" style="background:#e74c3c; color:white; padding:10px 18px; text-decoration:none; border-radius:6px; font-weight:bold;">Logout</a>
-                    </div>
-                </div>
-
-                <div style="display:flex; gap:15px; margin:25px 0; flex-wrap:wrap;">
-                    <div style="background:#3498db; color:white; padding:18px; border-radius:8px; flex:1; min-width:180px; text-align:center;">
-                        <h4 style="margin:0; font-size:13px;">Paid Orders / Bookings</h4>
-                        <h2 style="margin:8px 0 0;">{total_sales_count}</h2>
-                    </div>
-                    <div style="background:#2c3e50; color:white; padding:18px; border-radius:8px; flex:1; min-width:180px; text-align:center;">
-                        <h4 style="margin:0; font-size:13px;">Gophigo Net Revenue</h4>
-                        <h2 style="margin:8px 0 0;">{gophigo_revenue:,.0f} TZS</h2>
-                    </div>
-                    <div style="background:#2ecc71; color:white; padding:18px; border-radius:8px; flex:1; min-width:180px; text-align:center;">
-                        <h4 style="margin:0; font-size:13px;">Creator / Owner Payouts</h4>
-                        <h2 style="margin:8px 0 0;">{author_payouts:,.0f} TZS</h2>
-                    </div>
-                    <div style="background:#8e44ad; color:white; padding:18px; border-radius:8px; flex:1; min-width:180px; text-align:center;">
-                        <h4 style="margin:0; font-size:13px;">Affiliate Commissions</h4>
-                        <h2 style="margin:8px 0 0;">{affiliate_payouts:,.0f} TZS</h2>
-                    </div>
-                    <div style="background:#e67e22; color:white; padding:18px; border-radius:8px; flex:1; min-width:180px; text-align:center;">
-                        <h4 style="margin:0; font-size:13px;">Pending KYC / Active Items</h4>
-                        <h2 style="margin:8px 0 0;">{pending_kyc_count} / {active_listings_count}</h2>
-                    </div>
-                </div>
-
-                <div style="background:white; padding:20px; border-radius:8px; box-shadow:0 4px 8px rgba(0,0,0,0.06); margin-bottom:25px;">
-                    <h3 style="margin-top:0; color:#2c3e50;">Add New Staff / Reviewer</h3>
-                    <form action="/admin-create-employee" method="POST" style="display:flex; gap:10px; flex-wrap:wrap;">
-                        <input type="text" name="fullname" placeholder="Full Name" required style="flex:1; padding:10px; border:1px solid #ccc; border-radius:5px;">
-                        <input type="email" name="email" placeholder="Email Address" required style="flex:1; padding:10px; border:1px solid #ccc; border-radius:5px;">
-                        <select name="role" required style="flex:1; padding:10px; border:1px solid #ccc; border-radius:5px;">
-                            <option value="Reviewer">Reviewer</option>
-                            <option value="Supervisor">Supervisor</option>
-                            <option value="Approver">Approver</option>
-                        </select>
-                        <button type="submit" style="background:#3498db; color:white; padding:10px 20px; border:none; border-radius:5px; font-weight:bold; cursor:pointer;">Add Staff</button>
-                    </form>
-                </div>
-
-                <div style="background:white; padding:20px; border-radius:8px; box-shadow:0 4px 8px rgba(0,0,0,0.06); margin-bottom:25px; overflow-x:auto;">
-                    <h3 style="margin-top:0; color:#2c3e50;">1. Creator &amp; Hotel Owner KYC Decisions</h3>
-                    <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
-                        <tr style="background:#ecf0f1;">
-                            <th style="padding:10px;">Owner / Creator</th>
-                            <th style="padding:10px;">NIDA &amp; Reg No.</th>
-                            <th style="padding:10px;">KYC Status</th>
-                            <th style="padding:10px;">Executive Decision</th>
-                        </tr>
-                        {author_rows or "<tr><td colspan='4' style='padding:15px; color:#777;'>No registered creators or hotel owners yet.</td></tr>"}
-                    </table>
-                </div>
-
-                <div style="background:white; padding:20px; border-radius:8px; box-shadow:0 4px 8px rgba(0,0,0,0.06); margin-bottom:25px; overflow-x:auto;">
-                    <h3 style="margin-top:0; color:#2c3e50;">2. Listings Governance (Books, Media, Tickets &amp; Hotels)</h3>
-                    <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
-                        <tr style="background:#ecf0f1;">
-                            <th style="padding:10px;">Listing Title &amp; Category</th>
-                            <th style="padding:10px;">Registered By</th>
-                            <th style="padding:10px;">Rate / Price</th>
-                            <th style="padding:10px;">Status</th>
-                            <th style="padding:10px;">Decision</th>
-                        </tr>
-                        {product_rows or "<tr><td colspan='5' style='padding:15px; color:#777;'>No listings submitted yet.</td></tr>"}
-                    </table>
-                </div>
-
-                <div style="background:white; padding:20px; border-radius:8px; box-shadow:0 4px 8px rgba(0,0,0,0.06); overflow-x:auto;">
-                    <h3 style="margin-top:0; color:#2c3e50;">3. Recent Orders &amp; Hotel Room Bookings</h3>
-                    <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
-                        <tr style="background:#ecf0f1;">
-                            <th style="padding:10px;">Order / Booking</th>
-                            <th style="padding:10px;">Customer</th>
-                            <th style="padding:10px;">Amount</th>
-                            <th style="padding:10px;">Status</th>
-                            <th style="padding:10px;">Action</th>
-                        </tr>
-                        {purchase_rows or "<tr><td colspan='5' style='padding:15px; color:#777;'>No orders or bookings recorded yet.</td></tr>"}
-                    </table>
-                </div>
-            </div>
-            {FOOTER}
-        </body>
-        </html>
-        """
-  
+        return templates.TemplateResponse(
+            request=request,
+            name="dashboards/admin_dashboard.html",
+            context={
+                "navbar": get_navbar(request),
+                "footer": FOOTER,
+                "total_sales_count": total_sales_count,
+                "gophigo_revenue": gophigo_revenue,
+                "author_payouts": author_payouts,
+                "affiliate_payouts": affiliate_payouts,
+                "pending_kyc_count": pending_kyc_count,
+                "active_listings_count": active_listings_count,
+                "authors_list": authors_list,
+                "products_list": products_list,
+                "purchases_list": purchases_list,
+            },
+        )  
 @app.get("/admin-logout")
 def admin_logout():
     res = RedirectResponse(url="/admin-login", status_code=303); res.delete_cookie("admin_session"); return res
