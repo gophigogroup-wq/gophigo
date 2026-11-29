@@ -883,153 +883,19 @@ def register_page(request: Request):
                 author_name = author.fullname
                 author_email_val = author.email
 
-    if not is_logged_in:
-        login_fields = '''
-            <input type="text" name="fullname" required style="width:100%; padding:10px; margin:8px 0; box-sizing:border-box;" placeholder="Full Legal Name (Matching NIDA) *">
-            <input type="email" name="email" required style="width:100%; padding:10px; margin:8px 0; box-sizing:border-box;" placeholder="Email Address *">
-            <input type="text" name="phone_number" required style="width:100%; padding:10px; margin:8px 0; box-sizing:border-box;" placeholder="Mobile Money / Phone Number (e.g. 0754123456) *">
-            <div style="position:relative; margin:10px 0;">
-                <input type="password" id="userPassword" name="password" required style="width:100%; padding:10px 75px 10px 10px; box-sizing:border-box;" placeholder="Password">
-                <button type="button" onclick="togglePwd('userPassword', this)" style="position:absolute; right:8px; top:50%; transform:translateY(-50%); background:#eef2f7; border:1px solid #ccc; border-radius:4px; padding:4px 8px; font-size:12px; cursor:pointer; color:#2c3e50;">Show</button>
-            </div>
-            <div style="background:#f8f9fa; border:1px solid #dce1e7; padding:14px; border-radius:8px; margin:12px 0;">
-                <h4 style="margin:0 0 8px 0; color:#2c3e50;">🪪 Creator Verification (KYC)</h4>
-                <input type="text" name="nida_number" required maxlength="20" style="width:100%; padding:10px; margin:6px 0; box-sizing:border-box;" placeholder="NIDA Number (20 Digits) *">
-                <label style="font-size:12px; font-weight:bold; display:block; margin-top:6px;">Upload NIDA ID / Copy (PDF or Photo) *:</label>
-                <input type="file" name="nida_doc" accept=".pdf,image/*" required style="width:100%; padding:6px 0;">
-
-                <input type="text" name="tin_number" style="width:100%; padding:10px; margin:10px 0 6px; box-sizing:border-box;" placeholder="TRA TIN Number (Optional)">
-                <label style="font-size:12px; font-weight:bold; display:block; margin-top:6px; color:#555;">Upload TIN Certificate (Optional — Required Later for Payouts):</label>
-                <input type="file" name="tin_doc" accept=".pdf,image/*" style="width:100%; padding:6px 0;">
-            </div>
-        '''
-    else:
-        login_fields = f'''
-            <input type="hidden" name="fullname" value="{author_name}">
-            <input type="hidden" name="email" value="{author_email_val}">
-            <div style="background:#e8f8f5; padding:10px; border-radius:5px; margin-bottom:15px; color:#2c3e50;">
-                <strong>Logged in as:</strong> {author_name} ({author_email_val})
-            </div>
-        '''
-
-    return f"""
-    <html><body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
-        {get_navbar(request)}
-        <div style="padding:40px 15px;">
-            <div style="background:white; padding:30px; border-radius:10px; max-width:520px; margin:auto; box-shadow:0 4px 12px rgba(0,0,0,0.08);">
-                <h2 style="margin-top:0; color:#2c3e50; text-align:center;">Register Work / Property</h2>
-                <form action="/register" method="POST" enctype="multipart/form-data">
-                    {login_fields}
-
-                    <label style="font-weight:bold; font-size:13px;">Category *:</label>
-                    <select name="category" id="categorySelect" required style="width:100%; padding:10px; margin:6px 0 12px; box-sizing:border-box;">
-                        <option value="Book">📚 Book</option>
-                        <option value="Media">🎬 Movies & Music</option>
-                        <option value="Hotel">🏨 Hotel & Restaurant</option>
-                        <option value="Manual">🏫 University Manual</option>
-                        <option value="Law">⚖️ Law & Manual</option>
-                        <option value="Ticket">🎟️ Event Ticket</option>
-                        <option value="Newspaper">📰 News & Article</option>
-                        <option value="Religious">🙏 Religious</option>
-                    </select>
-
-                    <input type="text" name="book_title" required style="width:100%; padding:10px; margin:6px 0 12px; box-sizing:border-box;" placeholder="Title of Book, Manual, or Event *">
-                    <input type="number" name="price" required style="width:100%; padding:10px; margin:6px 0 12px; box-sizing:border-box;" placeholder="Price (TZS) *">
-
-                    <div id="universityFields" style="display:none; background:#eef7ff; padding:12px; border-radius:6px; margin-bottom:12px;">
-                        <input type="text" name="institution" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;" placeholder="University / Institution Name">
-                        <input type="text" name="course_code" style="width:100%; padding:10px; box-sizing:border-box;" placeholder="Course Code (e.g. LAW 101)">
-                    </div>
-
-                    <div id="mediaFields" style="display:none; background:#fdf2e9; padding:12px; border-radius:6px; margin-bottom:12px;">
-                        <select name="media_type" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;">
-                            <option value="Single Audio">🎵 Single Audio Track</option>
-                            <option value="Album / EP">💿 Album / EP</option>
-                            <option value="Movie / Film">🎬 Movie / Film</option>
-                            <option value="Series / Show">📺 Series / Episode</option>
-                        </select>
-                        <input type="text" name="cast_or_artist" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;" placeholder="Artist / Cast Name">
-                        <input type="text" name="duration" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;" placeholder="Duration (e.g. 03:45 or 1h 40m)">
-                        <label style="font-size:12px; font-weight:bold;">Free 30s/60s Trailer or Hook (Optional):</label>
-                        <input type="file" name="trailer" accept="audio/*,video/*" style="width:100%; padding:6px 0;">
-                    </div>
-
-                    <div id="hotelFields" style="display:none; background:#eafaf1; border:1px solid #2ecc71; padding:15px; border-radius:8px; margin:10px 0;">
-                        <h4 style="margin:0 0 10px 0; color:#1e8449;">🏨 Hotel & Restaurant Location</h4>
-                        <select name="venue_type" style="width:100%; padding:10px; margin-bottom:10px; border-radius:5px; box-sizing:border-box;">
-                            <option value="Hotel">🏨 Hotel</option>
-                            <option value="Lodge & Apartments">🏡 Lodge & Serviced Apartments</option>
-                            <option value="Restaurant">🍽️ Restaurant & Lounge</option>
-                        </select>
-                        <select name="region" id="regRegionSelect" onchange="updateRegDistricts()" style="width:100%; padding:10px; margin-bottom:10px; border-radius:5px; box-sizing:border-box;">
-                            <option value="">-- Select Region --</option>
-                            {"".join(f'<option value="{r}">{r}</option>' for r in sorted(TZ_REGIONS_DISTRICTS.keys()))}
-                        </select>
-                        <select name="district" id="regDistrictSelect" style="width:100%; padding:10px; margin-bottom:10px; border-radius:5px; box-sizing:border-box;">
-                            <option value="">-- Select District --</option>
-                        </select>
-                        <input type="text" name="address" style="width:100%; padding:10px; border-radius:5px; border:1px solid #ccc; box-sizing:border-box;" placeholder="Street / Area Landmark">
-                    </div>
-
-                    <label id="coverLabel" style="font-weight:bold; font-size:13px;">Upload Cover Image *:</label>
-                    <input type="file" name="cover" accept="image/*" required style="width:100%; padding:8px 0 12px;">
-
-                    <label id="fileLabel" style="font-weight:bold; font-size:13px;">Upload PDF / Document:</label>
-                    <input type="file" id="fileInput" name="book_file" accept=".pdf,.doc,.docx" style="width:100%; padding:8px 0 12px;">
-
-                    <div style="margin: 15px 0; display: flex; align-items: flex-start; gap: 10px; background:#fff8e1; padding:12px; border-radius:6px; border:1px solid #f1c40f;">
-                        <input type="checkbox" name="agree_terms" value="yes" required style="margin-top: 4px; transform: scale(1.3);">
-                        <label style="font-size: 12.5px; color: #333; line-height:1.4;">
-                            <strong>Owner Declaration & Responsibility:</strong> I declare that I am the lawful owner/authorized operator of this work or hospitality property, all information and rates entered are accurate, and I bear full legal and operational responsibility to customers. I agree to the <a href="/terms" target="_blank" style="color: #3498db;">Gophigo Terms & Conditions</a>.
-                        </label>
-                    </div>
-
-                    <button type="submit" style="background:#2ecc71; color:white; border:none; padding:14px; width:100%; border-radius:6px; font-size:16px; font-weight:bold; cursor:pointer;">Submit & Publish</button>
-                </form>
-            </div>
-        </div>
-        """ + """
-        <script>
-        
-document.getElementById('categorySelect').addEventListener('change', function() {
-    var uniFields = document.getElementById('universityFields');
-    var mediaFields = document.getElementById('mediaFields');
-    var hotelFields = document.getElementById('hotelFields');
-    var fileInput = document.getElementById('fileInput');
-    var fileLabel = document.getElementById('fileLabel');
-    var titleInput = document.querySelector('input[name="book_title"]');
-    var priceInput = document.querySelector('input[name="price"]');
-    var coverLabel = document.getElementById('coverLabel');
-
-    uniFields.style.display = (this.value === 'Manual') ? 'block' : 'none';
-    mediaFields.style.display = (this.value === 'Media') ? 'block' : 'none';
-    if (hotelFields) hotelFields.style.display = (this.value === 'Hotel') ? 'block' : 'none';
-
-    if (this.value === 'Hotel') {
-        titleInput.placeholder = "Official Hotel or Restaurant Name *";
-        priceInput.placeholder = "Starting Room Rate per Night (TZS) *";
-        if (coverLabel) coverLabel.innerText = "Upload Hotel / Restaurant Main Photo *:";
-        fileInput.style.display = "none";
-        fileLabel.style.display = "none";
-    } else if (this.value === 'Media') {
-        titleInput.placeholder = "Song, Album, Movie, or Show Title *";
-        priceInput.placeholder = "Standard Access Price (TZS) *";
-        fileInput.style.display = "block";
-        fileLabel.style.display = "block";
-        fileInput.accept = ".mp3,.mp4,.wav,.m4a,.mov,audio/*,video/*";
-        fileLabel.innerText = "Upload Full Master Audio/Video File:";
-    } else {
-        titleInput.placeholder = "Title of Book, Manual, or Event *";
-        priceInput.placeholder = "Price (TZS) *";
-        fileInput.style.display = "block";
-        fileLabel.style.display = "block";
-        fileInput.accept = ".pdf,.doc,.docx";
-        fileLabel.innerText = "Upload PDF / Document:";
-}
-    });
-    </script>
-    </body></html>
-    """        
+    return templates.TemplateResponse(
+        request=request,
+        name="auth/register.html",
+        context={
+            "navbar": get_navbar(request),
+            "footer": FOOTER,
+            "is_logged_in": is_logged_in,
+            "author_name": author_name,
+            "author_email_val": author_email_val,
+            "regions": sorted(TZ_REGIONS_DISTRICTS.keys()),
+            "regions_districts": TZ_REGIONS_DISTRICTS,
+        },
+    )
 @app.get("/register", response_class=HTMLResponse)
 def register_page(request: Request):
     author_email = get_signed_cookie(request, "author_email")
