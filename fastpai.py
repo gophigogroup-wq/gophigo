@@ -1093,7 +1093,7 @@ def register_page(request: Request):
                         <option value="Hotel">Hotel &amp; Restaurant</option>
                         <option value="Manual">University Manual</option>
                         <option value="Law">Law &amp; Manual</option>
-                        <option value="Ticket">Event Ticket</option>
+                        <option value="Ticket">Event Ticket</option> 
                         <option value="Newspaper">News &amp; Article</option>
                         <option value="Religious">Religious</option>
                     </select>
