@@ -1371,7 +1371,7 @@ def process_registration(
     if not agree_terms:
         return HTMLResponse(content="<h1>Error</h1><p>You must agree to the Terms and Conditions and Owner Responsibility Declaration.</p>", status_code=400)
 
-    author_email = rget_signed_cookie(request, "author_email"))
+    author_email = get_signed_cookie(request, "author_email"))
     current_year = datetime.now().year
 
     cover_url = cloudinary.uploader.upload(cover.file, folder="gophigo_covers", resource_type="image").get("secure_url")
@@ -1484,7 +1484,7 @@ def add_product_track(
     duration: str = Form(None),
     track_file: UploadFile = File(...)
 ):
-    author_email = rget_signed_cookie(request, "author_email"))
+    author_email = get_signed_cookie(request, "author_email"))
     if not author_email:
         return RedirectResponse(url="/login", status_code=303)
 
@@ -1581,7 +1581,7 @@ def author_dashboard(request: Request):
         """
 @app.get("/pay-membership")
 def pay_membership(request: Request):
-    author_email = rget_signed_cookie(request, "author_email"))
+    author_email = get_signed_cookie(request, "author_email"))
     with Session(engine) as session:
         author = session.exec(select(Author).where(Author.email == author_email)).first()
         if author: author.membership_status = "Active"; session.add(author); session.commit()
@@ -2070,7 +2070,7 @@ def admin_reports(request: Request, period: str = "all"):
 
 @app.post("/update-price")
 def update_price(request: Request, ebook_price: float = Form(...), paperback_price: float = Form(...)):
-    author_email = rget_signed_cookie(request, "author_email"))
+    author_email = get_signed_cookie(request, "author_email"))
     if not author_email: 
         return RedirectResponse(url="/login", status_code=303)
         
@@ -2086,7 +2086,7 @@ def update_price(request: Request, ebook_price: float = Form(...), paperback_pri
 
 @app.get("/author-reports", response_class=HTMLResponse)
 def author_reports(request: Request, period: str = "all"):
-    author_email = rget_signed_cookie(request, "author_email"))
+    author_email = get_signed_cookie(request, "author_email"))
     if not author_email:
         return RedirectResponse(url="/login", status_code=303)
 
@@ -2187,7 +2187,7 @@ def direct_book_link(request: Request, book_id: str):
         
 @app.post("/upload-product")
 def process_upload_product(request: Request, title: str = Form(...), category: str = Form(...), institution: str = Form(None), level_of_study: str = Form(None), year_of_study: str = Form(None), course_code: str = Form(None), religion: str = Form(None), sub_category: str = Form(None), language: str = Form(None), price: float = Form(...), cover: UploadFile = File(...), file: UploadFile = File(...)):
-    author_email = rget_signed_cookie(request, "author_email"))
+    author_email = get_signed_cookie(request, "author_email"))
     if not author_email: return RedirectResponse(url="/login", status_code=303)
     
     with Session(engine) as session:
@@ -2324,7 +2324,7 @@ def process_registration(
     if not agree_terms:
         return HTMLResponse(content="<h1>Error</h1><p>You must agree to the Terms and Conditions.</p>", status_code=400)
         
-    author_email = rget_signed_cookie(request, "author_email"))
+    author_email = get_signed_cookie(request, "author_email"))
     
     # 1. Upload files to Cloudinary
     cover_url = cloudinary.uploader.upload(cover.file, folder="gophigo_covers", resource_type="image").get("secure_url")
@@ -2726,7 +2726,7 @@ def admin_create_employee(request: Request, fullname: str = Form(...), email: st
     """)
 @app.get("/manage-rooms/{product_id}", response_class=HTMLResponse)
 def manage_rooms_page(request: Request, product_id: int):
-    author_email = rget_signed_cookie(request, "author_email"))
+    author_email = get_signed_cookie(request, "author_email"))
     if not author_email:
         return RedirectResponse(url="/login", status_code=303)
 
@@ -2798,7 +2798,7 @@ def add_hotel_room(
     total_rooms: int = Form(...),
     amenities: str = Form(None)
 ):
-    author_email = rget_signed_cookie(request, "author_email"))
+    author_email = get_signed_cookie(request, "author_email"))
     if not author_email:
         return RedirectResponse(url="/login", status_code=303)
 
@@ -2823,7 +2823,7 @@ def add_hotel_room(
 
 @app.get("/update-room-stock/{room_id}/{delta}")
 def update_room_stock(request: Request, room_id: int, delta: int):
-    author_email = rget_signed_cookie(request, "author_email"))
+    author_email = get_signed_cookie(request, "author_email"))
     if not author_email:
         return RedirectResponse(url="/login", status_code=303)
 
@@ -3033,7 +3033,8 @@ def process_room_booking(
             return HTMLResponse(content=f"<h1>Connection Error</h1><p>{str(e)}</p>", status_code=500)       
 @app.get("/edit-hotel/{product_id}", response_class=HTMLResponse)
 def edit_hotel_page(request: Request, product_id: int):
-    author_email = rget_signed_cookie(request, "author_email"))
+    author_email =    
+    get_signed_cookie(request, "author_email"))
     if not author_email:
         return RedirectResponse(url="/login", status_code=303)
 
@@ -3132,7 +3133,7 @@ def save_hotel_updates(
     cover: UploadFile = File(None),
     confirm_owner: str = Form(None)
 ):
-    author_email = rget_signed_cookie(request, "author_email"))
+    author_email = get_signed_cookie(request, "author_email"))
     if not author_email or not confirm_owner:
         return RedirectResponse(url="/login", status_code=303)
 
