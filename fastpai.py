@@ -1205,11 +1205,10 @@ def register_page(request: Request):
             }}
         }});
         </script>
-        {PASSWORD_TOGGLE_SCRIPT}
+        {PASSWORD_TOGGLE_SCRIPT} 
         {FOOTER}
     </body></html>
     """
-
 
 @app.post("/register", response_class=HTMLResponse)
 def process_registration(
