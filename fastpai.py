@@ -10,11 +10,11 @@ from datetime import datetime, timedelta, timezone
 from security import hash_password, verify_and_upgrade_password, set_signed_cookie, get_signed_cookie
 from database import engine, run_safe_schema_migrations
 from models import HotelRoom, Author, Product, Customer, Purchase, Employee, ProductTrack, Review
-from routers.auth import router as auth_router
-app.include_router(auth_router)
 from fastapi.templating import Jinja2Templates
 
 templates = Jinja2Templates(directory="templates")
+from routers.auth import router as auth_router
+app.include_router(auth_router)
 import json
 app = FastAPI()
 
