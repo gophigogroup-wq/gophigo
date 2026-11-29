@@ -7,6 +7,7 @@ import qrcode
 import base64
 from io import BytesIO
 from datetime import datetime, timedelta, timezone
+from security import hash_password, verify_and_upgrade_password, set_signed_cookie, get_signed_cookie
 import json
 app = FastAPI()
 
