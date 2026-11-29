@@ -8,6 +8,9 @@ import base64
 from io import BytesIO
 from datetime import datetime, timedelta, timezone
 from security import hash_password, verify_and_upgrade_password, set_signed_cookie, get_signed_cookie
+from fastapi.templating import Jinja2Templates
+
+templates = Jinja2Templates(directory="templates")
 import json
 app = FastAPI()
 
