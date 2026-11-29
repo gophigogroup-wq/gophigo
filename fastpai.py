@@ -1395,56 +1395,40 @@ def process_login(response: Response, email: str = Form(...), password: str = Fo
 @app.get("/author-dashboard", response_class=HTMLResponse)
 def author_dashboard(request: Request):
     author_email = get_signed_cookie(request, "author_email")
-    if not author_email: 
+    if not author_email:
         return RedirectResponse(url="/login", status_code=303)
-    
+
     with Session(engine) as session:
         author = session.exec(select(Author).where(Author.email == author_email)).first()
-        
-        if author.membership_status == "Pending":
-            pay_html = '<div style="background:#fff3cd; padding:20px; border-radius:8px; margin-bottom: 20px;"><h3>Membership Payment Required</h3><a href="/pay-membership" style="background:#2ecc71; color:white; padding:10px 20px; text-decoration:none; border-radius:5px; font-weight:bold;">Pay 20,000 TZS</a></div>'
-        else:
-            pay_html = '<div style="background:#d4edda; padding:20px; margin-bottom: 20px; border-radius:8px;"><h3>Account Status: Active</h3><h4 style="margin: 5px 0 0 0;">Book Status: ' + author.book_status + '</h4></div>'
-            
-        price_form = f'<div style="background: #f8f9fa; border: 1px solid #ddd; padding: 20px; border-radius: 8px; margin-top: 20px; text-align: left;"><h4 style="margin-top: 0; color: #2c3e50;">Manage Pricing</h4><form action="/update-price" method="POST" style="display: flex; gap: 10px; flex-wrap: wrap;"><div style="flex: 1;"><label style="font-size: 14px; font-weight: bold;">Ebook Price (TZS)</label><input type="number" name="ebook_price" value="{author.ebook_price}" required style="width: 100%; padding: 10px; margin-top: 5px; border: 1px solid #ccc; border-radius: 5px;"></div><div style="flex: 1;"><label style="font-size: 14px; font-weight: bold;">Paperback Price (TZS)</label><input type="number" name="paperback_price" value="{author.paperback_price}" required style="width: 100%; padding: 10px; margin-top: 5px; border: 1px solid #ccc; border-radius: 5px;"></div><div style="width: 100%; margin-top: 10px;"><button type="submit" style="background: #f39c12; color: white; padding: 10px 20px; border: none; border-radius: 5px; font-weight: bold; cursor: pointer;">Update Prices</button></div></form></div>'
+        if not author:
+            return RedirectResponse(url="/login", status_code=303)
 
-        share_link_form = f"""
-        <div style="background: #e8f8f5; border: 1px solid #2ecc71; padding: 15px; border-radius: 8px; margin-top: 15px; text-align: center;">
-            <h4 style="margin: 0; color: #2c3e50;">Your Item Link</h4>
-            <p style="word-break: break-all; color: #3498db; font-weight: bold; margin: 10px 0;">www.gophigo.co.tz/item/{author.book_id}</p>
-            <button onclick="navigator.clipboard.writeText('www.gophigo.co.tz/item/{author.book_id}'); alert('Link copied to clipboard!');" style="background: #2ecc71; color: white; padding: 10px 15px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold;">Copy Link</button>
-        </div>
-        """
+        products = session.exec(select(Product).where(Product.author_id == author.id)).all()
+
+        if author.membership_status == "Pending":
+            pay_html = '<div style="background:#fff3cd; padding:20px; border-radius:8px; margin-bottom:20px;"><h3>Membership Payment Required</h3><a href="/pay-membership" style="background:#e67e22; color:white; padding:10px 18px; border-radius:5px; text-decoration:none; font-weight:bold;">Activate Membership</a></div>'
+        else:
+            pay_html = '<div style="background:#d4edda; padding:20px; margin-bottom:20px; border-radius:8px;"><h3>Account Status: Active</h3></div>'
+
+        # Keep your existing price_form and share_link_form definitions right here
         reg_no = author.author_reg_no or f"GOP-AUTH-2026-{author.id:04d}"
         kyc_badge_color = "#2ecc71" if author.kyc_status == "Verified" else "#e67e22"
-        kyc_box = f"""
-        <div style="background:#f8f9fa; border:1px solid #dce1e7; padding:15px; border-radius:8px; margin-bottom:18px; text-align:left;">
-            <p style="margin:4px 0;"><strong>Author Reg No:</strong> <span style="background:#2c3e50; color:#f1c40f; padding:3px 10px; border-radius:4px; font-weight:bold;">{reg_no}</span></p>
-            <p style="margin:4px 0;"><strong>Phone:</strong> {author.phone_number or 'Not provided'}</p>
-            <p style="margin:4px 0;"><strong>NIDA:</strong> {author.nida_number or 'Pending'} | <strong>TIN:</strong> {author.tin_number or 'Not submitted (Optional)'}</p>
-            <p style="margin:4px 0;"><strong>KYC Due Diligence Status:</strong> <span style="color:{kyc_badge_color}; font-weight:bold;">{author.kyc_status}</span></p>
-        </div>
-        """
 
-        return f"""
-        <html><body style="font-family:Arial; background:#f4f4f4;">
-            {get_navbar(request)}
-            <div style="padding:50px; text-align:center;">
-                <h2 style="color: #2c3e50;">{author.fullname}'s Dashboard</h2>
-                
-                <div style="background:white; padding:30px; border-radius:8px; max-width:600px; margin:auto;">
-                    <img src="{author.cover_image}" style="width:150px; height:200px; object-fit:cover; border-radius:4px; margin-bottom: 15px;">
-                    <h3>{author.book_title}</h3>
-                    <p style="color: #7f8c8d;">{author.book_format}</p>
-                    
-                    {pay_html}
-                    {price_form}
-                    {share_link_form}
-                </div>
-            </div>
-            {FOOTER}
-        </body></html>
-        """
+        return templates.TemplateResponse(
+            request=request,
+            name="dashboards/author_dashboard.html",
+            context={
+                "navbar": get_navbar(request),
+                "footer": FOOTER,
+                "author": author,
+                "products": products,
+                "reg_no": reg_no,
+                "kyc_badge_color": kyc_badge_color,
+                "pay_html": pay_html,
+                "price_form": price_form,
+                "share_link_form": share_link_form,
+            },
+        )
 @app.get("/pay-membership")
 def pay_membership(request: Request):
     author_email = get_signed_cookie(request, "author_email")
