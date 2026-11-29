@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+
+{% block title %}{{ page_title }} — Gophigo{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width: 440px; margin: 40px auto;">
+    <h2 style="margin-top: 0; color: #2c3e50;">{{ heading }}</h2>
+    <p style="color: #666; font-size: 14px;">{{ subtitle }}</p>
+
+    <form method="POST" action="{{ form_action }}">
+        {% if next_url %}
+        <input type="hidden" name="next" value="{{ next_url }}">
+        {% endif %}
+
+        <div style="margin: 14px 0;">
+            <label style="display:block; font-weight:bold; margin-bottom:6px;">Email Address</label>
+            <input type="email" name="email" required placeholder="you@example.com"
+                   style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px;">
+        </div>
+
+        <div style="margin: 14px 0;">
+            <label style="display:block; font-weight:bold; margin-bottom:6px;">Password</label>
+            <div style="position:relative;">
+                <input type="password" id="userPassword" name="password" required placeholder="Enter password"
+                       style="width:100%; padding:10px 70px 10px 10px; border:1px solid #ccc; border-radius:6px;">
+                <button type="button" onclick="togglePwd('userPassword', this)"
+                        style="position:absolute; right:8px; top:50%; transform:translateY(-50%); background:#eef2f7; border:1px solid #ccc; border-radius:4px; padding:4px 8px; font-size:12px; cursor:pointer; color:#2c3e50;">
+                    Show
+                </button>
+            </div>
+        </div>
+
+        <button type="submit" class="btn-primary" style="width:100%; margin-top:10px;">
+            {{ submit_label }}
+        </button>
+    </form>
+
+    <p style="margin-top: 18px; text-align: center; font-size: 14px;">
+        {{ footer_prompt }} <a href="{{ register_url }}" style="color:#2980b9; font-weight:bold;">{{ register_label }}</a>
+    </p>
+</div>
+{% endblock %}
