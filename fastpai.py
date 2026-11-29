@@ -356,9 +356,9 @@ with Session(engine) as session:
 
 def get_navbar(request: Request):
     a = get_signed_cookie(request, "author_email")
-    c = request.cookies.get("customer_email")
+    c = get_signed_cookie(request, "customer_email")
     e = request.cookies.get("employee_email")
-    ad = request.cookies.get("admin_session")
+    ad = get_signed_cookie(request, "admin_session")
     links = ''
     
     if a:
@@ -570,7 +570,7 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
 @app.get("/checkout-product/{product_id}", response_class=HTMLResponse)
 def checkout_product(request: Request, product_id: int):
     try:
-        customer_email = request.cookies.get("customer_email")
+        customer_email = get_signed_cookie(request, "customer_email")
         if not customer_email:
             return RedirectResponse(url=f"/customer-login?next=/checkout-product/{product_id}", status_code=303)
 
@@ -661,7 +661,7 @@ def checkout_product(request: Request, product_id: int):
 
 @app.post("/pay-product/{product_id}")
 def process_payment_product(request: Request, product_id: int, phone: str = Form(...), supporter_tier: str = Form("Standard")):
-    customer_email = request.cookies.get("customer_email")
+    customer_email = get_signed_cookie(request, "customer_email")
     if not customer_email:
         return RedirectResponse(url="/customer-login", status_code=303)
 
@@ -752,7 +752,7 @@ def calculate_shipping(request: Request, author_id: int, phone: str = Form(...),
         return html
 @app.post("/confirm-paperback/{author_id}", response_class=HTMLResponse)
 def confirm_paperback(request: Request, author_id: int, phone: str = Form(...), region: str = Form(...), address: str = Form(...)):
-    customer_email = request.cookies.get("customer_email")
+    customer_email = get_signed_cookie(request, "customer_email")
     with Session(engine) as session:
         c = session.exec(select(Customer).where(Customer.email == customer_email)).first()
         a = session.get(Author, author_id)
@@ -774,7 +774,7 @@ def confirm_paperback(request: Request, author_id: int, phone: str = Form(...), 
 
 @app.post("/pay-product/{product_id}")
 def process_payment_product(request: Request, product_id: int, phone: str = Form(...)):
-    customer_email = request.cookies.get("customer_email")
+    customer_email = get_signed_cookie(request, "customer_email")
     if not customer_email: 
         return RedirectResponse(url="/customer-login", status_code=303)
     ref_cookie = request.cookies.get("gophigo_ref")
@@ -849,7 +849,7 @@ def process_payment_product(request: Request, product_id: int, phone: str = Form
             
 @app.post("/review/{purchase_id}")
 def process_review(request: Request, purchase_id: int, rating: int = Form(...), comment: str = Form(...)):
-    customer_email = request.cookies.get("customer_email")
+    customer_email = get_signed_cookie(request, "customer_email")
     with Session(engine) as session:
         p = session.get(Purchase, purchase_id); c = session.exec(select(Customer).where(Customer.email == customer_email)).first()
         session.add(Review(author_id=p.author_id, customer_id=c.id, rating=rating, comment=comment)); session.commit()
@@ -1746,7 +1746,7 @@ def admin_login(response: Response, username: str = Form(...), password: str = F
 
 @app.get("/admin", response_class=HTMLResponse)
 def admin_dashboard(request: Request):
-    if request.cookies.get("admin_session") != "true":
+    if get_signed_cookie(request, "admin_session") != "true":
         return RedirectResponse(url="/admin-login", status_code=303)
 
     with Session(engine) as session:
@@ -1957,7 +1957,7 @@ def admin_dashboard(request: Request):
 
 @app.get("/admin-decision/{entity}/{item_id}/{action}")
 def admin_governance_decision(request: Request, entity: str, item_id: int, action: str):
-    if request.cookies.get("admin_session") != "true":
+    if get_signed_cookie(request, "admin_session") != "true":
         return RedirectResponse(url="/admin-login", status_code=303)
 
     with Session(engine) as session:
@@ -2018,7 +2018,7 @@ def terms_page(request: Request):
 
 @app.get("/admin-reports", response_class=HTMLResponse)
 def admin_reports(request: Request, period: str = "all"):
-    if request.cookies.get("admin_session") != "true":
+    if get_signed_cookie(request, "admin_session") != "true":
         return RedirectResponse(url="/admin-login", status_code=303)
 
     with Session(engine) as session:
@@ -2149,7 +2149,7 @@ def author_reports(request: Request, period: str = "all"):
 
 @app.get("/admin-delete-book/{author_id}")
 def admin_delete_book(request: Request, author_id: int, action: str):
-    if request.cookies.get("admin_session") != "true": 
+    if get_signed_cookie(request, "admin_session") != "true": 
         return RedirectResponse(url="/admin-login", status_code=303)
         
     with Session(engine) as session:
@@ -2177,7 +2177,7 @@ def direct_book_link(request: Request, book_id: str):
             return HTMLResponse(content="<h1>Book not found</h1>", status_code=404)
             
         # Check if they are logged in
-        customer_email = request.cookies.get("customer_email")
+        customer_email = get_signed_cookie(request, "customer_email")
         if not customer_email:
             # Send to login, but tell it to come BACK to this specific checkout page
             return RedirectResponse(url=f"/customer-login?next=/checkout-product/{product.id}", status_code=303)
@@ -2267,7 +2267,7 @@ def process_customer_login(response: Response, email: str = Form(...), password:
     return HTMLResponse(content=f"<h1>Login Failed. <a href='/customer-login?next={next}'>Try again</a></h1>{FOOTER}", status_code=401)
 @app.get("/admin-toggle-product/{product_id}")
 def admin_toggle_product(request: Request, product_id: int, action: str):
-    if request.cookies.get("admin_session") != "true": 
+    if get_signed_cookie(request, "admin_session") != "true": 
         return RedirectResponse(url="/admin-login", status_code=303)
         
     with Session(engine) as session:
@@ -2284,7 +2284,7 @@ def admin_toggle_product(request: Request, product_id: int, action: str):
 
 @app.get("/admin-verify-author/{author_id}")
 def admin_verify_author(request: Request, author_id: int):
-    if request.cookies.get("admin_session") != "true":
+    if get_signed_cookie(request, "admin_session") != "true":
         return RedirectResponse(url="/admin-login", status_code=303)
 
     with Session(engine) as session:
@@ -2393,7 +2393,7 @@ def process_registration(
 app.get("/my-library", response_class=HTMLResponse)
 def my_library(request: Request):
     try:
-        customer_email = request.cookies.get("customer_email")
+        customer_email = get_signed_cookie(request, "customer_email")
         if not customer_email:
             return RedirectResponse(url="/customer-login?next=/my-library", status_code=303)
 
@@ -2482,7 +2482,7 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
         if not product:
             return HTMLResponse(content="<h1>Item not found</h1>", status_code=404)
 
-        customer_email = request.cookies.get("customer_email")
+        customer_email = get_signed_cookie(request, "customer_email")
         target = f"/checkout-product/{product.id}" if customer_email else f"/customer-login?next=/checkout-product/{product.id}"
         res = RedirectResponse(url=target, status_code=303)
         if ref:
@@ -2521,7 +2521,7 @@ async def snippe_webhook(request: Request):
     return {"status": "success"}
 @app.get("/scanner", response_class=HTMLResponse)
 def scanner_page(request: Request):
-    if not request.cookies.get("admin_session") and not request.cookies.get("employee_email"):
+    if not get_signed_cookie(request, "admin_session") and not request.cookies.get("employee_email"):
         return RedirectResponse(url="/employee-login", status_code=303)
 
     return """
@@ -2580,7 +2580,7 @@ def verify_ticket(qr_data: str):
 
 @app.get("/play-media/{purchase_id}", response_class=HTMLResponse)
 def play_media(request: Request, purchase_id: int):
-    customer_email = request.cookies.get("customer_email")
+    customer_email = get_signed_cookie(request, "customer_email")
     if not customer_email:
         return RedirectResponse(url="/customer-login", status_code=303)
 
@@ -2693,7 +2693,7 @@ def play_media(request: Request, purchase_id: int):
 
 @app.post("/admin-create-employee", response_class=HTMLResponse)
 def admin_create_employee(request: Request, fullname: str = Form(...), email: str = Form(...), role: str = Form(...)):
-    if request.cookies.get("admin_session") != "true":
+    if get_signed_cookie(request, "admin_session") != "true":
         return RedirectResponse(url="/admin-login", status_code=303)
 
     temp_password = secrets.token_hex(4)
@@ -2844,7 +2844,7 @@ def hotel_detail_page(request: Request, product_id: int, ref: int = None):
             return HTMLResponse(content="<h1>Hotel or Restaurant not found.</h1>", status_code=404)
 
         rooms = session.exec(select(HotelRoom).where(HotelRoom.product_id == p.id)).all()
-        customer_email = request.cookies.get("customer_email")
+        customer_email = get_signed_cookie(request, "customer_email")
         share_ref_param = ""
         if customer_email:
             cust = session.exec(select(Customer).where(Customer.email == customer_email)).first()
@@ -2905,7 +2905,7 @@ def hotel_detail_page(request: Request, product_id: int, ref: int = None):
         return res
 @app.get("/book-room/{room_id}", response_class=HTMLResponse)
 def book_room_page(request: Request, room_id: int):
-    customer_email = request.cookies.get("customer_email")
+    customer_email = get_signed_cookie(request, "customer_email")
     if not customer_email:
         return RedirectResponse(url=f"/customer-login?next=/book-room/{room_id}", status_code=303)
 
@@ -2963,7 +2963,7 @@ def process_room_booking(
     rooms_booked: int = Form(1),
     phone: str = Form(...)
 ):
-    customer_email = request.cookies.get("customer_email")
+    customer_email = get_signed_cookie(request, "customer_email")
     if not customer_email:
         return RedirectResponse(url="/customer-login", status_code=303)
 
@@ -3157,7 +3157,7 @@ def save_hotel_updates(
     return RedirectResponse(url="/author-dashboard", status_code=303)                    
 @app.get("/admin-decision/{entity}/{item_id}/{action}")
 def admin_governance_decision(request: Request, entity: str, item_id: int, action: str):
-    if request.cookies.get("admin_session") != "true":
+    if get_signed_cookie(request, "admin_session") != "true":
         return RedirectResponse(url="/admin-login", status_code=303)
 
     with Session(engine) as session:
