@@ -1237,9 +1237,8 @@ def process_registration(
     if not agree_terms:
         return HTMLResponse(content="<h1>Error</h1><p>You must agree to the Terms and Conditions and Owner Responsibility Declaration.</p>", status_code=400)
 
-    author_email = request.cookies.get("author_email")
+    author_email = get_signed_cookie(request, "author_email")
     current_year = datetime.now().year
-
     cover_url = cloudinary.uploader.upload(cover.file, folder="gophigo_covers", resource_type="image").get("secure_url")
 
     file_url = None
@@ -1280,7 +1279,7 @@ def process_registration(
                 fullname=fullname,
                 email=email,
                 phone_number=phone_number.strip(),
-                password=hashlib.sha256(password.encode()).hexdigest(),
+                password=hash_password(password),
                 author_reg_no=reg_no_display,
                 nida_number=nida_number.strip(),
                 nida_doc_url=nida_url,
@@ -1339,7 +1338,7 @@ def process_registration(
         </body></html>"""
 
     response = HTMLResponse(content=success_html)
-    response.set_cookie(key="author_email", value=author_email, httponly=True)
+    set_signed_cookie(response, "author_email", author_email)
     return response
 @app.post("/register", response_class=HTMLResponse)
 def process_registration(
@@ -1514,16 +1513,22 @@ def login_page(request: Request):
 @app.post("/login")
 def process_login(response: Response, email: str = Form(...), password: str = Form(...)):
     with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == email, Author.password == hashlib.sha256(password.encode()).hexdigest())).first()
+        author = session.exec(select(Author).where(Author.email == email)).first()
         if author:
-            redirect = RedirectResponse(url="/author-dashboard", status_code=303)
-            redirect.set_cookie(key="author_email", value=author.email, httponly=True)
-            return redirect
-    return HTMLResponse(content=f"<h1>Login Failed. <a href='/login'>Try again</a></h1>{FOOTER}", status_code=401)
-
+            is_valid, upgraded_hash = verify_and_upgrade_password(password, author.password)
+            if is_valid:
+                if upgraded_hash:
+                    author.password = upgraded_hash
+                    session.add(author)
+                    session.commit()
+                redirect = RedirectResponse(url="/author-dashboard", status_code=303)
+                set_signed_cookie(redirect, "author_email", author.email)
+                return redirect
+        return HTMLResponse(content=f"<h1>Login Failed. <a href='/login'>Try again</a></h1>{FOOTER}", status_code=401)
+        
 @app.get("/author-dashboard", response_class=HTMLResponse)
 def author_dashboard(request: Request):
-    author_email = request.cookies.get("author_email")
+    author_email = get_signed_cookie(request, "author_email")
     if not author_email: 
         return RedirectResponse(url="/login", status_code=303)
     
