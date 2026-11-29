@@ -117,7 +117,7 @@ with Session(engine) as session:
             )
             session.add(new_product)
         session.commit()
-        
+         
 
 def get_navbar(request: Request):
     a = get_signed_cookie(request, "author_email")
