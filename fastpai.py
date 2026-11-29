@@ -3033,8 +3033,7 @@ def process_room_booking(
             return HTMLResponse(content=f"<h1>Connection Error</h1><p>{str(e)}</p>", status_code=500)       
 @app.get("/edit-hotel/{product_id}", response_class=HTMLResponse)
 def edit_hotel_page(request: Request, product_id: int):
-    author_email =    
-    get_signed_cookie(request, "author_email")
+    author_email = get_signed_cookie(request, "author_email")
     if not author_email:
         return RedirectResponse(url="/login", status_code=303)
 
