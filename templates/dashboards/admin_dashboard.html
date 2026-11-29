@@ -1,0 +1,300 @@
+{% extends "base.html" %}
+
+{% block title %}Executive Admin Center — Gophigo{% endblock %}
+
+{% block extra_head %}
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+    body { font-family: 'Poppins', Arial, sans-serif; }
+    .admin-wrap { padding: 30px 15px; max-width: 1180px; margin: 0 auto; }
+    .admin-topbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 22px;
+    }
+    .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+        gap: 14px;
+        margin-bottom: 24px;
+    }
+    .kpi-card {
+        color: white;
+        padding: 18px 16px;
+        border-radius: 10px;
+        text-align: center;
+        box-shadow: 0 3px 10px rgba(0,0,0,0.07);
+    }
+    .kpi-card h4 { margin: 0; font-size: 12.5px; font-weight: 600; opacity: 0.92; }
+    .kpi-card h2 { margin: 8px 0 0; font-size: 22px; }
+    .panel-box {
+        background: white;
+        padding: 20px;
+        border-radius: 10px;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.06);
+        margin-bottom: 24px;
+        overflow-x: auto;
+    }
+    .panel-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 14px;
+    }
+    .filter-input {
+        padding: 8px 12px;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        font-size: 13px;
+        min-width: 220px;
+    }
+    table.admin-table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+        font-size: 13.5px;
+    }
+    table.admin-table th {
+        background: #ecf0f1;
+        color: #2c3e50;
+        padding: 10px;
+        white-space: nowrap;
+    }
+    table.admin-table td {
+        padding: 10px;
+        border-bottom: 1px solid #eee;
+        vertical-align: top;
+    }
+    .badge {
+        display: inline-block;
+        color: white;
+        padding: 4px 9px;
+        border-radius: 5px;
+        font-size: 11.5px;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+    .btn-sm {
+        display: inline-block;
+        color: white;
+        padding: 5px 9px;
+        text-decoration: none;
+        border-radius: 4px;
+        font-size: 12px;
+        font-weight: 600;
+        margin: 2px 3px 2px 0;
+        white-space: nowrap;
+    }
+    .doc-link {
+        display: inline-block;
+        background: #eef2f7;
+        color: #2c3e50;
+        padding: 2px 7px;
+        border-radius: 4px;
+        font-size: 11px;
+        text-decoration: none;
+        font-weight: 600;
+        margin-top: 4px;
+        margin-right: 4px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="admin-wrap">
+    <div class="admin-topbar">
+        <h1 style="color: #2c3e50; margin: 0; font-size: 24px;">Executive Decision &amp; Report Center</h1>
+        <div>
+            <a href="/scanner" style="background: #2c3e50; color: #f1c40f; padding: 10px 16px; text-decoration: none; border-radius: 6px; font-weight: bold; margin-right: 8px; display: inline-block;">📷 Ticket Scanner</a>
+            <a href="/admin-reports" style="background: #9b59b6; color: white; padding: 10px 16px; text-decoration: none; border-radius: 6px; font-weight: bold; margin-right: 8px; display: inline-block;">Financial Reports</a>
+            <a href="/admin-logout" style="background: #e74c3c; color: white; padding: 10px 16px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">Logout</a>
+        </div>
+    </div>
+
+    <div class="kpi-grid">
+        <div class="kpi-card" style="background: #3498db;">
+            <h4>Paid Orders / Bookings</h4>
+            <h2>{{ total_sales_count }}</h2>
+        </div>
+        <div class="kpi-card" style="background: #2c3e50;">
+            <h4>Gophigo Net Revenue</h4>
+            <h2>{{ "{:,.0f}".format(gophigo_revenue) }} TZS</h2>
+        </div>
+        <div class="kpi-card" style="background: #2ecc71;">
+            <h4>Creator / Owner Payouts</h4>
+            <h2>{{ "{:,.0f}".format(author_payouts) }} TZS</h2>
+        </div>
+        <div class="kpi-card" style="background: #8e44ad;">
+            <h4>Affiliate Commissions</h4>
+            <h2>{{ "{:,.0f}".format(affiliate_payouts) }} TZS</h2>
+        </div>
+        <div class="kpi-card" style="background: #e67e22;">
+            <h4>Pending KYC / Active Items</h4>
+            <h2>{{ pending_kyc_count }} / {{ active_listings_count }}</h2>
+        </div>
+    </div>
+
+    <!-- Staff Onboarding -->
+    <div class="panel-box">
+        <h3 style="margin-top: 0; color: #2c3e50;">Add New Staff / Reviewer</h3>
+        <form action="/admin-create-employee" method="POST" style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <input type="text" name="fullname" placeholder="Full Name" required style="flex: 1; min-width: 180px; padding: 10px; border: 1px solid #ccc; border-radius: 5px;">
+            <input type="email" name="email" placeholder="Email Address" required style="flex: 1; min-width: 180px; padding: 10px; border: 1px solid #ccc; border-radius: 5px;">
+            <select name="role" required style="flex: 1; min-width: 150px; padding: 10px; border: 1px solid #ccc; border-radius: 5px;">
+                <option value="Reviewer">Reviewer</option>
+                <option value="Supervisor">Supervisor</option>
+                <option value="Approver">Approver</option>
+            </select>
+            <button type="submit" style="background: #3498db; color: white; padding: 10px 20px; border: none; border-radius: 5px; font-weight: bold; cursor: pointer;">Add Staff</button>
+        </form>
+    </div>
+
+    <!-- 1. Creator & Hotel Owner KYC -->
+    <div class="panel-box">
+        <div class="panel-header">
+            <h3 style="margin: 0; color: #2c3e50;">1. Creator &amp; Hotel Owner KYC Decisions</h3>
+            <input type="text" class="filter-input" placeholder="Search name, email, or NIDA..." onkeyup="filterTable('authorsTable', this.value)">
+        </div>
+        <table class="admin-table" id="authorsTable">
+            <thead>
+                <tr>
+                    <th>Owner / Creator</th>
+                    <th>NIDA, TIN &amp; Reg No.</th>
+                    <th>KYC Status</th>
+                    <th>Executive Decision</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if not authors_list %}
+                <tr><td colspan="4" style="padding: 15px; color: #777;">No registered creators or hotel owners yet.</td></tr>
+                {% else %}
+                {% for a in authors_list %}
+                <tr>
+                    <td>
+                        <strong>{{ a.name }}</strong><br>
+                        <small style="color: #666;">{{ a.email }} | {{ a.phone }}</small>
+                    </td>
+                    <td>
+                        <div>NIDA: <strong>{{ a.nida }}</strong></div>
+                        <small style="color: #2c3e50;">{{ a.reg_no }}</small><br>
+                        {% if a.nida_doc_url %}
+                        <a href="{{ a.nida_doc_url }}" target="_blank" class="doc-link">📄 View NIDA</a>
+                        {% endif %}
+                        {% if a.tin_doc_url %}
+                        <a href="{{ a.tin_doc_url }}" target="_blank" class="doc-link">📄 View TIN ({{ a.tin_number or 'Doc' }})</a>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <span class="badge" style="background: {{ a.badge_bg }};">{{ a.kyc_status }}</span>
+                    </td>
+                    <td>
+                        <a href="/admin-decision/author/{{ a.id }}/approve" class="btn-sm" style="background: #2ecc71;">Approve</a>
+                        <a href="/admin-decision/author/{{ a.id }}/suspend" class="btn-sm" style="background: #f39c12;">Suspend</a>
+                        <a href="/admin-decision/author/{{ a.id }}/delete" onclick="return confirm('Delete this owner and all their listings?')" class="btn-sm" style="background: #e74c3c;">Delete</a>
+                    </td>
+                </tr>
+                {% endfor %}
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+
+    <!-- 2. Listings Governance -->
+    <div class="panel-box">
+        <div class="panel-header">
+            <h3 style="margin: 0; color: #2c3e50;">2. Listings Governance (Books, Media, Tickets &amp; Hotels)</h3>
+            <input type="text" class="filter-input" placeholder="Search title, category, or owner..." onkeyup="filterTable('productsTable', this.value)">
+        </div>
+        <table class="admin-table" id="productsTable">
+            <thead>
+                <tr>
+                    <th>Listing Title &amp; Category</th>
+                    <th>Registered By</th>
+                    <th>Rate / Price</th>
+                    <th>Status</th>
+                    <th>Decision</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if not products_list %}
+                <tr><td colspan="5" style="padding: 15px; color: #777;">No listings submitted yet.</td></tr>
+                {% else %}
+                {% for pr in products_list %}
+                <tr>
+                    <td>
+                        <strong>{{ pr.title }}</strong><br>
+                        <small style="color: #666;">{{ pr.category }}{{ pr.loc_info }}</small>
+                    </td>
+                    <td>{{ pr.owner_name }}</td>
+                    <td>{{ "{:,.0f}".format(pr.price) }} TZS</td>
+                    <td><span class="badge" style="background: {{ pr.badge_bg }};">{{ pr.status }}</span></td>
+                    <td>
+                        <a href="/admin-decision/product/{{ pr.id }}/approve" class="btn-sm" style="background: #2ecc71;">Approve</a>
+                        <a href="/admin-decision/product/{{ pr.id }}/suspend" class="btn-sm" style="background: #f39c12;">Suspend</a>
+                        <a href="/admin-decision/product/{{ pr.id }}/delete" onclick="return confirm('Delete this listing permanently?')" class="btn-sm" style="background: #e74c3c;">Delete</a>
+                    </td>
+                </tr>
+                {% endfor %}
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+
+    <!-- 3. Recent Orders & Hotel Bookings -->
+    <div class="panel-box">
+        <div class="panel-header">
+            <h3 style="margin: 0; color: #2c3e50;">3. Recent Orders &amp; Hotel Room Bookings</h3>
+            <input type="text" class="filter-input" placeholder="Search order, buyer, or status..." onkeyup="filterTable('ordersTable', this.value)">
+        </div>
+        <table class="admin-table" id="ordersTable">
+            <thead>
+                <tr>
+                    <th>Order / Booking</th>
+                    <th>Customer</th>
+                    <th>Amount</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if not purchases_list %}
+                <tr><td colspan="5" style="padding: 15px; color: #777;">No orders or bookings recorded yet.</td></tr>
+                {% else %}
+                {% for pur in purchases_list %}
+                <tr>
+                    <td>#{{ pur.id }} — {{ pur.item_title }}</td>
+                    <td>{{ pur.buyer }}</td>
+                    <td>{{ "{:,.0f}".format(pur.amount) }} TZS</td>
+                    <td>{{ pur.status }}</td>
+                    <td>
+                        {% if pur.status|lower != "cancelled" %}
+                        <a href="/admin-decision/purchase/{{ pur.id }}/cancel" onclick="return confirm('Cancel this order/booking?')" class="btn-sm" style="background: #e74c3c;">Cancel</a>
+                        {% else %}
+                        <span style="color: #999; font-size: 12px;">Cancelled</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    function filterTable(tableId, query) {
+        const q = query.toLowerCase();
+        const rows = document.querySelectorAll('#' + tableId + ' tbody tr');
+        rows.forEach(row => {
+            row.style.display = row.innerText.toLowerCase().includes(q) ? '' : 'none';
+        });
+    }
+</script>
+{% endblock %}
