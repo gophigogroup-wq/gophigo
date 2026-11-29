@@ -1248,56 +1248,322 @@ def process_registration(
     response.set_cookie(key="author_email", value=author_email, httponly=True)
     return response
 
-@app.get("/manage-tracks/{product_id}", response_class=HTMLResponse)
-def manage_tracks_page(request: Request, product_id: int):
+@app.get("/register", response_class=HTMLResponse)
+def register_page(request: Request):
     author_email = request.cookies.get("author_email")
-    if not author_email:
-        return RedirectResponse(url="/login", status_code=303)
+    is_logged_in = False
+    author_name = ""
+    author_email_val = ""
+
+    if author_email:
+        with Session(engine) as session:
+            author = session.exec(select(Author).where(Author.email == author_email)).first()
+            if author:
+                is_logged_in = True
+                author_name = author.fullname
+                author_email_val = author.email
+
+    if not is_logged_in:
+        login_fields = '''
+            <input type="text" name="fullname" required style="width:100%; padding:10px; margin:8px 0; box-sizing:border-box;" placeholder="Full Legal Name (Matching NIDA) *">
+            <input type="email" name="email" required style="width:100%; padding:10px; margin:8px 0; box-sizing:border-box;" placeholder="Email Address *">
+            <input type="text" name="phone_number" required style="width:100%; padding:10px; margin:8px 0; box-sizing:border-box;" placeholder="Mobile Money / Phone Number (e.g. 0754123456) *">
+            <div style="position:relative; margin:10px 0;">
+                <input type="password" id="userPassword" name="password" required style="width:100%; padding:10px 75px 10px 10px; box-sizing:border-box;" placeholder="Password">
+                <button type="button" onclick="togglePwd('userPassword', this)" style="position:absolute; right:8px; top:50%; transform:translateY(-50%); background:#eef2f7; border:1px solid #ccc; border-radius:4px; padding:4px 8px; font-size:12px; cursor:pointer; color:#2c3e50;">Show</button>
+            </div>
+            <div style="background:#f8f9fa; border:1px solid #dce1e7; padding:14px; border-radius:8px; margin:12px 0;">
+                <h4 style="margin:0 0 8px 0; color:#2c3e50;">🪪 Creator / Owner Verification (KYC)</h4>
+                <input type="text" name="nida_number" required maxlength="20" style="width:100%; padding:10px; margin:6px 0; box-sizing:border-box;" placeholder="NIDA Number (20 Digits) *">
+                <label style="font-size:12px; font-weight:bold; display:block; margin-top:6px;">Upload NIDA ID / Copy (PDF or Photo) *:</label>
+                <input type="file" name="nida_doc" accept=".pdf,image/*" required style="width:100%; padding:6px 0;">
+
+                <input type="text" name="tin_number" style="width:100%; padding:10px; margin:10px 0 6px; box-sizing:border-box;" placeholder="TRA TIN Number (Optional)">
+                <label style="font-size:12px; font-weight:bold; display:block; margin-top:6px; color:#555;">Upload TIN Certificate (Optional — Required Later for Payouts):</label>
+                <input type="file" name="tin_doc" accept=".pdf,image/*" style="width:100%; padding:6px 0;">
+            </div>
+        '''
+    else:
+        login_fields = f'''
+            <input type="hidden" name="fullname" value="{author_name}">
+            <input type="hidden" name="email" value="{author_email_val}">
+            <div style="background:#e8f8f5; padding:10px; border-radius:5px; margin-bottom:15px; color:#2c3e50;">
+                <strong>Logged in as:</strong> {author_name} ({author_email_val})
+            </div>
+        '''
+
+    region_options = "".join(f'<option value="{r}">{r}</option>' for r in sorted(TZ_REGIONS_DISTRICTS.keys()))
+    tz_json = json.dumps(TZ_REGIONS_DISTRICTS)
+
+    return f"""
+    <html><body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
+        {get_navbar(request)}
+        <div style="padding:40px 15px;">
+            <div style="background:white; padding:30px; border-radius:10px; max-width:520px; margin:auto; box-shadow:0 4px 12px rgba(0,0,0,0.08);">
+                <h2 style="margin-top:0; color:#2c3e50; text-align:center;">Register Work / Property</h2>
+                <form action="/register" method="POST" enctype="multipart/form-data">
+                    {login_fields}
+
+                    <label style="font-weight:bold; font-size:13px;">Category *:</label>
+                    <select name="category" id="categorySelect" required style="width:100%; padding:10px; margin:6px 0 12px; box-sizing:border-box;">
+                        <option value="Book">📚 Book</option>
+                        <option value="Media">🎬 Movies &amp; Music</option>
+                        <option value="Hotel">🏨 Hotel &amp; Restaurant</option>
+                        <option value="Manual">🏫 University Manual</option>
+                        <option value="Law">⚖️ Law &amp; Manual</option>
+                        <option value="Ticket">🎟️ Event Ticket</option>
+                        <option value="Newspaper">📰 News &amp; Article</option>
+                        <option value="Religious">🙏 Religious</option>
+                    </select>
+
+                    <input type="text" name="book_title" required style="width:100%; padding:10px; margin:6px 0 12px; box-sizing:border-box;" placeholder="Title of Book, Manual, or Event *">
+                    <input type="number" name="price" required style="width:100%; padding:10px; margin:6px 0 12px; box-sizing:border-box;" placeholder="Price (TZS) *">
+
+                    <div id="universityFields" style="display:none; background:#eef7ff; padding:12px; border-radius:6px; margin-bottom:12px;">
+                        <input type="text" name="institution" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;" placeholder="University / Institution Name">
+                        <input type="text" name="course_code" style="width:100%; padding:10px; box-sizing:border-box;" placeholder="Course Code (e.g. LAW 101)">
+                    </div>
+
+                    <div id="mediaFields" style="display:none; background:#fdf2e9; padding:12px; border-radius:6px; margin-bottom:12px;">
+                        <select name="media_type" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;">
+                            <option value="Single Audio">🎵 Single Audio Track</option>
+                            <option value="Album / EP">💿 Album / EP</option>
+                            <option value="Movie / Film">🎬 Movie / Film</option>
+                            <option value="Series / Show">📺 Series / Episode</option>
+                        </select>
+                        <input type="text" name="cast_or_artist" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;" placeholder="Artist / Cast Name">
+                        <input type="text" name="duration" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;" placeholder="Duration (e.g. 03:45 or 1h 40m)">
+                        <label style="font-size:12px; font-weight:bold;">Free 30s/60s Trailer or Hook (Optional):</label>
+                        <input type="file" name="trailer_file" accept="audio/*,video/*" style="width:100%; padding:6px 0;">
+                    </div>
+
+                    <div id="hotelFields" style="display:none; background:#eafaf1; border:1px solid #2ecc71; padding:15px; border-radius:8px; margin:10px 0;">
+                        <h4 style="margin:0 0 10px 0; color:#1e8449;">🏨 Hotel &amp; Restaurant Location</h4>
+                        <select name="venue_type" style="width:100%; padding:10px; margin-bottom:10px; border-radius:5px; box-sizing:border-box;">
+                            <option value="Hotel">🏨 Hotel</option>
+                            <option value="Lodge & Apartments">🏡 Lodge &amp; Serviced Apartments</option>
+                            <option value="Restaurant">🍽️ Restaurant &amp; Lounge</option>
+                        </select>
+                        <select name="region" id="regRegionSelect" onchange="updateRegDistricts()" style="width:100%; padding:10px; margin-bottom:10px; border-radius:5px; box-sizing:border-box;">
+                            <option value="">-- Select Region --</option>
+                            {region_options}
+                        </select>
+                        <select name="district" id="regDistrictSelect" style="width:100%; padding:10px; margin-bottom:10px; border-radius:5px; box-sizing:border-box;">
+                            <option value="">-- Select District --</option>
+                        </select>
+                        <input type="text" name="address" style="width:100%; padding:10px; border-radius:5px; border:1px solid #ccc; box-sizing:border-box;" placeholder="Street / Area Landmark">
+                    </div>
+
+                    <label id="coverLabel" style="font-weight:bold; font-size:13px;">Upload Cover Image *:</label>
+                    <input type="file" name="cover" accept="image/*" required style="width:100%; padding:8px 0 12px;">
+
+                    <label id="fileLabel" style="font-weight:bold; font-size:13px;">Upload PDF / Document:</label>
+                    <input type="file" id="fileInput" name="pdf_file" accept=".pdf,.doc,.docx" style="width:100%; padding:8px 0 12px;">
+
+                    <div style="margin: 15px 0; display: flex; align-items: flex-start; gap: 10px; background:#fff8e1; padding:12px; border-radius:6px; border:1px solid #f1c40f;">
+                        <input type="checkbox" name="agree_terms" value="yes" required style="margin-top: 4px; transform: scale(1.3);">
+                        <label style="font-size: 12.5px; color: #333; line-height:1.4;">
+                            <strong>Owner Declaration &amp; Responsibility:</strong> I declare that I am the lawful owner/authorized operator of this work or hospitality property, all information and rates entered are accurate, and I bear full legal and operational responsibility to customers. I agree to the <a href="/terms" target="_blank" style="color: #3498db;">Gophigo Terms &amp; Conditions</a>.
+                        </label>
+                    </div>
+
+                    <button type="submit" style="background:#2ecc71; color:white; border:none; padding:14px; width:100%; border-radius:6px; font-size:16px; font-weight:bold; cursor:pointer;">Submit &amp; Publish</button>
+                </form>
+            </div>
+        </div>
+        <script>
+        var tzData = {tz_json};
+        function updateRegDistricts() {{
+            var reg = document.getElementById('regRegionSelect').value;
+            var distSel = document.getElementById('regDistrictSelect');
+            distSel.innerHTML = '<option value="">-- Select District --</option>';
+            if (tzData[reg]) {{
+                tzData[reg].forEach(function(d) {{
+                    var opt = document.createElement('option');
+                    opt.value = d;
+                    opt.text = d;
+                    distSel.appendChild(opt);
+                }});
+            }}
+        }}
+        document.getElementById('categorySelect').addEventListener('change', function() {{
+            var uniFields = document.getElementById('universityFields');
+            var mediaFields = document.getElementById('mediaFields');
+            var hotelFields = document.getElementById('hotelFields');
+            var fileInput = document.getElementById('fileInput');
+            var fileLabel = document.getElementById('fileLabel');
+            var titleInput = document.querySelector('input[name="book_title"]');
+            var priceInput = document.querySelector('input[name="price"]');
+            var coverLabel = document.getElementById('coverLabel');
+
+            uniFields.style.display = (this.value === 'Manual') ? 'block' : 'none';
+            mediaFields.style.display = (this.value === 'Media') ? 'block' : 'none';
+            if (hotelFields) hotelFields.style.display = (this.value === 'Hotel') ? 'block' : 'none';
+
+            if (this.value === 'Hotel') {{
+                titleInput.placeholder = "Official Hotel or Restaurant Name *";
+                priceInput.placeholder = "Starting Room Rate per Night (TZS) *";
+                if (coverLabel) coverLabel.innerText = "Upload Hotel / Restaurant Main Photo *:";
+                fileInput.style.display = "none";
+                fileLabel.style.display = "none";
+            }} else if (this.value === 'Media') {{
+                titleInput.placeholder = "Song, Album, Movie, or Show Title *";
+                priceInput.placeholder = "Standard Access Price (TZS) *";
+                fileInput.style.display = "block";
+                fileLabel.style.display = "block";
+                fileInput.accept = ".mp3,.mp4,.wav,.m4a,.mov,audio/*,video/*";
+                fileLabel.innerText = "Upload Full Master Audio/Video File:";
+            }} else {{
+                titleInput.placeholder = "Title of Book, Manual, or Event *";
+                priceInput.placeholder = "Price (TZS) *";
+                fileInput.style.display = "block";
+                fileLabel.style.display = "block";
+                fileInput.accept = ".pdf,.doc,.docx";
+                fileLabel.innerText = "Upload PDF / Document:";
+            }}
+        }});
+        </script>
+        {PASSWORD_TOGGLE_SCRIPT}
+        {FOOTER}
+    </body></html>
+    """
+
+
+@app.post("/register", response_class=HTMLResponse)
+def process_registration(
+    request: Request,
+    fullname: str = Form(None),
+    email: str = Form(None),
+    phone_number: str = Form(None),
+    password: str = Form(None),
+    nida_number: str = Form(None),
+    tin_number: str = Form(None),
+    nida_doc: UploadFile = File(None),
+    tin_doc: UploadFile = File(None),
+    book_title: str = Form(...),
+    category: str = Form(...),
+    institution: str = Form(None),
+    course_code: str = Form(None),
+    media_type: str = Form(None),
+    cast_or_artist: str = Form(None),
+    duration: str = Form(None),
+    venue_type: str = Form(None),
+    region: str = Form(None),
+    district: str = Form(None),
+    address: str = Form(None),
+    price: float = Form(...),
+    cover: UploadFile = File(...),
+    pdf_file: UploadFile = File(None),
+    trailer_file: UploadFile = File(None),
+    agree_terms: str = Form(None)
+):
+    if not agree_terms:
+        return HTMLResponse(content="<h1>Error</h1><p>You must agree to the Terms and Conditions and Owner Responsibility Declaration.</p>", status_code=400)
+
+    author_email = request.cookies.get("author_email")
+    current_year = datetime.now().year
+
+    cover_url = cloudinary.uploader.upload(cover.file, folder="gophigo_covers", resource_type="image").get("secure_url")
+
+    file_url = None
+    if pdf_file and pdf_file.filename:
+        if category == "Media":
+            file_url = cloudinary.uploader.upload(pdf_file.file, folder="gophigo_media", resource_type="video").get("secure_url")
+        else:
+            file_url = cloudinary.uploader.upload(pdf_file.file, folder="gophigo_pdfs", resource_type="raw", access_mode="public").get("secure_url")
+
+    trailer_url = None
+    if trailer_file and trailer_file.filename:
+        trailer_url = cloudinary.uploader.upload(trailer_file.file, folder="gophigo_trailers", resource_type="video").get("secure_url")
 
     with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == author_email)).first()
-        p = session.get(Product, product_id)
-        if not p or not author or p.author_id != author.id:
-            return HTMLResponse(content="<h1>Unauthorized</h1>", status_code=403)
+        total_products = len(session.exec(select(Product)).all())
+        new_book_id = f"GOP-{current_year}-{total_products + 1:04d}"
 
-        tracks = session.exec(
-            select(ProductTrack).where(ProductTrack.product_id == p.id).order_by(ProductTrack.track_number)
-        ).all()
+        if author_email:
+            author = session.exec(select(Author).where(Author.email == author_email)).first()
+            if not author:
+                return HTMLResponse(content="<h1>Error: Author session invalid. Please log in again.</h1>", status_code=400)
+            reg_no_display = author.author_reg_no or f"GOP-AUTH-{current_year}-{author.id:04d}"
+        else:
+            if not phone_number or not nida_number or not (nida_doc and nida_doc.filename):
+                return HTMLResponse(content="<h1>Error</h1><p>Phone number, NIDA number, and NIDA document are mandatory.</p>", status_code=400)
 
-        rows = ""
-        for t in tracks:
-            rows += f"<tr><td style='padding:8px;'>#{t.track_number}</td><td style='padding:8px;'>{t.track_title}</td><td style='padding:8px;'>{t.duration or '-'}</td></tr>"
-        if not rows:
-            rows = "<tr><td colspan='3' style='padding:12px; color:#7f8c8d;'>No extra tracks/episodes added yet.</td></tr>"
-        return f"""
-        <html><body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
+            existing = session.exec(select(Author).where(Author.email == email)).first()
+            if existing:
+                return HTMLResponse(content="<h1>Email already registered.</h1><a href='/login'>Login here</a>", status_code=400)
+
+            nida_url = cloudinary.uploader.upload(nida_doc.file, folder="gophigo_kyc", resource_type="auto").get("secure_url")
+            tin_url = cloudinary.uploader.upload(tin_doc.file, folder="gophigo_kyc", resource_type="auto").get("secure_url") if (tin_doc and tin_doc.filename) else None
+
+            total_authors = len(session.exec(select(Author)).all())
+            reg_no_display = f"GOP-AUTH-{current_year}-{total_authors + 1:04d}"
+
+            author = Author(
+                fullname=fullname,
+                email=email,
+                phone_number=phone_number.strip(),
+                password=hashlib.sha256(password.encode()).hexdigest(),
+                author_reg_no=reg_no_display,
+                nida_number=nida_number.strip(),
+                nida_doc_url=nida_url,
+                tin_number=tin_number.strip() if tin_number else None,
+                tin_doc_url=tin_url,
+                kyc_status="Pending Verification",
+                book_title=book_title,
+                book_format=category,
+                ebook_price=price,
+                cover_image=cover_url,
+                pdf_file=file_url,
+                book_id=new_book_id,
+                membership_status="Pending"
+            )
+            session.add(author)
+            session.commit()
+            session.refresh(author)
+            author_email = email
+
+        product_status = "Approved" if author.kyc_status == "Verified" else "Pending KYC"
+
+        new_product = Product(
+            author_id=author.id,
+            title=book_title,
+            category=category,
+            institution=institution if institution else None,
+            course_code=course_code if course_code else None,
+            media_type=media_type if category == "Media" else None,
+            cast_or_artist=cast_or_artist if category == "Media" else None,
+            duration=duration if category == "Media" else None,
+            trailer_url=trailer_url if category == "Media" else None,
+            venue_type=venue_type if category == "Hotel" else None,
+            region=region if category == "Hotel" else None,
+            district=district if category == "Hotel" else None,
+            address=address if category == "Hotel" else None,
+            price=price,
+            cover_image=cover_url,
+            file_url=file_url,
+            product_code=new_book_id,
+            status=product_status
+        )
+        session.add(new_product)
+        session.commit()
+
+        success_html = f"""<html><body style="font-family:Arial; text-align:center; padding:60px 15px; background:#f4f4f4; margin:0;">
             {get_navbar(request)}
-            <div style="padding:40px 15px; max-width:600px; margin:auto;">
-                <div style="background:white; padding:25px; border-radius:10px; box-shadow:0 4px 12px rgba(0,0,0,0.08);">
-                    <h2 style="margin-top:0; color:#2c3e50;">💿 Manage Tracks / Episodes</h2>
-                    <p style="color:#7f8c8d;"><strong>Release:</strong> {p.title}</p>
-
-                    <form action="/manage-tracks/{p.id}" method="POST" enctype="multipart/form-data" style="margin:20px 0; background:#f8f9fa; padding:15px; border-radius:8px;">
-                        <input type="number" name="track_number" value="{len(tracks) + 1}" required style="width:100%; padding:10px; margin-bottom:10px; box-sizing:border-box;" placeholder="Track / Episode Number">
-                        <input type="text" name="track_title" required style="width:100%; padding:10px; margin-bottom:10px; box-sizing:border-box;" placeholder="Song Title or Episode Name">
-                        <input type="text" name="duration" style="width:100%; padding:10px; margin-bottom:10px; box-sizing:border-box;" placeholder="Duration (e.g., 3:40 or 42:00)">
-                        <label style="font-size:13px; font-weight:bold;">Upload Audio / Video File:</label>
-                        <input type="file" name="track_file" accept=".mp3,.mp4,.wav,.m4a,.mov,audio/*,video/*" required style="width:100%; padding:8px 0;">
-                        <button type="submit" style="background:#2ecc71; color:white; border:none; padding:12px; width:100%; border-radius:6px; font-weight:bold; cursor:pointer; margin-top:10px;">+ Add Track / Episode</button>
-                    </form>
-
-                    <table border="1" style="width:100%; border-collapse:collapse; text-align:left;">
-                        <tr style="background:#2c3e50; color:white;"><th style="padding:8px;">#</th><th style="padding:8px;">Title</th><th style="padding:8px;">Duration</th></tr>
-                        {rows}
-                    </table>
-                    <br>
-                    <a href="/author-dashboard" style="color:#3498db; text-decoration:none; font-weight:bold;">← Back to Dashboard</a>
-                </div>
+            <div style="text-align:center; padding:45px 30px; background:white; border-radius:10px; max-width:520px; margin:40px auto; box-shadow:0 4px 12px rgba(0,0,0,0.08);">
+                <h1 style="color:#2ecc71; margin-top:0;">Registration Complete!</h1>
+                <p style="margin:8px 0;">Official Creator / Owner Registration Number:</p>
+                <div style="background:#2c3e50; color:#f1c40f; font-size:22px; font-weight:bold; padding:10px 18px; border-radius:6px; display:inline-block; margin-bottom:15px;">{reg_no_display}</div>
+                <p style="color:#e67e22; font-size:14px;"><strong>KYC Status:</strong> {author.kyc_status} (Your item <code>{new_product.title}</code> will go live automatically once KYC is verified.)</p>
+                <br>
+                <a href="/author-dashboard" style="background:#3498db; color:white; padding:12px 25px; text-decoration:none; border-radius:5px; font-weight:bold;">Go to My Dashboard</a>
             </div>
             {FOOTER}
-        </body></html>
-        """
-        
+        </body></html>"""
+
+    response = HTMLResponse(content=success_html)
+    response.set_cookie(key="author_email", value=author_email, httponly=True)
+    return response        
 @app.post("/manage-tracks/{product_id}")
 def add_product_track(
     request: Request,
