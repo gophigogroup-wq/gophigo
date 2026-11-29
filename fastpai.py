@@ -1089,13 +1089,13 @@ def register_page(request: Request):
                     <label style="font-weight:bold; font-size:13px;">Category *:</label>
                     <select name="category" id="categorySelect" required style="width:100%; padding:10px; margin:6px 0 12px; box-sizing:border-box;">
                         <option value="Book"> Book</option>
-                        <option value="Media">🎬 Movies &amp; Music</option>
-                        <option value="Hotel">🏨 Hotel &amp; Restaurant</option>
-                        <option value="Manual">🏫 University Manual</option>
-                        <option value="Law">⚖️ Law &amp; Manual</option>
-                        <option value="Ticket">🎟️ Event Ticket</option>
-                        <option value="Newspaper">📰 News &amp; Article</option>
-                        <option value="Religious">🙏 Religious</option>
+                        <option value="Media"> Movies &amp; Music</option>
+                        <option value="Hotel"> Hotel &amp; Restaurant</option>
+                        <option value="Manual"> University Manual</option>
+                        <option value="Law"> Law &amp; Manual</option>
+                        <option value="Ticket"> Event Ticket</option>
+                        <option value="Newspaper"> News &amp; Article</option>
+                        <option value="Religious"> Religious</option>
                     </select>
 
                     <input type="text" name="book_title" required style="width:100%; padding:10px; margin:6px 0 12px; box-sizing:border-box;" placeholder="Title of Book, Manual, or Event *">
