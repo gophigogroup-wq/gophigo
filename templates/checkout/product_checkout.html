@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+
+{% block title %}Checkout: {{ product.title }} — Gophigo{% endblock %}
+
+{% block extra_head %}
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+    body { font-family: 'Poppins', Arial, sans-serif; }
+    .checkout-wrap { padding: 30px 15px; }
+    .checkout-card {
+        background: white;
+        padding: 28px 24px;
+        border-radius: 12px;
+        max-width: 460px;
+        margin: 0 auto;
+        text-align: center;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+    }
+    .checkout-cover {
+        width: 180px;
+        height: 240px;
+        object-fit: contain;
+        background: #f8f9fa;
+        margin: 12px auto;
+        border-radius: 8px;
+        display: block;
+    }
+    .supporters-box {
+        margin: 16px 0;
+        padding: 12px;
+        background: #fafafa;
+        border: 1px solid #eee;
+        border-radius: 8px;
+        text-align: left;
+    }
+    .supporter-badge {
+        display: inline-block;
+        background: #fff8e1;
+        border: 1px solid #f1c40f;
+        color: #7f6000;
+        padding: 4px 10px;
+        border-radius: 20px;
+        font-size: 12px;
+        font-weight: 600;
+        margin: 3px 4px 3px 0;
+    }
+    .form-group { margin-bottom: 15px; text-align: left; }
+    .form-label { display: block; font-weight: 600; font-size: 13.5px; color: #2c3e50; margin-bottom: 6px; }
+    .form-control {
+        width: 100%;
+        padding: 12px;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        font-size: 15px;
+        box-sizing: border-box;
+    }
+    .btn-pay-submit {
+        width: 100%;
+        background: #2ecc71;
+        color: white;
+        padding: 14px;
+        border: none;
+        border-radius: 8px;
+        font-size: 15px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: background 0.2s;
+    }
+    .btn-pay-submit:hover { background: #27ae60; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="checkout-wrap">
+    <div class="checkout-card">
+        <h2 style="margin-top: 0; color: #2c3e50;">Checkout</h2>
+
+        <img src="{{ cover }}" alt="{{ product.title }}" class="checkout-cover">
+        <h3 style="margin: 6px 0 2px 0; color: #2c3e50;">{{ product.title }}</h3>
+        <p style="color: #7f8c8d; font-size: 13px; margin: 0;">{{ product.media_type or product.category }}</p>
+
+        {% if product.category == "Media" and product.trailer_url %}
+        <p style="margin: 10px 0;">
+            <a href="{{ product.trailer_url }}" target="_blank" style="color: #e67e22; font-weight: 600; text-decoration: none; font-size: 13.5px;">
+                ▶ Watch / Listen to Free Preview
+            </a>
+        </p>
+        {% endif %}
+
+        {% if supporters %}
+        <div class="supporters-box">
+            <div style="font-size: 12px; font-weight: 700; color: #2c3e50; margin-bottom: 6px;">Top Supporters Wall</div>
+            {% for sup in supporters %}
+            <span class="supporter-badge">{{ sup.icon }} {{ sup.name }}</span>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <form action="/pay-product/{{ product.id }}" method="POST" style="margin-top: 18px;">
+            {% if is_media_tiered %}
+            <div class="form-group">
+                <label class="form-label" for="tierSelect">Choose Access Tier:</label>
+                <select name="supporter_tier" id="tierSelect" onchange="updatePayBtn()" class="form-control">
+                    <option value="Standard" data-amount="{{ base_price|int }}">
+                        Standard Access — TZS {{ "{:,.0f}".format(base_price) }}
+                    </option>
+                    <option value="VIP Supporter" data-amount="{{ vip_price|int }}">
+                        ⭐ VIP Supporter (Wall Shoutout) — TZS {{ "{:,.0f}".format(vip_price) }}
+                    </option>
+                    <option value="Executive Producer" data-amount="{{ exec_price|int }}">
+                        👑 Executive Producer (Gold Credit) — TZS {{ "{:,.0f}".format(exec_price) }}
+                    </option>
+                </select>
+            </div>
+            {% else %}
+            <input type="hidden" name="supporter_tier" value="Standard">
+            {% endif %}
+
+            <div class="form-group">
+                <label class="form-label" for="phoneInput">Mobile Money Number (M-Pesa / Tigo / Airtel / Halopesa):</label>
+                <input type="tel" id="phoneInput" name="phone" placeholder="e.g. 0754123456" required class="form-control">
+            </div>
+
+            <button id="paySubmitBtn" type="submit" class="btn-pay-submit">
+                Pay {{ "{:,.0f}".format(base_price) }} TZS via Mobile Money
+            </button>
+        </form>
+
+        <p style="margin-top: 14px; font-size: 12px; color: #7f8c8d;">
+            You will receive an instant USSD push prompt on your phone to confirm payment.
+        </p>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+{% if is_media_tiered %}
+<script>
+    function updatePayBtn() {
+        const sel = document.getElementById('tierSelect');
+        const amt = Number(sel.options[sel.selectedIndex].getAttribute('data-amount')).toLocaleString();
+        document.getElementById('paySubmitBtn').innerText = 'Pay ' + amt + ' TZS via Mobile Money';
+    }
+</script>
+{% endif %}
+{% endblock %}
