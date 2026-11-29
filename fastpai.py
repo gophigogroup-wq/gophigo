@@ -2120,7 +2120,6 @@ def edit_hotel_page(request: Request, product_id: int):
         </body></html>
         """
 
-
 @app.post("/edit-hotel/{product_id}")
 def save_hotel_updates(
     request: Request,
