@@ -1088,7 +1088,7 @@ def register_page(request: Request):
 
                     <label style="font-weight:bold; font-size:13px;">Category *:</label>
                     <select name="category" id="categorySelect" required style="width:100%; padding:10px; margin:6px 0 12px; box-sizing:border-box;">
-                        <option value="Book">📚 Book</option>
+                        <option value="Book"> Book</option>
                         <option value="Media">🎬 Movies &amp; Music</option>
                         <option value="Hotel">🏨 Hotel &amp; Restaurant</option>
                         <option value="Manual">🏫 University Manual</option>
