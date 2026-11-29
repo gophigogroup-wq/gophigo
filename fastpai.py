@@ -122,7 +122,7 @@ with Session(engine) as session:
 def get_navbar(request: Request):
     a = get_signed_cookie(request, "author_email")
     c = get_signed_cookie(request, "customer_email")
-    e = request.cookies.get("employee_email")
+    e = get_signed_cookie("employee_email")
     ad = get_signed_cookie(request, "admin_session")
     links = ''
     
@@ -428,7 +428,7 @@ def process_payment_product(request: Request, product_id: int, phone: str = Form
     customer_email = get_signed_cookie(request, "customer_email")
     if not customer_email: 
         return RedirectResponse(url="/customer-login", status_code=303)
-    ref_cookie = request.cookies.get("gophigo_ref")
+    ref_cookie = get_signed_cookie("gophigo_ref")
     referrer_id = int(ref_cookie) if (ref_cookie and ref_cookie.isdigit() and int(ref_cookie) != c.id) else None
     commission = round(final_amount * 0.10, 2) if referrer_id else 0.0
         
@@ -1105,13 +1105,13 @@ def employee_change_password_page(request: Request):
 @app.post("/employee-change-password")
 def process_employee_change_password(request: Request, new_password: str = Form(...)):
     with Session(engine) as session:
-        e = session.exec(select(Employee).where(Employee.email == request.cookies.get("employee_email"))).first()
+        e = session.exec(select(Employee).where(Employee.email == get_signed_cookie("employee_email"))).first()
         e.password = hashlib.sha256(new_password.encode()).hexdigest(); e.must_change_password = False; session.add(e); session.commit()
     return RedirectResponse(url="/employee-dashboard", status_code=303)
 
 @app.get("/employee-dashboard", response_class=HTMLResponse)
 def employee_dashboard(request: Request):
-    employee_email = request.cookies.get("employee_email")
+    employee_email = get_signed_cookie("employee_email")
     if not employee_email: return RedirectResponse(url="/employee-login", status_code=303)
     with Session(engine) as session:
         e = session.exec(select(Employee).where(Employee.email == employee_email)).first()
@@ -1976,7 +1976,7 @@ async def snippe_webhook(request: Request):
     return {"status": "success"}
 @app.get("/scanner", response_class=HTMLResponse)
 def scanner_page(request: Request):
-    if not get_signed_cookie(request, "admin_session") and not request.cookies.get("employee_email"):
+    if not get_signed_cookie(request, "admin_session") and not get_signed_cookie("employee_email"):
         return RedirectResponse(url="/employee-login", status_code=303)
 
     return """
@@ -2433,7 +2433,7 @@ def process_room_booking(
         purchase_ref = str(uuid.uuid4())
 
         # 5% referral commission for Hospitality links
-        ref_cookie = request.cookies.get("gophigo_ref")
+        ref_cookie = get_signed_cookie("gophigo_ref")
         referrer_id = int(ref_cookie) if (ref_cookie and ref_cookie.isdigit() and int(ref_cookie) != c.id) else None
         commission = round(final_amount * 0.05, 2) if referrer_id else 0.0
 
