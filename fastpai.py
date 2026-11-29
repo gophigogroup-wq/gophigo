@@ -383,80 +383,6 @@ def confirm_paperback(request: Request, author_id: int, phone: str = Form(...), 
             
     return f"<html><body style='font-family:Arial; background:#f4f4f4;'>{get_navbar(request)}<div style='text-align:center; padding:100px;'><h1 style='color:#2ecc71;'>Order Successful!</h1><p>Your paperback is being prepared for printing.</p><p>We will deliver it to: {address}, {region}.</p><a href='/' style='background:#3498db; color:white; padding:12px 25px; text-decoration:none; border-radius:5px;'>Continue Shopping</a></div>{FOOTER}</body></html>"
 
-@app.post("/pay-product/{product_id}")
-def process_payment_product(request: Request, product_id: int, phone: str = Form(...)):
-    customer_email = get_signed_cookie(request, "customer_email")
-    if not customer_email: 
-        return RedirectResponse(url="/customer-login", status_code=303)
-    ref_cookie = get_signed_cookie("gophigo_ref")
-    referrer_id = int(ref_cookie) if (ref_cookie and ref_cookie.isdigit() and int(ref_cookie) != c.id) else None
-    commission = round(final_amount * 0.10, 2) if referrer_id else 0.0
-        
-    with Session(engine) as session:
-        c = session.exec(select(Customer).where(Customer.email == customer_email)).first()
-        p = session.get(Product, product_id)
-        
-        if not p or not c:
-            return HTMLResponse(content="<h1>Error: Product or Customer not found.</h1>", status_code=400)
-
-        purchase_ref = str(uuid.uuid4())
-        
-        purchase = Purchase(
-            customer_id=c.id, 
-            author_id=p.author_id, 
-            book_title=p.title,
-            pdf_file=p.file_url, 
-            format_bought=p.category,
-            reference=purchase_ref, 
-            status="pending",
-        )
-        session.add(purchase)
-        session.commit()
-
-        api_key = os.environ.get("SNIPPE_API_KEY")
-        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-        
-        name_parts = c.fullname.split(" ", 1)
-        first_name = name_parts[0]
-        last_name = name_parts[1] if len(name_parts) > 1 else "Customer"
-
-        clean_phone = phone.strip()
-        if clean_phone.startswith("0"):
-            clean_phone = "255" + clean_phone[1:]
-
-        payload = {
-            "phone_number": clean_phone,
-            "webhook_url": "https://www.gophigo.co.tz/snippe-webhook",
-            "customer": {"firstname": first_name, "lastname": last_name, "email": c.email},
-            "business_name": "Gophigo Store",
-            "details": {"amount": int(p.price), "currency": "TZS", "description": f"Gophigo: {p.title}"},
-            "metadata": {"purchase_reference": purchase_ref}
-        }
-
-        try:
-            response = requests.post("https://api.snippe.sh/v1/payments", json=payload, headers=headers, timeout=15)
-            
-            if response.status_code in [200, 201]:
-                data = response.json()
-            snippe_ref = data.get("data", {}).get("reference")
-            if snippe_ref:
-                purchase.snippe_ref = snippe_ref
-                session.add(purchase)
-                session.commit()
-                payment_url = data.get("data", {}).get("checkout_url") or data.get("data", {}).get("payment_url")
-                
-                if payment_url:
-                    return RedirectResponse(url=payment_url, status_code=303)
-                    
-                return HTMLResponse(content=f'<html><body style="font-family:Arial; text-align:center; padding:50px;"><h1 style="color:#2ecc71;">Payment Prompt Sent!</h1><p>We have sent a payment request to <strong>{phone}</strong>.</p><p>Please check your phone and enter your mobile money PIN to complete the purchase.</p><p style="color:#7f8c8d;">Reference: {purchase_ref}</p><br><a href="/my-library" style="background:#3498db; color:white; padding:12px 25px; text-decoration:none; border-radius:5px;">I have paid - Go to My Library</a></body></html>', status_code=200)
-            else:
-                purchase.status = "failed"
-                session.add(purchase)
-                session.commit()
-                return HTMLResponse(content=f"<h1>Snippe Error</h1><p>{response.text}</p>", status_code=400)
-                
-        except Exception as e:
-            return HTMLResponse(content=f"<h1>Connection Error</h1><p>{str(e)}</p>", status_code=500)
             
 @app.post("/review/{purchase_id}")
 def process_review(request: Request, purchase_id: int, rating: int = Form(...), comment: str = Form(...)):
@@ -504,185 +430,6 @@ def register_page(request: Request):
             "regions_districts": TZ_REGIONS_DISTRICTS,
         },
     )
-@app.get("/register", response_class=HTMLResponse)
-def register_page(request: Request):
-    author_email = get_signed_cookie(request, "author_email")
-    is_logged_in = False
-    author_name = ""
-    author_email_val = ""
-
-    if author_email:
-        with Session(engine) as session:
-            author = session.exec(select(Author).where(Author.email == author_email)).first()
-            if author:
-                is_logged_in = True
-                author_name = author.fullname
-                author_email_val = author.email
-
-    if not is_logged_in:
-        login_fields = '''
-            <input type="text" name="fullname" required style="width:100%; padding:10px; margin:8px 0; box-sizing:border-box;" placeholder="Full Legal Name (Matching NIDA) *">
-            <input type="email" name="email" required style="width:100%; padding:10px; margin:8px 0; box-sizing:border-box;" placeholder="Email Address *">
-            <input type="text" name="phone_number" required style="width:100%; padding:10px; margin:8px 0; box-sizing:border-box;" placeholder="Mobile Money / Phone Number (e.g. 0754123456) *">
-            <div style="position:relative; margin:10px 0;">
-                <input type="password" id="userPassword" name="password" required style="width:100%; padding:10px 75px 10px 10px; box-sizing:border-box;" placeholder="Password">
-                <button type="button" onclick="togglePwd('userPassword', this)" style="position:absolute; right:8px; top:50%; transform:translateY(-50%); background:#eef2f7; border:1px solid #ccc; border-radius:4px; padding:4px 8px; font-size:12px; cursor:pointer; color:#2c3e50;">Show</button>
-            </div>
-            <div style="background:#f8f9fa; border:1px solid #dce1e7; padding:14px; border-radius:8px; margin:12px 0;">
-                <h4 style="margin:0 0 8px 0; color:#2c3e50;">Creator / Owner Verification (KYC)</h4>
-                <input type="text" name="nida_number" required maxlength="20" style="width:100%; padding:10px; margin:6px 0; box-sizing:border-box;" placeholder="NIDA Number (20 Digits) *">
-                <label style="font-size:12px; font-weight:bold; display:block; margin-top:6px;">Upload NIDA ID / Copy (PDF or Photo) *:</label>
-                <input type="file" name="nida_doc" accept=".pdf,image/*" required style="width:100%; padding:6px 0;">
-
-                <input type="text" name="tin_number" style="width:100%; padding:10px; margin:10px 0 6px; box-sizing:border-box;" placeholder="TRA TIN Number (Optional)">
-                <label style="font-size:12px; font-weight:bold; display:block; margin-top:6px; color:#555;">Upload TIN Certificate (Optional - Required Later for Payouts):</label>
-                <input type="file" name="tin_doc" accept=".pdf,image/*" style="width:100%; padding:6px 0;">
-            </div>
-        '''
-    else:
-        login_fields = f'''
-            <input type="hidden" name="fullname" value="{author_name}">
-            <input type="hidden" name="email" value="{author_email_val}">
-            <div style="background:#e8f8f5; padding:10px; border-radius:5px; margin-bottom:15px; color:#2c3e50;">
-                <strong>Logged in as:</strong> {author_name} ({author_email_val})
-            </div>
-        '''
-
-    region_options = "".join(f'<option value="{r}">{r}</option>' for r in sorted(TZ_REGIONS_DISTRICTS.keys()))
-    tz_json = json.dumps(TZ_REGIONS_DISTRICTS)
-
-    return f"""
-    <html><body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
-        {get_navbar(request)}
-        <div style="padding:40px 15px;">
-            <div style="background:white; padding:30px; border-radius:10px; max-width:520px; margin:auto; box-shadow:0 4px 12px rgba(0,0,0,0.08);">
-                <h2 style="margin-top:0; color:#2c3e50; text-align:center;">Register Work / Property</h2>
-                <form action="/register" method="POST" enctype="multipart/form-data">
-                    {login_fields}
-
-                    <label style="font-weight:bold; font-size:13px;">Category *:</label>
-                    <select name="category" id="categorySelect" required style="width:100%; padding:10px; margin:6px 0 12px; box-sizing:border-box;">
-                        <option value="Book">Book</option>
-                        <option value="Media">Movies &amp; Music</option>
-                        <option value="Hotel">Hotel &amp; Restaurant</option>
-                        <option value="Manual">University Manual</option>
-                        <option value="Law">Law &amp; Manual</option>
-                        <option value="Ticket">Event Ticket</option> 
-                        <option value="Newspaper">News &amp; Article</option>
-                        <option value="Religious">Religious</option>
-                    </select>
-
-                    <input type="text" name="book_title" required style="width:100%; padding:10px; margin:6px 0 12px; box-sizing:border-box;" placeholder="Title of Book, Manual, or Event *">
-                    <input type="number" name="price" required style="width:100%; padding:10px; margin:6px 0 12px; box-sizing:border-box;" placeholder="Price (TZS) *">
-
-                    <div id="universityFields" style="display:none; background:#eef7ff; padding:12px; border-radius:6px; margin-bottom:12px;">
-                        <input type="text" name="institution" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;" placeholder="University / Institution Name">
-                        <input type="text" name="course_code" style="width:100%; padding:10px; box-sizing:border-box;" placeholder="Course Code (e.g. LAW 101)">
-                    </div>
-
-                    <div id="mediaFields" style="display:none; background:#fdf2e9; padding:12px; border-radius:6px; margin-bottom:12px;">
-                        <select name="media_type" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;">
-                            <option value="Single Audio">Single Audio Track</option>
-                            <option value="Album / EP">Album / EP</option>
-                            <option value="Movie / Film">Movie / Film</option>
-                            <option value="Series / Show">Series / Episode</option>
-                        </select>
-                        <input type="text" name="cast_or_artist" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;" placeholder="Artist / Cast Name">
-                        <input type="text" name="duration" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;" placeholder="Duration (e.g. 03:45 or 1h 40m)">
-                        <label style="font-size:12px; font-weight:bold;">Free 30s/60s Trailer or Hook (Optional):</label>
-                        <input type="file" name="trailer_file" accept="audio/*,video/*" style="width:100%; padding:6px 0;">
-                    </div>
-
-                    <div id="hotelFields" style="display:none; background:#eafaf1; border:1px solid #2ecc71; padding:15px; border-radius:8px; margin:10px 0;">
-                        <h4 style="margin:0 0 10px 0; color:#1e8449;">Hotel &amp; Restaurant Location</h4>
-                        <select name="venue_type" style="width:100%; padding:10px; margin-bottom:10px; border-radius:5px; box-sizing:border-box;">
-                            <option value="Hotel">Hotel</option>
-                            <option value="Lodge & Apartments">Lodge &amp; Serviced Apartments</option>
-                            <option value="Restaurant">Restaurant &amp; Lounge</option>
-                        </select>
-                        <select name="region" id="regRegionSelect" onchange="updateRegDistricts()" style="width:100%; padding:10px; margin-bottom:10px; border-radius:5px; box-sizing:border-box;">
-                            <option value="">-- Select Region --</option>
-                            {region_options}
-                        </select>
-                        <select name="district" id="regDistrictSelect" style="width:100%; padding:10px; margin-bottom:10px; border-radius:5px; box-sizing:border-box;">
-                            <option value="">-- Select District --</option>
-                        </select>
-                        <input type="text" name="address" style="width:100%; padding:10px; border-radius:5px; border:1px solid #ccc; box-sizing:border-box;" placeholder="Street / Area Landmark">
-                    </div>
-
-                    <label id="coverLabel" style="font-weight:bold; font-size:13px;">Upload Cover Image *:</label>
-                    <input type="file" name="cover" accept="image/*" required style="width:100%; padding:8px 0 12px;">
-
-                    <label id="fileLabel" style="font-weight:bold; font-size:13px;">Upload PDF / Document:</label>
-                    <input type="file" id="fileInput" name="pdf_file" accept=".pdf,.doc,.docx" style="width:100%; padding:8px 0 12px;">
-
-                    <div style="margin: 15px 0; display: flex; align-items: flex-start; gap: 10px; background:#fff8e1; padding:12px; border-radius:6px; border:1px solid #f1c40f;">
-                        <input type="checkbox" name="agree_terms" value="yes" required style="margin-top: 4px; transform: scale(1.3);">
-                        <label style="font-size: 12.5px; color: #333; line-height:1.4;">
-                            <strong>Owner Declaration &amp; Responsibility:</strong> I declare that I am the lawful owner/authorized operator of this work or hospitality property, all information and rates entered are accurate, and I bear full legal and operational responsibility to customers. I agree to the <a href="/terms" target="_blank" style="color: #3498db;">Gophigo Terms &amp; Conditions</a>.
-                        </label>
-                    </div>
-
-                    <button type="submit" style="background:#2ecc71; color:white; border:none; padding:14px; width:100%; border-radius:6px; font-size:16px; font-weight:bold; cursor:pointer;">Submit &amp; Publish</button>
-                </form>
-            </div>
-        </div>
-        <script>
-        var tzData = {tz_json};
-        function updateRegDistricts() {{
-            var reg = document.getElementById('regRegionSelect').value; 
-            var distSel = document.getElementById('regDistrictSelect');
-            distSel.innerHTML = '<option value="">-- Select District --</option>';
-            if (tzData[reg]) {{
-                tzData[reg].forEach(function(d) {{
-                    var opt = document.createElement('option');
-                    opt.value = d;
-                    opt.text = d;
-                    distSel.appendChild(opt);
-                }});
-            }}
-        }}
-        document.getElementById('categorySelect').addEventListener('change', function() {{
-            var uniFields = document.getElementById('universityFields');
-            var mediaFields = document.getElementById('mediaFields');
-            var hotelFields = document.getElementById('hotelFields');
-            var fileInput = document.getElementById('fileInput');
-            var fileLabel = document.getElementById('fileLabel');
-            var titleInput = document.querySelector('input[name="book_title"]');
-            var priceInput = document.querySelector('input[name="price"]');
-            var coverLabel = document.getElementById('coverLabel');
-
-            uniFields.style.display = (this.value === 'Manual') ? 'block' : 'none';
-            mediaFields.style.display = (this.value === 'Media') ? 'block' : 'none';
-            if (hotelFields) hotelFields.style.display = (this.value === 'Hotel') ? 'block' : 'none';
-
-            if (this.value === 'Hotel') {{
-                titleInput.placeholder = "Official Hotel or Restaurant Name *";
-                priceInput.placeholder = "Starting Room Rate per Night (TZS) *";
-                if (coverLabel) coverLabel.innerText = "Upload Hotel / Restaurant Main Photo *:";
-                fileInput.style.display = "none";
-                fileLabel.style.display = "none";
-            }} else if (this.value === 'Media') {{
-                titleInput.placeholder = "Song, Album, Movie, or Show Title *";
-                priceInput.placeholder = "Standard Access Price (TZS) *";
-                fileInput.style.display = "block";
-                fileLabel.style.display = "block";
-                fileInput.accept = ".mp3,.mp4,.wav,.m4a,.mov,audio/*,video/*";
-                fileLabel.innerText = "Upload Full Master Audio/Video File:";
-            }} else {{
-                titleInput.placeholder = "Title of Book, Manual, or Event *";
-                priceInput.placeholder = "Price (TZS) *";
-                fileInput.style.display = "block";
-                fileLabel.style.display = "block";
-                fileInput.accept = ".pdf,.doc,.docx";
-                fileLabel.innerText = "Upload PDF / Document:";
-            }}
-        }});
-        </script>
-        {PASSWORD_TOGGLE_SCRIPT}
-        {FOOTER}
-    </body></html>
-    """
 @app.post("/register", response_class=HTMLResponse)
 def process_registration(
     request: Request,
@@ -1380,60 +1127,6 @@ def admin_dashboard(request: Request):
         </body>
         </html>
         """
-
-
-@app.get("/admin-decision/{entity}/{item_id}/{action}")
-def admin_governance_decision(request: Request, entity: str, item_id: int, action: str):
-    if get_signed_cookie(request, "admin_session") != "true":
-        return RedirectResponse(url="/admin-login", status_code=303)
-
-    with Session(engine) as session:
-        if entity == "author":
-            au = session.get(Author, item_id)
-            if au:
-                if action == "approve":
-                    au.kyc_status = "Verified"
-                    if not getattr(au, "author_reg_no", None):
-                        au.author_reg_no = f"GOP-AUTH-{datetime.now().year}-{au.id:04d}"
-                    session.add(au)
-                    for prod in session.exec(select(Product).where(Product.author_id == au.id)).all():
-                        if str(getattr(prod, "status", "")).lower() in ["pending kyc", "suspended"]:
-                            prod.status = "Approved"
-                            session.add(prod)
-                elif action == "suspend":
-                    au.kyc_status = "Suspended"
-                    session.add(au)
-                    for prod in session.exec(select(Product).where(Product.author_id == au.id)).all():
-                        prod.status = "Suspended"
-                        session.add(prod)
-                elif action == "delete":
-                    for prod in session.exec(select(Product).where(Product.author_id == au.id)).all():
-                        session.delete(prod)
-                    session.delete(au)
-                session.commit()
-
-        elif entity == "product":
-            prod = session.get(Product, item_id)
-            if prod:
-                if action == "approve":
-                    prod.status = "Approved"
-                    if hasattr(prod, "is_hidden"):
-                        prod.is_hidden = False
-                    session.add(prod)
-                elif action == "suspend":
-                    prod.status = "Suspended"
-                    if hasattr(prod, "is_hidden"):
-                        prod.is_hidden = True
-                    session.add(prod)
-                elif action == "delete": 
-                    session.delete(prod)
-                    session.commit()
-        elif entity == "purchase":
-             pur = session.get(Purchase, item_id)
-             if pur and action == "cancel":
-                session.delete(pur)
-                session.commit()
-    return RedirectResponse(url="/admin-dashboard", status_code=303)      
   
 @app.get("/admin-logout")
 def admin_logout():
@@ -1721,175 +1414,69 @@ def admin_verify_author(request: Request, author_id: int):
 
     return RedirectResponse(url="/admin", status_code=303)
 
-@app.post("/register", response_class=HTMLResponse)
-def process_registration(
-    request: Request, 
-    fullname: str = Form(None), 
-    email: str = Form(None), 
-    password: str = Form(None), 
-    book_title: str = Form(...), 
-    category: str = Form(...), 
-    institution: str = Form(None), 
-    course_code: str = Form(None), 
-    price: float = Form(...), 
-    cover: UploadFile = File(...), 
-    pdf_file: UploadFile = File(None), 
-    agree_terms: str = Form(None)
-):
-    if not agree_terms:
-        return HTMLResponse(content="<h1>Error</h1><p>You must agree to the Terms and Conditions.</p>", status_code=400)
-        
-    author_email = get_signed_cookie(request, "author_email")
-    
-    # 1. Upload files to Cloudinary
-    cover_url = cloudinary.uploader.upload(cover.file, folder="gophigo_covers", resource_type="image").get("secure_url")
-    file_url = None
-    if pdf_file and pdf_file.filename: 
-        if category == "Media":
-            file_url = cloudinary.uploader.upload(pdf_file.file, folder="gophigo_media", resource_type="video").get("secure_url")
-        else:
-            file_url = cloudinary.uploader.upload(pdf_file.file, folder="gophigo_pdfs", resource_type="raw", access_mode="public").get("secure_url")
-
-    # 2. Generate the Predictable Book ID
-    current_year = datetime.now().year
-    with Session(engine) as session:
-        total_products = len(session.exec(select(Product)).all())
-    new_book_id = f"GOP-{current_year}-{total_products + 1:04d}"
-
-    with Session(engine) as session:
-        # 3. Check if the author is already logged in
-        if author_email:
-            author = session.exec(select(Author).where(Author.email == author_email)).first()
-            if not author:
-                return HTMLResponse(content="<h1>Error: Author session invalid. Please log in again.</h1>", status_code=400)
-        else:
-            # 4. If not logged in, create a NEW author
-            author = Author(
-                fullname=fullname, 
-                email=email, 
-                password=hashlib.sha256(password.encode()).hexdigest(), 
-                book_title=book_title, 
-                book_format=category, 
-                ebook_price=price, 
-                cover_image=cover_url, 
-                pdf_file=file_url,
-                book_id=new_book_id,
-                membership_status="Pending"
-            )
-            session.add(author)
-            session.commit()
-            session.refresh(author)
-            
-            # Auto-login the new author
-            author_email = email
-
-        # 5. Create the Product (for both new and existing authors)
-        new_product = Product(
-            author_id=author.id,
-            title=book_title,
-            category=category,
-            institution=institution,
-            course_code=course_code,
-            price=price,
-            cover_image=cover_url,
-            file_url=file_url,
-            product_code=new_book_id,
-            status="Approved"
-        )
-        session.add(new_product)
-        session.commit()
-
-    # 6. Show Success Page
-    success_html = '<html><body style="font-family:Arial; text-align:center; padding:100px; background:#f4f4f4;">' + get_navbar(request) + f'<div style="text-align:center; padding:100px; background:white; border-radius:8px; max-width:500px; margin:auto;"><h1 style="color:#2ecc71;">Product Uploaded!</h1><p>Your Item ID is: <strong style="font-size:24px; color:#2c3e50;">{new_book_id}</strong></p><p>Your unique share link is: <br> <code>www.gophigo.co.tz/item/{new_book_id}</code></p><br><a href="/author-dashboard" style="background:#3498db; color:white; padding:12px 25px; text-decoration:none; border-radius:5px; font-weight:bold;">Go to My Dashboard</a></div>' + FOOTER + '</body></html>'
-    
-    response = HTMLResponse(content=success_html)
-    response.set_cookie(key="author_email", value=author_email, httponly=True)
-    return response
-app.get("/my-library", response_class=HTMLResponse)
+@app.get("/my-library", response_class=HTMLResponse)
 def my_library(request: Request):
-    try:
-        customer_email = get_signed_cookie(request, "customer_email")
-        if not customer_email:
+    customer_email = get_signed_cookie(request, "customer_email")
+    if not customer_email:
+        return RedirectResponse(url="/customer-login?next=/my-library", status_code=303)
+
+    with Session(engine) as session:
+        c = session.exec(select(Customer).where(Customer.email == customer_email)).first()
+        if not c:
             return RedirectResponse(url="/customer-login?next=/my-library", status_code=303)
 
-        with Session(engine) as session:
-            c = session.exec(select(Customer).where(Customer.email == customer_email)).first()
-            if not c:
-                return RedirectResponse(url="/customer-login?next=/my-library", status_code=303)
+        raw_purchases = session.exec(
+            select(Purchase).where(Purchase.customer_id == c.id, Purchase.status == "paid")
+        ).all()
 
-            raw_purchases = session.exec(
-                select(Purchase).where(Purchase.customer_id == c.id, Purchase.status == "paid")
-            ).all()
+        seen = set()
+        items = []
+        for p in raw_purchases:
+            key = (p.book_title, p.format_bought)
+            if p.format_bought not in ["Ticket", "Hotel"] and key in seen:
+                continue
+            seen.add(key)
 
-            seen = set()
-            purchases = []
-            for item in raw_purchases:
-                key = (item.book_title, item.format_bought)
-                if item.format_bought == "Ticket" or key not in seen:
-                    seen.add(key)
-                    purchases.append(item)
+            product = session.exec(
+                select(Product).where(Product.title == p.book_title, Product.author_id == p.author_id)
+            ).first()
+            cover = product.cover_image if (product and product.cover_image) else "https://via.placeholder.com/180x250?text=Gophigo"
 
-            if not purchases:
-                body = "<p style='text-align:center; color:#7f8c8d; padding:40px;'>You haven't purchased any items yet. <a href='/'>Browse the store</a></p>"
-            else:
-                body = '<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:20px; padding:20px; max-width:1100px; margin:auto;">'
-                for p in purchases:
-                    product = session.exec(
-                        select(Product).where(Product.title == p.book_title, Product.author_id == p.author_id)
-                    ).first()
-                    cover = product.cover_image if (product and product.cover_image) else "https://via.placeholder.com/180x250?text=Gophigo"
+            qr_b64 = ""
+            kind = p.format_bought or "Book"
+            if product and product.category == "Ticket":
+                kind = "Ticket"
+                qr = qrcode.QRCode(version=1, box_size=10, border=5)
+                qr.add_data(f"EVENT:{product.product_code}|TICKET:{p.reference}")
+                qr.make(fit=True)
+                img = qr.make_image(fill_color="black", back_color="white")
+                buffered = BytesIO()
+                img.save(buffered, format="PNG")
+                qr_b64 = base64.b64encode(buffered.getvalue()).decode()
+            elif product and product.category == "Media":
+                kind = "Media"
 
-                    if product and product.category == "Ticket":
-                        qr_data = f"EVENT:{product.product_code}|TICKET:{p.reference}"
-                        qr = qrcode.QRCode(version=1, box_size=10, border=5)
-                        qr.add_data(qr_data)
-                        qr.make(fit=True)
-                        img = qr.make_image(fill_color="black", back_color="white")
+            items.append({
+                "purchase_id": p.id,
+                "title": p.book_title,
+                "cover": cover,
+                "kind": kind,
+                "qr_b64": qr_b64,
+                "short_ref": (p.reference or "")[:8],
+                "check_in_date": p.check_in_date,
+                "nights": p.nights,
+                "region": p.region,
+            })
 
-                        buffered = BytesIO()
-                        img.save(buffered, format="PNG")
-                        img_str = base64.b64encode(buffered.getvalue()).decode()
-
-                        action = f"<img src='data:image/png;base64,{img_str}' style='width:100%; max-width:150px; margin-top:10px;'><p style='font-size:12px; color:#7f8c8d;'>Ticket ID: {p.reference[:8]}</p>"
-                    elif product and product.category == "Media":
-                        action = f"<a href='/play-media/{p.id}' style='background:#e74c3c; color:white; padding:10px; border-radius:5px; text-decoration:none; display:block; margin-bottom:5px; font-weight:bold;'>▶️ Play Media</a>"
-                    elif p.format_bought == "Paperback":
-                        action = f"<span style='background:#f39c12; color:white; padding:8px 12px; border-radius:5px; display:block; margin-bottom:5px; font-size:13px;'>📦 Paperback Shipping to {p.region or 'Address'}</span>"
-                    else:
-                        action = f"<a href='/read/{p.id}' style='background:#3498db; color:white; padding:10px; border-radius:5px; text-decoration:none; display:block; margin-bottom:5px; font-weight:bold;'>📖 Read / View</a>"
-
-                    review_form = f"""
-                    <form action="/review/{p.id}" method="POST" style="margin-top:10px; border-top:1px solid #eee; padding-top:10px;">
-                        <select name="rating" style="width:100%; padding:5px; margin-bottom:5px;">
-                            <option value="5">⭐⭐⭐⭐⭐ (5)</option>
-                            <option value="4">⭐⭐⭐⭐ (4)</option>
-                            <option value="3">⭐⭐⭐ (3)</option>
-                            <option value="2">⭐⭐ (2)</option>
-                            <option value="1">⭐ (1)</option>
-                        </select>
-                        <input type="text" name="comment" placeholder="Leave a review..." required style="width:100%; padding:6px; box-sizing:border-box; margin-bottom:5px;">
-                        <button type="submit" style="background:#2ecc71; color:white; border:none; padding:6px 10px; border-radius:4px; width:100%; cursor:pointer;">Submit Review</button>
-                    </form>
-                    """
-
-                    body += f"""
-                    <div style="background:white; padding:15px; border-radius:8px; text-align:center; box-shadow:0 4px 10px rgba(0,0,0,0.08); display:flex; flex-direction:column; justify-content:space-between;">
-                        <div>
-                            <img src="{cover}" style="width:100%; height:220px; object-fit:cover; border-radius:4px; margin-bottom:10px;">
-                            <h3 style="color:#2c3e50; margin:0 0 8px; font-size:16px;">{p.book_title}</h3>
-                        </div>
-                        <div>
-                            {action}
-                            {review_form}
-                        </div>
-                    </div>
-                    """
-                body += "</div>"
-
-            return f'<html><body style="font-family:Arial; background:#f4f4f4; margin:0;">{get_navbar(request)}<h1 style="text-align:center; color:#2c3e50; padding:20px;">My Library</h1>{body}{FOOTER}</body></html>'
-
-    except Exception as e:
-        import traceback
+        return templates.TemplateResponse(
+            request=request,
+            name="dashboards/customer_library.html",
+            context={
+                "navbar": get_navbar(request),
+                "footer": FOOTER,
+                "items": items,
+            },
+        )
 @app.get("/item/{product_code}")
 def direct_item_link(request: Request, product_code: str, ref: int = None):
     with Session(engine) as session:
