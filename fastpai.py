@@ -1108,10 +1108,10 @@ def register_page(request: Request):
 
                     <div id="mediaFields" style="display:none; background:#fdf2e9; padding:12px; border-radius:6px; margin-bottom:12px;">
                         <select name="media_type" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;">
-                            <option value="Single Audio">🎵 Single Audio Track</option>
-                            <option value="Album / EP">💿 Album / EP</option>
-                            <option value="Movie / Film">🎬 Movie / Film</option>
-                            <option value="Series / Show">📺 Series / Episode</option>
+                            <option value="Single Audio"> Single Audio Track</option>
+                            <option value="Album / EP"> Album / EP</option>
+                            <option value="Movie / Film"> Movie / Film</option>
+                            <option value="Series / Show"> Series / Episode</option>
                         </select>
                         <input type="text" name="cast_or_artist" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;" placeholder="Artist / Cast Name">
                         <input type="text" name="duration" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;" placeholder="Duration (e.g. 03:45 or 1h 40m)">
