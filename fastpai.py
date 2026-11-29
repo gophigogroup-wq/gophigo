@@ -1602,9 +1602,12 @@ def customer_register_page(request: Request, next: str = "/"):
 @app.post("/customer-register")
 def process_customer_register(fullname: str = Form(...), email: str = Form(...), password: str = Form(...), next: str = Form("/")):
     with Session(engine) as session:
-        session.add(Customer(fullname=fullname, email=email, password=hashlib.sha256(password.encode()).hexdigest())); session.commit()
-    res = RedirectResponse(url=next, status_code=303); res.set_cookie(key="customer_email", value=email, httponly=True); return res
-
+        session.add(Customer(fullname=fullname, email=email, password=hash_password(password)))
+        session.commit()
+        res = RedirectResponse(url=next, status_code=303)
+        set_signed_cookie(res, "customer_email", email)
+        return res
+        
 @app.get("/customer-logout")
 def customer_logout():
     res = RedirectResponse(url="/", status_code=303); res.delete_cookie("customer_email"); return res
