@@ -1120,10 +1120,10 @@ def register_page(request: Request):
                     </div>
 
                     <div id="hotelFields" style="display:none; background:#eafaf1; border:1px solid #2ecc71; padding:15px; border-radius:8px; margin:10px 0;">
-                        <h4 style="margin:0 0 10px 0; color:#1e8449;">🏨 Hotel &amp; Restaurant Location</h4>
+                        <h4 style="margin:0 0 10px 0; color:#1e8449;"> Hotel &amp; Restaurant Location</h4>
                         <select name="venue_type" style="width:100%; padding:10px; margin-bottom:10px; border-radius:5px; box-sizing:border-box;">
-                            <option value="Hotel">🏨 Hotel</option>
-                            <option value="Lodge & Apartments">🏡 Lodge &amp; Serviced Apartments</option>
+                            <option value="Hotel"> Hotel</option>
+                            <option value="Lodge & Apartments"> Lodge &amp; Serviced Apartments</option>
                             <option value="Restaurant">🍽️ Restaurant &amp; Lounge</option>
                         </select>
                         <select name="region" id="regRegionSelect" onchange="updateRegDistricts()" style="width:100%; padding:10px; margin-bottom:10px; border-radius:5px; box-sizing:border-box;">
