@@ -1055,13 +1055,13 @@ def register_page(request: Request):
                 <button type="button" onclick="togglePwd('userPassword', this)" style="position:absolute; right:8px; top:50%; transform:translateY(-50%); background:#eef2f7; border:1px solid #ccc; border-radius:4px; padding:4px 8px; font-size:12px; cursor:pointer; color:#2c3e50;">Show</button>
             </div>
             <div style="background:#f8f9fa; border:1px solid #dce1e7; padding:14px; border-radius:8px; margin:12px 0;">
-                <h4 style="margin:0 0 8px 0; color:#2c3e50;">🪪 Creator / Owner Verification (KYC)</h4>
+                <h4 style="margin:0 0 8px 0; color:#2c3e50;">Creator / Owner Verification (KYC)</h4>
                 <input type="text" name="nida_number" required maxlength="20" style="width:100%; padding:10px; margin:6px 0; box-sizing:border-box;" placeholder="NIDA Number (20 Digits) *">
                 <label style="font-size:12px; font-weight:bold; display:block; margin-top:6px;">Upload NIDA ID / Copy (PDF or Photo) *:</label>
                 <input type="file" name="nida_doc" accept=".pdf,image/*" required style="width:100%; padding:6px 0;">
 
                 <input type="text" name="tin_number" style="width:100%; padding:10px; margin:10px 0 6px; box-sizing:border-box;" placeholder="TRA TIN Number (Optional)">
-                <label style="font-size:12px; font-weight:bold; display:block; margin-top:6px; color:#555;">Upload TIN Certificate (Optional — Required Later for Payouts):</label>
+                <label style="font-size:12px; font-weight:bold; display:block; margin-top:6px; color:#555;">Upload TIN Certificate (Optional - Required Later for Payouts):</label>
                 <input type="file" name="tin_doc" accept=".pdf,image/*" style="width:100%; padding:6px 0;">
             </div>
         '''
@@ -1088,14 +1088,14 @@ def register_page(request: Request):
 
                     <label style="font-weight:bold; font-size:13px;">Category *:</label>
                     <select name="category" id="categorySelect" required style="width:100%; padding:10px; margin:6px 0 12px; box-sizing:border-box;">
-                        <option value="Book"> Book</option>
-                        <option value="Media"> Movies &amp; Music</option>
-                        <option value="Hotel"> Hotel &amp; Restaurant</option>
-                        <option value="Manual"> University Manual</option>
-                        <option value="Law"> Law &amp; Manual</option>
-                        <option value="Ticket"> Event Ticket</option>
-                        <option value="Newspaper"> News &amp; Article</option>
-                        <option value="Religious"> Religious</option>
+                        <option value="Book">Book</option>
+                        <option value="Media">Movies &amp; Music</option>
+                        <option value="Hotel">Hotel &amp; Restaurant</option>
+                        <option value="Manual">University Manual</option>
+                        <option value="Law">Law &amp; Manual</option>
+                        <option value="Ticket">Event Ticket</option>
+                        <option value="Newspaper">News &amp; Article</option>
+                        <option value="Religious">Religious</option>
                     </select>
 
                     <input type="text" name="book_title" required style="width:100%; padding:10px; margin:6px 0 12px; box-sizing:border-box;" placeholder="Title of Book, Manual, or Event *">
@@ -1108,10 +1108,10 @@ def register_page(request: Request):
 
                     <div id="mediaFields" style="display:none; background:#fdf2e9; padding:12px; border-radius:6px; margin-bottom:12px;">
                         <select name="media_type" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;">
-                            <option value="Single Audio"> Single Audio Track</option>
-                            <option value="Album / EP"> Album / EP</option>
-                            <option value="Movie / Film"> Movie / Film</option>
-                            <option value="Series / Show"> Series / Episode</option>
+                            <option value="Single Audio">Single Audio Track</option>
+                            <option value="Album / EP">Album / EP</option>
+                            <option value="Movie / Film">Movie / Film</option>
+                            <option value="Series / Show">Series / Episode</option>
                         </select>
                         <input type="text" name="cast_or_artist" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;" placeholder="Artist / Cast Name">
                         <input type="text" name="duration" style="width:100%; padding:10px; margin-bottom:8px; box-sizing:border-box;" placeholder="Duration (e.g. 03:45 or 1h 40m)">
@@ -1120,11 +1120,11 @@ def register_page(request: Request):
                     </div>
 
                     <div id="hotelFields" style="display:none; background:#eafaf1; border:1px solid #2ecc71; padding:15px; border-radius:8px; margin:10px 0;">
-                        <h4 style="margin:0 0 10px 0; color:#1e8449;"> Hotel &amp; Restaurant Location</h4>
+                        <h4 style="margin:0 0 10px 0; color:#1e8449;">Hotel &amp; Restaurant Location</h4>
                         <select name="venue_type" style="width:100%; padding:10px; margin-bottom:10px; border-radius:5px; box-sizing:border-box;">
-                            <option value="Hotel"> Hotel</option>
-                            <option value="Lodge & Apartments"> Lodge &amp; Serviced Apartments</option>
-                            <option value="Restaurant">🍽️ Restaurant &amp; Lounge</option>
+                            <option value="Hotel">Hotel</option>
+                            <option value="Lodge & Apartments">Lodge &amp; Serviced Apartments</option>
+                            <option value="Restaurant">Restaurant &amp; Lounge</option>
                         </select>
                         <select name="region" id="regRegionSelect" onchange="updateRegDistricts()" style="width:100%; padding:10px; margin-bottom:10px; border-radius:5px; box-sizing:border-box;">
                             <option value="">-- Select Region --</option>
@@ -1205,11 +1205,10 @@ def register_page(request: Request):
             }}
         }});
         </script>
-        {PASSWORD_TOGGLE_SCRIPT} 
+        {PASSWORD_TOGGLE_SCRIPT}
         {FOOTER}
     </body></html>
     """
-
 @app.post("/register", response_class=HTMLResponse)
 def process_registration(
     request: Request,
