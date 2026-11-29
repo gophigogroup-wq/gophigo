@@ -220,95 +220,55 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
     )        
 @app.get("/checkout-product/{product_id}", response_class=HTMLResponse)
 def checkout_product(request: Request, product_id: int):
-    try:
-        customer_email = get_signed_cookie(request, "customer_email")
-        if not customer_email:
-            return RedirectResponse(url=f"/customer-login?next=/checkout-product/{product_id}", status_code=303)
+    customer_email = get_signed_cookie(request, "customer_email")
+    if not customer_email:
+        return RedirectResponse(url=f"/customer-login?next=/checkout-product/{product_id}", status_code=303)
 
-        with Session(engine) as session:
-            p = session.get(Product, product_id)
-            if not p:
-                return HTMLResponse(content="<h1 style='text-align:center; padding:50px;'>Product not found.</h1><a href='/'>Back to Store</a>", status_code=404)
+    with Session(engine) as session:
+        p = session.get(Product, product_id)
+        if not p:
+            return HTMLResponse(
+                content=f"{get_navbar(request)}<h2 style='text-align:center; padding:60px 15px;'>Product not found.</h2>{FOOTER}",
+                status_code=404,
+            )
 
-            cover = p.cover_image if p.cover_image else "https://via.placeholder.com/180x250?text=No+Cover"
-            base_price = float(p.price or 0)
+        cover = p.cover_image if p.cover_image else "https://via.placeholder.com/180x250?text=No+Cover"
+        base_price = float(p.price or 0)
 
-            # Top Supporters Wall (fans who supported above standard price)
-            vip_purchases = session.exec(
-                select(Purchase).where(
-                    Purchase.book_title == p.title,
-                    Purchase.author_id == p.author_id,
-                    Purchase.status == "paid",
-                    Purchase.supporter_tier != "Standard"
-                )
-            ).all()
+        vip_purchases = session.exec(
+            select(Purchase).where(
+                Purchase.book_title == p.title,
+                Purchase.author_id == p.author_id,
+                Purchase.status == "paid",
+                Purchase.supporter_tier != "Standard",
+            )
+        ).all()
 
-            supporters_html = ""
-            if vip_purchases:
-                badges = ""
-                for vp in vip_purchases[-10:]:
-                    fan = session.get(Customer, vp.customer_id)
-                    fan_name = fan.fullname if fan else "VIP Fan"
-                    icon = "👑" if vp.supporter_tier == "Executive Producer" else "⭐"
-                    badges += f"<span style='background:#fff8e1; border:1px solid #f1c40f; color:#7f6000; padding:4px 10px; border-radius:20px; font-size:12px; font-weight:bold; display:inline-block; margin:3px;'>{icon} {fan_name} ({vp.supporter_tier})</span>"
-                supporters_html = f"<div style='margin:15px 0; padding:12px; background:#fafafa; border-radius:8px; border:1px solid #eee;'><p style='margin:0 0 6px; font-size:12px; font-weight:bold; color:#2c3e50;'>🏆 Top Supporters Wall</p>{badges}</div>"
+        supporters = []
+        for vp in vip_purchases[-10:]:
+            fan = session.get(Customer, vp.customer_id)
+            supporters.append({
+                "name": fan.fullname if fan else "VIP Fan",
+                "icon": "👑" if vp.supporter_tier == "Executive Producer" else "⭐",
+            })
 
-            # VIP tier selector for Media creators
-            if p.category == "Media" and base_price > 0:
-                vip_price = base_price * 2
-                exec_price = base_price * 5
-                tier_selector = f"""
-                <div style="margin-bottom:15px; text-align:left;">
-                    <label style="font-weight:bold; font-size:14px;">Choose Access Tier:</label>
-                    <select name="supporter_tier" id="tierSelect" onchange="updatePayBtn()" style="width:100%; padding:11px; border:1px solid #ccc; border-radius:5px; margin-top:5px; font-size:15px;">
-                        <option value="Standard" data-amount="{base_price:.0f}">🎬 Standard Access — {base_price:,.0f} TZS</option>
-                        <option value="VIP Supporter" data-amount="{vip_price:.0f}">⭐ VIP Supporter (Wall Shoutout) — {vip_price:,.0f} TZS</option>
-                        <option value="Executive Producer" data-amount="{exec_price:.0f}">👑 Executive Producer (Gold Badge) — {exec_price:,.0f} TZS</option>
-                    </select>
-                </div>
-                <script>
-                    function updatePayBtn() {{
-                        var sel = document.getElementById('tierSelect');
-                        var amt = Number(sel.options[sel.selectedIndex].getAttribute('data-amount')).toLocaleString();
-                        document.getElementById('paySubmitBtn').innerText = 'Pay ' + amt + ' TZS via Mobile Money';
-                    }}
-                </script>
-                """
-            else:
-                tier_selector = '<input type="hidden" name="supporter_tier" value="Standard">'
+        is_media_tiered = p.category == "Media" and base_price > 0
 
-            trailer_embed = ""
-            if p.category == "Media" and p.trailer_url:
-                trailer_embed = f"<p style='margin:8px 0;'><a href='{p.trailer_url}' target='_blank' style='color:#e67e22; font-weight:bold; font-size:13px;'>▶ Watch / Listen to Free Teaser First</a></p>"
-
-            return f"""
-            <html><body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
-                {get_navbar(request)}
-                <div style="padding:40px 15px;">
-                    <div style="background:white; padding:30px; border-radius:10px; max-width:440px; margin:auto; text-align:center; box-shadow:0 4px 15px rgba(0,0,0,0.08);">
-                        <h2 style="margin-top:0; color:#2c3e50;">Checkout</h2>
-                        <img src="{cover}" style="width:170px; height:230px; object-fit:cover; margin:12px 0; border-radius:6px;">
-                        <h3 style="margin:5px 0;">{p.title}</h3>
-                        <p style="color:#7f8c8d; font-size:13px; margin:0;">{p.media_type or p.category}</p>
-                        {trailer_embed}
-                        {supporters_html}
-                        <form action="/pay-product/{p.id}" method="POST" style="margin-top:15px;">
-                            {tier_selector}
-                            <div style="margin-bottom: 15px; text-align: left;">
-                                <label style="font-weight: bold; font-size:14px;">Mobile Money Number (M-Pesa / Tigo / Airtel / Halopesa):</label>
-                                <input type="text" name="phone" placeholder="e.g. 0754123456" required style="width: 100%; padding: 12px; border: 1px solid #ccc; border-radius: 5px; margin-top: 5px; font-size: 16px; box-sizing:border-box;">
-                            </div>
-                            <button id="paySubmitBtn" type="submit" style="background:#2ecc71; color:white; padding:15px; border:none; border-radius:6px; display:block; width:100%; font-size:16px; font-weight:bold; cursor:pointer;">Pay {base_price:,.0f} TZS via Mobile Money</button>
-                        </form>
-                    </div>
-                </div>
-                {FOOTER}
-            </body></html>
-            """
-    except Exception as e:
-        import traceback
-        return HTMLResponse(content=f"<h1>Checkout Debug Error</h1><pre>{traceback.format_exc()}</pre>", status_code=500)
-
+        return templates.TemplateResponse(
+            request=request,
+            name="checkout/product_checkout.html",
+            context={
+                "navbar": get_navbar(request),
+                "footer": FOOTER,
+                "product": p,
+                "cover": cover,
+                "base_price": base_price,
+                "vip_price": base_price * 2,
+                "exec_price": base_price * 5,
+                "is_media_tiered": is_media_tiered,
+                "supporters": supporters,
+            },
+        )
 
 @app.post("/pay-product/{product_id}")
 def process_payment_product(request: Request, product_id: int, phone: str = Form(...), supporter_tier: str = Form("Standard")):
