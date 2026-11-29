@@ -1993,11 +1993,11 @@ def admin_governance_decision(request: Request, entity: str, item_id: int, actio
                     session.delete(prod)
                     session.commit()
         elif entity == "purchase":
-              pur = session.get(Purchase, item_id)
-              if pur and action == "cancel":
-                  session.delete(pur)
-                  session.commit()
-return RedirectResponse(url="/admin-dashboard", status_code=303)         
+             pur = session.get(Purchase, item_id)
+             if pur and action == "cancel":
+                session.delete(pur)
+                session.commit()
+    return RedirectResponse(url="/admin-dashboard", status_code=303)      
   
 @app.get("/admin-logout")
 def admin_logout():
