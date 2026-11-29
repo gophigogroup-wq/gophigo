@@ -1995,7 +1995,7 @@ def admin_governance_decision(request: Request, entity: str, item_id: int, actio
 
         elif entity == "purchase":
             pur = session.get(Purchase, item_id)
-       if pur and action == "cancel":            
+        if pur and action == "cancel":            
   
 @app.get("/admin-logout")
 def admin_logout():
