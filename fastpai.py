@@ -18,9 +18,9 @@ app = FastAPI()
 
 from routers.auth import router as auth_router
 from routers.payments import router as payments_router
+from routers.admin import router as admin_router
 app.include_router(auth_router)
 app.include_router(payments_router)
-from routers.admin import router as admin_router
 app.include_router(admin_router)
 cloudinary.config(
     cloud_name=os.environ.get("CLOUDINARY_CLOUD_NAME"),
