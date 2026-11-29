@@ -1156,7 +1156,7 @@ def register_page(request: Request):
         <script>
         var tzData = {tz_json};
         function updateRegDistricts() {{
-            var reg = document.getElementById('regRegionSelect').value;
+            var reg = document.getElementById('regRegionSelect').value; 
             var distSel = document.getElementById('regDistrictSelect');
             distSel.innerHTML = '<option value="">-- Select District --</option>';
             if (tzData[reg]) {{
