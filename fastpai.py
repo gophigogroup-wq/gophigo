@@ -8,6 +8,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlmodel import SQLModel, Session, select
 from routers.storefront import router as storefront_router
+from routers.seo import router as seo_router
+
 from database import engine, run_safe_schema_migrations
 from models import Author, Customer, Product, Purchase, Review
 from routers.admin import router as admin_router
@@ -25,6 +27,7 @@ from routers.promotions import router as promotions_router
 app = FastAPI(title="Gophigo Platform")
 templates = Jinja2Templates(directory="templates")
 app.include_router(payouts_router)
+app.include_router(seo_router)
 app.include_router(auth_router)
 app.include_router(payments_router)
 app.include_router(admin_router)
