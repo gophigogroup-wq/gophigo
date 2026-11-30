@@ -1,6 +1,8 @@
+from datetime import datetime
 import secrets
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, select
 
 from database import engine
@@ -8,11 +10,85 @@ from models import Author, Customer, Employee, Product, Purchase
 from security import get_signed_cookie, hash_password, set_signed_cookie, verify_and_upgrade_password
 
 router = APIRouter()
+templates = Jinja2Templates(directory="templates")
 
 
 def _shared_ui():
     from fastpai import get_navbar, FOOTER
     return get_navbar, FOOTER
+
+
+def _format_dt(val, fallback: str = "—") -> str:
+    if not val:
+        return fallback
+    if isinstance(val, datetime):
+        return val.strftime("%d %b %Y, %H:%M")
+    return str(val)
+
+
+def _serialize_submission(session: Session, a: Author) -> dict:
+    product = session.exec(
+        select(Product).where(Product.author_id == a.id).order_by(Product.id.desc())
+    ).first()
+
+    title = product.title if product else (a.book_title or "Untitled Submission")
+    category = product.category if product else (a.book_format or "Book")
+    cover = (
+        (product.cover_image if product and product.cover_image else a.cover_image)
+        or "https://via.placeholder.com/100x140?text=Gophigo"
+    )
+    price = float(product.price if product else (a.ebook_price or 0))
+    uploaded_raw = getattr(product, "created_at", None) or getattr(a, "created_at", None)
+    approved_raw = getattr(product, "approved_at", None) or getattr(a, "approved_at", None)
+
+    is_approved = str(a.book_status or "").lower() == "approved"
+    date_uploaded = _format_dt(uploaded_raw, fallback="Submitted")
+    date_approved = (
+        _format_dt(approved_raw, fallback="Approved")
+        if is_approved
+        else "Pending Approval"
+    )
+
+    return {
+        "id": a.id,
+        "title": title,
+        "category": category,
+        "cover": cover,
+        "creator_name": a.fullname or "Creator",
+        "reg_no": a.author_reg_no or f"GOP-AUTH-2026-{a.id:04d}",
+        "price_display": f"{price:,.0f}",
+        "date_uploaded": date_uploaded,
+        "date_approved": date_approved,
+        "status": a.book_status or "Pending Review",
+        "is_read": bool(getattr(a, "is_read", False)),
+    }
+
+
+def _render_employee_login(request: Request, error_message: str = None, prefill_email: str = ""):
+    get_navbar, FOOTER = _shared_ui()
+    err_html = (
+        f'<div style="background:#fdecea; border:1px solid #e74c3c; color:#c0392b; padding:10px; border-radius:6px; font-size:13.5px; font-weight:bold; text-align:center; margin-bottom:12px;">⚠️ {error_message}</div>'
+        if error_message
+        else ""
+    )
+    return HTMLResponse(
+        content=(
+            f'<html><head><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>'
+            f'<body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">{get_navbar(request)}'
+            f'<div style="padding:50px 15px;"><div style="background:white; padding:30px; border-radius:10px; max-width:400px; margin:auto; box-shadow:0 4px 12px rgba(0,0,0,0.08);">'
+            f'<h2 style="color:#f39c12; text-align:center; margin-top:0;">Staff Login</h2>'
+            f'{err_html}'
+            f'<form action="/employee-login" method="POST">'
+            f'<input type="email" name="email" value="{prefill_email}" required style="width:100%; padding:10px; margin:8px 0; box-sizing:border-box;" placeholder="Staff Email">'
+            f'<input type="password" name="password" required style="width:100%; padding:10px; margin:8px 0 14px; box-sizing:border-box;" placeholder="Password">'
+            f'<button type="submit" style="background:#f39c12; color:white; padding:12px; border:none; width:100%; border-radius:6px; font-weight:bold; cursor:pointer;">Sign In</button>'
+            f'</form>'
+            f'<p style="text-align:center; margin-top:15px;"><a href="/forgot-password" style="color:#e74c3c; text-decoration:none;">Forgot Password?</a></p>'
+            f'<p style="text-align:center;"><a href="/admin-login" style="color:#2c3e50; text-decoration:none;">Admin Login</a></p>'
+            f"</div></div>{FOOTER}</body></html>"
+        ),
+        status_code=401 if error_message else 200,
+    )
 
 
 @router.get("/customer-gateway", response_class=HTMLResponse)
@@ -37,20 +113,7 @@ def customer_logout():
 
 @router.get("/employee-login", response_class=HTMLResponse)
 def employee_login_page(request: Request):
-    get_navbar, FOOTER = _shared_ui()
-    return (
-        f'<html><body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">{get_navbar(request)}'
-        f'<div style="padding:50px 15px;"><div style="background:white; padding:30px; border-radius:10px; max-width:400px; margin:auto; box-shadow:0 4px 12px rgba(0,0,0,0.08);">'
-        f'<h2 style="color:#f39c12; text-align:center; margin-top:0;">Staff Login</h2>'
-        f'<form action="/employee-login" method="POST">'
-        f'<input type="email" name="email" required style="width:100%; padding:10px; margin:8px 0; box-sizing:border-box;" placeholder="Staff Email">'
-        f'<input type="password" name="password" required style="width:100%; padding:10px; margin:8px 0 14px; box-sizing:border-box;" placeholder="Password">'
-        f'<button type="submit" style="background:#f39c12; color:white; padding:12px; border:none; width:100%; border-radius:6px; font-weight:bold; cursor:pointer;">Sign In</button>'
-        f'</form>'
-        f'<p style="text-align:center; margin-top:15px;"><a href="/forgot-password" style="color:#e74c3c; text-decoration:none;">Forgot Password?</a></p>'
-        f'<p style="text-align:center;"><a href="/admin-login" style="color:#2c3e50; text-decoration:none;">Admin Login</a></p>'
-        f"</div></div>{FOOTER}</body></html>"
-    )
+    return _render_employee_login(request)
 
 
 @router.post("/employee-login")
@@ -71,6 +134,7 @@ def process_employee_login(request: Request, email: str = Form(...), password: s
                 set_signed_cookie(res, "employee_email", e.email)
                 return res
     return _render_employee_login(request, error_message="Wrong password", prefill_email=clean_email)
+
 
 @router.get("/employee-change-password", response_class=HTMLResponse)
 def employee_change_password_page(request: Request):
@@ -122,38 +186,30 @@ def employee_dashboard(request: Request):
             if e.role == "Reviewer"
             else ("Under Supervisor Review" if e.role == "Supervisor" else "Pending Final Approval")
         )
-        books = session.exec(select(Author).where(Author.book_status == target_status)).all()
+        pending_authors = session.exec(
+            select(Author).where(Author.book_status == target_status).order_by(Author.id.asc())
+        ).all()
+        approved_authors = session.exec(
+            select(Author).where(Author.book_status == "Approved").order_by(Author.id.desc())
+        ).all()
 
-        rows = ""
-        for b in books:
-            read_btn = f"<a href='/employee-read/{b.id}' style='background:#9b59b6; color:white; padding:5px 10px; text-decoration:none; border-radius:4px;'>📖 Read</a>"
-            if not b.is_read:
-                action_btn = "<span style='color:gray; font-style:italic;'>Must Read First</span>"
-            elif e.role == "Reviewer":
-                action_btn = f"<a href='/employee-forward/{b.id}/Under Supervisor Review' style='background:#3498db; color:white; padding:5px 10px; text-decoration:none; border-radius:4px;'>Send to Supervisor</a>"
-            elif e.role == "Supervisor":
-                action_btn = f"<a href='/employee-forward/{b.id}/Pending Final Approval' style='background:#3498db; color:white; padding:5px 10px; text-decoration:none; border-radius:4px;'>Send to Approver</a>"
-            else:
-                action_btn = (
-                    f"<a href='/employee-approve/{b.id}' style='background:#2ecc71; color:white; padding:5px 10px; text-decoration:none; border-radius:4px;'>Approve</a> "
-                    f"<a href='/employee-request-delete/{b.id}' style='background:#e74c3c; color:white; padding:5px 10px; text-decoration:none; border-radius:4px;'>Request Delete</a>"
-                )
-            rows += f"<tr><td style='padding:10px;'>{b.id}</td><td style='padding:10px;'><img src='{b.cover_image}' style='width:45px; border-radius:4px;'></td><td style='padding:10px;'>{b.book_title}</td><td style='padding:10px;'>{b.book_status}</td><td style='padding:10px;'>{read_btn}</td><td style='padding:10px;'>{action_btn}</td></tr>"
+        queue_items = [_serialize_submission(session, a) for a in pending_authors]
+        approved_items = [_serialize_submission(session, a) for a in approved_authors[:25]]
+        inspected_count = sum(1 for item in queue_items if item["is_read"])
 
-        if not rows:
-            rows = "<tr><td colspan='6' style='padding:15px; color:#777;'>No items waiting in your queue.</td></tr>"
-
-        return (
-            f'<html><body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">{get_navbar(request)}'
-            f'<div style="padding:35px 15px; max-width:1000px; margin:auto;">'
-            f'<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">'
-            f'<h1 style="margin:0; color:#2c3e50;">{e.role} Dashboard</h1>'
-            f'<div><a href="/scanner" style="background:#2c3e50; color:#f1c40f; padding:10px 16px; text-decoration:none; border-radius:6px; font-weight:bold; margin-right:8px;">📷 Ticket Scanner</a>'
-            f'<a href="/employee-logout" style="background:#e74c3c; color:white; padding:10px 18px; text-decoration:none; border-radius:6px; font-weight:bold;">Sign Out</a></div></div>'
-            f"<p>Welcome, <strong>{e.fullname}</strong>.</p>"
-            f'<div style="background:white; border-radius:8px; overflow-x:auto; box-shadow:0 4px 10px rgba(0,0,0,0.06);">'
-            f'<table style="width:100%; border-collapse:collapse; text-align:left;"><tr style="background:#f39c12; color:white;"><th style="padding:10px;">ID</th><th style="padding:10px;">Cover</th><th style="padding:10px;">Title</th><th style="padding:10px;">Status</th><th style="padding:10px;">Read</th><th style="padding:10px;">Action</th></tr>{rows}</table>'
-            f"</div></div>{FOOTER}</body></html>"
+        return templates.TemplateResponse(
+            request=request,
+            name="dashboards/employee_dashboard.html",
+            context={
+                "navbar": get_navbar(request),
+                "footer": FOOTER,
+                "role": e.role,
+                "staff_name": e.fullname,
+                "staff_email": e.email,
+                "queue_items": queue_items,
+                "approved_items": approved_items,
+                "inspected_count": inspected_count,
+            },
         )
 
 
@@ -161,19 +217,69 @@ def employee_dashboard(request: Request):
 def employee_read_book(request: Request, author_id: int):
     if not get_signed_cookie(request, "employee_email"):
         return RedirectResponse(url="/employee-login", status_code=303)
+
     with Session(engine) as session:
         a = session.get(Author, author_id)
         if not a:
             return HTMLResponse(content="<h1>Item not found.</h1>", status_code=404)
+
         a.is_read = True
         session.add(a)
         session.commit()
-        return (
-            f"<html><body style='margin:0; height:100vh; display:flex; flex-direction:column;'>"
-            f"<div style='background:#1a252f; color:white; padding:14px 20px; display:flex; justify-content:space-between;'>"
-            f"<h3 style='margin:0;'>Staff Review — {a.book_title}</h3>"
-            f"<a href='/employee-dashboard' style='color:#f39c12; text-decoration:none; font-weight:bold;'>← Back</a></div>"
-            f"<iframe src='https://docs.google.com/viewer?url={a.pdf_file}&embedded=true' style='flex:1; border:none; width:100%; height:100vh;'></iframe></body></html>"
+
+        product = session.exec(
+            select(Product).where(Product.author_id == a.id).order_by(Product.id.desc())
+        ).first()
+        title = product.title if product else a.book_title
+        category = product.category if product else (a.book_format or "Book")
+        file_url = (product.file_url if product and product.file_url else a.pdf_file) or ""
+        cover_url = (product.cover_image if product and product.cover_image else a.cover_image) or ""
+        price = float(product.price if product else (a.ebook_price or 0))
+
+        header_bar = (
+            f"<div style='background:#1a252f; color:white; padding:14px 20px; display:flex; justify-content:space-between; align-items:center; font-family:Poppins, Arial, sans-serif;'>"
+            f"<div><strong>Staff Inspection ({category})</strong> — {title}</div>"
+            f"<a href='/employee-dashboard' style='background:#2ecc71; color:white; padding:7px 14px; border-radius:5px; text-decoration:none; font-weight:bold;'>✓ Done &amp; Back to Queue</a>"
+            f"</div>"
+        )
+
+        if category == "Media" and file_url:
+            is_audio = any(ext in file_url.lower() for ext in [".mp3", ".wav", ".m4a", ".ogg"])
+            media_tag = (
+                f"<audio controls style='width:100%; max-width:450px; margin-top:20px;'><source src='{file_url}'></audio>"
+                if is_audio
+                else f"<video controls style='width:100%; max-width:820px; max-height:70vh; margin-top:20px; border-radius:10px; background:black;'><source src='{file_url}'></video>"
+            )
+            return HTMLResponse(
+                content=f"<html><body style='margin:0; background:#0f172a; color:white; font-family:Poppins, Arial, sans-serif; text-align:center;'>{header_bar}<div style='padding:30px 15px;'><h2>{title}</h2><p style='color:#94a3b8;'>Creator: {a.fullname} • Price: {price:,.0f} TZS</p>{media_tag}</div></body></html>"
+            )
+
+        if file_url and category not in ["Ticket", "Hotel"]:
+            return HTMLResponse(
+                content=f"<html><body style='margin:0; height:100vh; display:flex; flex-direction:column;'>{header_bar}<iframe src='https://docs.google.com/viewer?url={file_url}&embedded=true' style='flex:1; border:none; width:100%; height:100vh;'></iframe></body></html>"
+            )
+
+        loc_line = (
+            f"<p><strong>Location:</strong> {product.district or ''}, {product.region or ''} ({product.address or ''})</p>"
+            if (product and category == "Hotel")
+            else ""
+        )
+        return HTMLResponse(
+            content=f"""
+            <html><body style="margin:0; background:#f4f4f4; font-family:Poppins, Arial, sans-serif;">
+                {header_bar}
+                <div style="max-width:560px; margin:35px auto; background:white; padding:28px; border-radius:12px; box-shadow:0 4px 15px rgba(0,0,0,0.08); text-align:center;">
+                    <img src="{cover_url}" style="max-width:240px; max-height:280px; object-fit:contain; border-radius:8px; margin-bottom:15px;">
+                    <h2 style="margin:0 0 8px; color:#2c3e50;">{title}</h2>
+                    <p style="margin:4px 0;"><strong>Category:</strong> {category}</p>
+                    <p style="margin:4px 0;"><strong>Listed Price:</strong> {price:,.0f} TZS</p>
+                    {loc_line}
+                    <hr style="border:none; border-top:1px solid #eee; margin:16px 0;">
+                    <p style="margin:4px 0;"><strong>Creator / Organizer:</strong> {a.fullname}</p>
+                    <p style="margin:4px 0;"><strong>NIDA / KYC Status:</strong> {a.kyc_status}</p>
+                </div>
+            </body></html>
+            """
         )
 
 
@@ -195,11 +301,23 @@ def employee_forward(request: Request, author_id: int, new_status: str):
 def employee_approve(request: Request, author_id: int):
     if not get_signed_cookie(request, "employee_email"):
         return RedirectResponse(url="/employee-login", status_code=303)
+
     with Session(engine) as session:
         a = session.get(Author, author_id)
         if a:
+            now_dt = datetime.utcnow()
             a.book_status = "Approved"
+            if hasattr(a, "approved_at"):
+                a.approved_at = now_dt
             session.add(a)
+
+            for prod in session.exec(select(Product).where(Product.author_id == a.id)).all():
+                prod.status = "Approved"
+                prod.is_hidden = False
+                if hasattr(prod, "approved_at"):
+                    prod.approved_at = now_dt
+                session.add(prod)
+
             session.commit()
     return RedirectResponse(url="/employee-dashboard", status_code=303)
 
