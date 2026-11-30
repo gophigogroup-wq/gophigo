@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+
+{% block title %}{{ product.title }} — Gophigo Hospitality{% endblock %}
+
+{% block extra_head %}
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+    body { font-family: 'Poppins', Arial, sans-serif; }
+    .hotel-wrap { max-width: 860px; margin: 28px auto; padding: 0 15px; }
+    .hotel-hero {
+        background: white;
+        padding: 24px;
+        border-radius: 12px;
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.07);
+        margin-bottom: 24px;
+        display: flex;
+        gap: 20px;
+        flex-wrap: wrap;
+        align-items: center;
+    }
+    .hotel-cover {
+        width: 230px;
+        height: 170px;
+        object-fit: contain;
+        background: #f8f9fa;
+        border-radius: 8px;
+        display: block;
+    }
+    .room-card {
+        background: white;
+        padding: 20px;
+        border-radius: 10px;
+        margin-bottom: 14px;
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.06);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 15px;
+    }
+    .badge-avail {
+        background: #d4edda;
+        color: #155724;
+        padding: 4px 10px;
+        border-radius: 20px;
+        font-size: 12px;
+        font-weight: bold;
+        display: inline-block;
+    }
+    .badge-soldout {
+        background: #f8d7da;
+        color: #721c24;
+        padding: 4px 10px;
+        border-radius: 20px;
+        font-size: 12px;
+        font-weight: bold;
+        display: inline-block;
+    }
+    .btn-book {
+        background: #2ecc71;
+        color: white;
+        padding: 10px 20px;
+        border-radius: 6px;
+        text-decoration: none;
+        font-weight: bold;
+        display: inline-block;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="hotel-wrap">
+    <div class="hotel-hero">
+        <img src="{{ product.cover_image }}" alt="{{ product.title }}" class="hotel-cover">
+        <div style="flex: 1; min-width: 220px;">
+            <span style="background: #eafaf1; color: #1e8449; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold;">
+                {{ product.venue_type or 'Hotel & Restaurant' }}
+            </span>
+            <h1 style="margin: 8px 0 4px 0; color: #2c3e50; font-size: 24px;">{{ product.title }}</h1>
+            <p style="margin: 0 0 12px 0; color: #7f8c8d; font-size: 14px;">
+                📍 {{ product.district or '' }}{{ ', ' if product.district and product.region else '' }}{{ product.region or '' }}{{ (' • ' + product.address) if product.address else '' }}
+            </p>
+            <button type="button" onclick="copyShareLink()" style="background: #f39c12; color: white; border: none; padding: 9px 14px; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 13px;">
+                🔗 Share &amp; Earn 5% Commission
+            </button>
+        </div>
+    </div>
+
+    <h2 style="color: #2c3e50; margin-bottom: 15px; font-size: 20px;">Available Room Types &amp; Rates</h2>
+
+    {% if not rooms %}
+    <div style="text-align: center; color: #7f8c8d; background: white; padding: 30px; border-radius: 10px;">
+        Room types are currently being updated by the property management.
+    </div>
+    {% else %}
+    {% for r in rooms %}
+    <div class="room-card">
+        <div style="text-align: left;">
+            <h3 style="margin: 0 0 5px 0; color: #2c3e50;">{{ r.room_type }}</h3>
+            <p style="margin: 0 0 8px 0; color: #7f8c8d; font-size: 13px;">{{ r.amenities or 'Standard Hospitality Package' }}</p>
+            {% if r.available_rooms > 0 %}
+            <span class="badge-avail">🟢 Room Available ({{ r.available_rooms }} left)</span>
+            {% else %}
+            <span class="badge-soldout">🔴 Sold Out</span>
+            {% endif %}
+        </div>
+        <div style="text-align: right;">
+            <div style="font-size: 20px; font-weight: bold; color: #2c3e50; margin-bottom: 8px;">
+                {{ "{:,.0f}".format(r.rate_per_night) }} TZS <small style="font-size: 12px; color: #7f8c8d;">/ night</small>
+            </div>
+            {% if r.available_rooms > 0 %}
+            <a href="/book-room/{{ r.id }}" class="btn-book">Book Now</a>
+            {% else %}
+            <button disabled style="background: #95a5a6; color: white; padding: 10px 18px; border: none; border-radius: 6px; font-weight: bold; cursor: not-allowed;">Sold Out</button>
+            {% endif %}
+        </div>
+    </div>
+    {% endfor %}
+    {% endif %}
+
+    <div style="margin-top: 20px;">
+        <a href="/?category=Hotel&region={{ product.region or '' }}&district={{ product.district or '' }}" style="color: #3498db; text-decoration: none; font-weight: bold;">
+            ← Back to {{ product.district or 'Hotels' }}
+        </a>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    function copyShareLink() {
+        const shareUrl = window.location.origin + '/hotel/{{ product.id }}{{ share_ref_param }}';
+        navigator.clipboard.writeText(shareUrl);
+        alert('Affiliate link copied! Earn 5% commission when a guest books.');
+    }
+</script>
+{% endblock %}
