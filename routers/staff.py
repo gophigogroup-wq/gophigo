@@ -26,6 +26,17 @@ def _format_dt(val, fallback: str = "—") -> str:
     return str(val)
 
 
+def _stage_badge(status: str) -> tuple[str, str]:
+    st = (status or "").strip()
+    if st == "Under Supervisor Review":
+        return "⏳ With Supervisor", "background: #e8f4fd; color: #1b6ca8;"
+    if st == "Pending Final Approval":
+        return "🔍 With Final Approver", "background: #f3e8fd; color: #6c3483;"
+    if st == "Pending Deletion":
+        return "🚩 Flagged for Deletion", "background: #fdecea; color: #c0392b;"
+    return st or "In Progress", "background: #eef2f7; color: #2c3e50;"
+
+
 def _serialize_submission(session: Session, a: Author) -> dict:
     product = session.exec(
         select(Product).where(Product.author_id == a.id).order_by(Product.id.desc())
@@ -41,13 +52,9 @@ def _serialize_submission(session: Session, a: Author) -> dict:
     uploaded_raw = getattr(product, "created_at", None) or getattr(a, "created_at", None)
     approved_raw = getattr(product, "approved_at", None) or getattr(a, "approved_at", None)
 
-    is_approved = str(a.book_status or "").lower() == "approved"
-    date_uploaded = _format_dt(uploaded_raw, fallback="Submitted")
-    date_approved = (
-        _format_dt(approved_raw, fallback="Approved")
-        if is_approved
-        else "Pending Approval"
-    )
+    raw_status = a.book_status or "Pending Review"
+    is_approved = raw_status.lower() == "approved"
+    stage_label, stage_style = _stage_badge(raw_status)
 
     return {
         "id": a.id,
@@ -57,9 +64,11 @@ def _serialize_submission(session: Session, a: Author) -> dict:
         "creator_name": a.fullname or "Creator",
         "reg_no": a.author_reg_no or f"GOP-AUTH-2026-{a.id:04d}",
         "price_display": f"{price:,.0f}",
-        "date_uploaded": date_uploaded,
-        "date_approved": date_approved,
-        "status": a.book_status or "Pending Review",
+        "date_uploaded": _format_dt(uploaded_raw, fallback="Submitted"),
+        "date_approved": _format_dt(approved_raw, fallback="Approved") if is_approved else "Pending Approval",
+        "status": raw_status,
+        "stage_label": stage_label,
+        "stage_style": stage_style,
         "is_read": bool(getattr(a, "is_read", False)),
     }
 
@@ -181,20 +190,29 @@ def employee_dashboard(request: Request):
         if e.must_change_password:
             return RedirectResponse(url="/employee-change-password", status_code=303)
 
-        target_status = (
-            "Pending Review"
-            if e.role == "Reviewer"
-            else ("Under Supervisor Review" if e.role == "Supervisor" else "Pending Final Approval")
-        )
+        if e.role == "Reviewer":
+            target_status = "Pending Review"
+            forwarded_statuses = ["Under Supervisor Review", "Pending Final Approval", "Pending Deletion"]
+        elif e.role == "Supervisor":
+            target_status = "Under Supervisor Review"
+            forwarded_statuses = ["Pending Final Approval", "Pending Deletion"]
+        else:
+            target_status = "Pending Final Approval"
+            forwarded_statuses = ["Pending Deletion"]
+
         pending_authors = session.exec(
             select(Author).where(Author.book_status == target_status).order_by(Author.id.asc())
+        ).all()
+        forwarded_authors = session.exec(
+            select(Author).where(Author.book_status.in_(forwarded_statuses)).order_by(Author.id.desc())
         ).all()
         approved_authors = session.exec(
             select(Author).where(Author.book_status == "Approved").order_by(Author.id.desc())
         ).all()
 
         queue_items = [_serialize_submission(session, a) for a in pending_authors]
-        approved_items = [_serialize_submission(session, a) for a in approved_authors[:25]]
+        forwarded_items = [_serialize_submission(session, a) for a in forwarded_authors]
+        approved_items = [_serialize_submission(session, a) for a in approved_authors[:30]]
         inspected_count = sum(1 for item in queue_items if item["is_read"])
 
         return templates.TemplateResponse(
@@ -207,6 +225,7 @@ def employee_dashboard(request: Request):
                 "staff_name": e.fullname,
                 "staff_email": e.email,
                 "queue_items": queue_items,
+                "forwarded_items": forwarded_items,
                 "approved_items": approved_items,
                 "inspected_count": inspected_count,
             },
@@ -214,7 +233,7 @@ def employee_dashboard(request: Request):
 
 
 @router.get("/employee-read/{author_id}", response_class=HTMLResponse)
-def employee_read_book(request: Request, author_id: int):
+def employee_read_book(request: Request, author_id: int, readonly: int = 0):
     if not get_signed_cookie(request, "employee_email"):
         return RedirectResponse(url="/employee-login", status_code=303)
 
@@ -223,9 +242,10 @@ def employee_read_book(request: Request, author_id: int):
         if not a:
             return HTMLResponse(content="<h1>Item not found.</h1>", status_code=404)
 
-        a.is_read = True
-        session.add(a)
-        session.commit()
+        if not readonly:
+            a.is_read = True
+            session.add(a)
+            session.commit()
 
         product = session.exec(
             select(Product).where(Product.author_id == a.id).order_by(Product.id.desc())
@@ -236,10 +256,11 @@ def employee_read_book(request: Request, author_id: int):
         cover_url = (product.cover_image if product and product.cover_image else a.cover_image) or ""
         price = float(product.price if product else (a.ebook_price or 0))
 
+        back_label = "← Back to Dashboard" if readonly else "✓ Done & Back to Queue"
         header_bar = (
             f"<div style='background:#1a252f; color:white; padding:14px 20px; display:flex; justify-content:space-between; align-items:center; font-family:Poppins, Arial, sans-serif;'>"
             f"<div><strong>Staff Inspection ({category})</strong> — {title}</div>"
-            f"<a href='/employee-dashboard' style='background:#2ecc71; color:white; padding:7px 14px; border-radius:5px; text-decoration:none; font-weight:bold;'>✓ Done &amp; Back to Queue</a>"
+            f"<a href='/employee-dashboard' style='background:#2ecc71; color:white; padding:7px 14px; border-radius:5px; text-decoration:none; font-weight:bold;'>{back_label}</a>"
             f"</div>"
         )
 
