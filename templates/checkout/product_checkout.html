@@ -120,7 +120,12 @@
                 <label class="form-label" for="phoneInput">Mobile Money Number (M-Pesa / Tigo / Airtel / Halopesa):</label>
                 <input type="tel" id="phoneInput" name="phone" placeholder="e.g. 0754123456" required class="form-control">
             </div>
-
+            
+            <div class="form-group">
+                <label class="form-label" for="promoCode">Promo / Coupon Code (Optional):</label>
+                <input type="text" name="promo_code" id="promoCode" class="form-control" placeholder="e.g. SIMBA20" style="text-transform: uppercase;">
+            </div>
+            
             <button id="paySubmitBtn" type="submit" class="btn-pay-submit">
                 Pay {{ "{:,.0f}".format(base_price) }} TZS via Mobile Money
             </button>
