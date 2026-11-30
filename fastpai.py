@@ -115,7 +115,7 @@ elif c:
 elif e:
      links += f'<a href="/employee-dashboard" style="color: #f39c12; font-weight: bold; {link_style}">Staff Dashboard</a>'
      links += f'<a href="/employee-logout" style="color: #e74c3c; {link_style}">Logout</a>'
- elif ad:
+elif ad:
      links += f'<a href="/admin" style="color: #e74c3c; font-weight: bold; {link_style}">Admin Dashboard</a>'
      links += f'<a href="/admin/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Payouts</a>'
      links += f'<a href="/admin-logout" style="color: #e74c3c; {link_style}">Logout</a>'
