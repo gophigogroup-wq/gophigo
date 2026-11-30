@@ -10,6 +10,7 @@ from sqlmodel import Session, select
 
 from database import engine
 from models import Author, Customer, HotelRoom, Product, Purchase
+from notifications import send_purchase_receipt_email
 from security import get_signed_cookie
 
 router = APIRouter()
@@ -260,6 +261,8 @@ def confirm_paperback(
             )
         ).first()
         if not existing:
+            order_ref = str(uuid.uuid4())
+            total_amt = float(a.paperback_price or 0) + 15000.0
             session.add(
                 Purchase(
                     customer_id=c.id,
@@ -269,11 +272,25 @@ def confirm_paperback(
                     phone_number=phone,
                     region=region,
                     shipping_address=address,
-                    amount_paid=float(a.paperback_price or 0) + 15000.0,
+                    reference=order_ref,
+                    amount_paid=total_amt,
                     status="paid",
                 )
             )
             session.commit()
+
+            try:
+                send_purchase_receipt_email(
+                    to_email=c.email,
+                    customer_name=c.fullname,
+                    item_title=a.book_title,
+                    category="Paperback Print Edition",
+                    amount_paid=total_amt,
+                    reference=order_ref[:12].upper(),
+                    extra_details=f"Delivery Address: {address}, {region} (Tel: {phone})",
+                )
+            except Exception:
+                pass
 
     return f"<html><body style='font-family:Arial; background:#f4f4f4;'>{get_navbar(request)}<div style='text-align:center; padding:100px;'><h1 style='color:#2ecc71;'>Order Successful!</h1><p>Your paperback is being prepared for printing.</p><p>We will deliver it to: {address}, {region}.</p><a href='/' style='background:#3498db; color:white; padding:12px 25px; text-decoration:none; border-radius:5px;'>Continue Shopping</a></div>{FOOTER}</body></html>"
 
@@ -331,6 +348,8 @@ async def snippe_webhook(request: Request):
         if is_success and purchase.status != "paid":
             purchase.status = "paid"
             session.add(purchase)
+
+            booked_room = None
             if purchase.room_id:
                 booked_room = session.get(HotelRoom, purchase.room_id)
                 if booked_room:
@@ -338,7 +357,39 @@ async def snippe_webhook(request: Request):
                         0, booked_room.available_rooms - (purchase.rooms_booked or 1)
                     )
                     session.add(booked_room)
+
             session.commit()
+
+            # Send receipt email safely after payment state is persisted
+            customer = session.get(Customer, purchase.customer_id)
+            if customer and customer.email:
+                category_label = purchase.format_bought or "Digital Item"
+                if category_label == "Hotel":
+                    room_label = booked_room.room_type if booked_room else "Standard Room"
+                    extra = (
+                        f"Room: {room_label} ({purchase.rooms_booked or 1} room(s)) • "
+                        f"Check-in: {purchase.check_in_date or 'Confirmed'} • "
+                        f"Stay: {purchase.nights or 1} night(s)"
+                    )
+                elif category_label == "Ticket":
+                    extra = "Your entry QR Code ticket is active in My Library for gate scanning."
+                else:
+                    tier_note = f" ({purchase.supporter_tier})" if purchase.supporter_tier and purchase.supporter_tier != "Standard" else ""
+                    extra = f"Tier: {purchase.supporter_tier or 'Standard'}{tier_note} • Ready to read/stream in My Library."
+
+                try:
+                    send_purchase_receipt_email(
+                        to_email=customer.email,
+                        customer_name=customer.fullname,
+                        item_title=purchase.book_title,
+                        category=category_label,
+                        amount_paid=float(purchase.amount_paid or 0.0),
+                        reference=(purchase.reference or purchase.snippe_ref or "CONFIRMED")[:12].upper(),
+                        extra_details=extra,
+                    )
+                except Exception:
+                    pass
+
         elif is_failed and purchase.status == "pending":
             purchase.status = "failed"
             session.add(purchase)
