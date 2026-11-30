@@ -17,7 +17,8 @@ from routers.hospitality import router as hospitality_router
 from routers.payments import router as payments_router
 from routers.staff import router as staff_router
 from security import get_signed_cookie
-
+from routers.payouts import router as payouts_router
+app.include_router(payouts_router)
 app = FastAPI(title="Gophigo Platform")
 templates = Jinja2Templates(directory="templates")
 
