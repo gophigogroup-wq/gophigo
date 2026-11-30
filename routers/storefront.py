@@ -24,7 +24,7 @@ def partner_storefront_page(request: Request, reg_no: str):
             author = session.get(Author, int(clean_reg))
 
         if not author:
-            return HTMLResponse(
+                 return HTMLResponse(
                 content=f"""
                 <html><body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
                     {get_navbar(request)}
@@ -93,10 +93,32 @@ def partner_storefront_page(request: Request, reg_no: str):
             </div>
             """
 
+    og_image = (
+            (products[0].cover_image if products and products[0].cover_image else None)
+            or author.cover_image
+            or "https://www.gophigo.co.tz/static/logo.png"
+        )
+        og_desc = f"Explore {len(products)} official book(s), ticket(s), media, and stays from {author.fullname} on Gophigo Store."
+
         return HTMLResponse(
             content=f"""
             <html>
             <head>
+                <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                <title>{author.fullname} — Official Storefront | Gophigo</title>
+                <meta name="description" content="{og_desc}">
+                <meta property="og:type" content="website">
+                <meta property="og:site_name" content="Gophigo Store">
+                <meta property="og:title" content="{author.fullname} — Official Storefront">
+                <meta property="og:description" content="{og_desc}">
+                <meta property="og:image" content="{og_image}">
+                <meta property="og:url" content="{store_url}">
+                <meta name="twitter:card" content="summary_large_image">
+                <meta name="twitter:title" content="{author.fullname} — Official Storefront">
+                <meta name="twitter:description" content="{og_desc}">
+                <meta name="twitter:image" content="{og_image}">
+            </head>
+            
                 <meta name="viewport" content="width=device-width, initial-scale=1.0">
                 <title>{author.fullname} — Official Storefront | Gophigo</title>
             </head>
