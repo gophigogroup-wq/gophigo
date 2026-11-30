@@ -85,7 +85,6 @@ def _payment_waiting_html(navbar: str, footer: str, amount: float, phone: str, p
     </html>
     """
 
-
 @router.get("/api/payment-status/{reference}")
 def check_payment_status(reference: str):
     with Session(engine) as session:
