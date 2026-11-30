@@ -18,7 +18,8 @@ from routers.payments import router as payments_router
 from routers.staff import router as staff_router
 from security import get_signed_cookie
 from routers.payouts import router as payouts_router
-
+from routers.promotions import router as promotions_router
+app.include_router(promotions_router)
 app = FastAPI(title="Gophigo Platform")
 templates = Jinja2Templates(directory="templates")
 app.include_router(payouts_router)
@@ -100,7 +101,7 @@ def get_navbar(request: Request) -> str:
 
     link_style = "text-decoration: none; white-space: nowrap; font-size: 13px;"
     links = ""
-
+   
     if a:
         with Session(engine) as session:
             author = session.exec(select(Author).where(Author.email == a)).first()
@@ -109,6 +110,7 @@ def get_navbar(request: Request) -> str:
         links += f'<a href="/register" style="color: #3498db; font-weight: bold; {link_style}">Upload</a>'
         links += f'<a href="/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Wallet</a>'
         links += f'<a href="/logout" style="color: #e74c3c; {link_style}">Logout</a>'
+         links += f'<a href="/promotions" style="color: #9b59b6; font-weight: bold; {link_style}">🎟️ Promos</a>'
     elif c:
         links += f'<a href="/my-library" style="color: #2ecc71; font-weight: bold; {link_style}">My Library</a>'
         links += f'<a href="/payouts" style="color: #f1c40f; font-weight: bold; {link_style}">💸 Affiliate</a>'
