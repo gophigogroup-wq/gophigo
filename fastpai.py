@@ -10,6 +10,7 @@ from sqlmodel import SQLModel, Session, select
 from routers.storefront import router as storefront_router
 from routers.seo import router as seo_router
 from routers.reviews import router as reviews_router
+from routers.affiliate import router as affiliate_router
 
 from database import engine, run_safe_schema_migrations
 from models import Author, Customer, Product, Purchase, Review
@@ -30,6 +31,7 @@ templates = Jinja2Templates(directory="templates")
 app.include_router(payouts_router)
 app.include_router(seo_router)
 app.include_router(reviews_router)
+app.include_router(affiliate_router
 app.include_router(auth_router)
 app.include_router(payments_router)
 app.include_router(admin_router)
@@ -128,6 +130,7 @@ def get_navbar(request: Request) -> str:
         links += f'<a href="/my-library" style="color: #2ecc71; font-weight: bold; {link_style}">My Library</a>'
         links += f'<a href="/payouts" style="color: #f1c40f; font-weight: bold; {link_style}">💸 Affiliate</a>'
         links += f'<a href="/customer-logout" style="color: #e74c3c; {link_style}">Logout</a>'
+        links += f'<a href="/affiliate" style="color: #00cec9; font-weight: bold; {link_style}">🤝 Earn</a>'
     elif e:
         links += f'<a href="/employee-dashboard" style="color: #f39c12; font-weight: bold; {link_style}">Staff Dashboard</a>'
         links += f'<a href="/employee-logout" style="color: #e74c3c; {link_style}">Logout</a>'
@@ -149,7 +152,20 @@ def get_navbar(request: Request) -> str:
 @app.get("/health")
 def healthcheck():
     return {"status": "ok", "service": "gophigo"}
-
+    
+@app.middleware("http")
+async def capture_referral_cookie(request: Request, call_next):
+    response = await call_next(request)
+    ref_param = request.query_params.get("ref")
+    if ref_param and ref_param.isdigit():
+        response.set_cookie(
+            key="gophigo_ref",
+            value=ref_param,
+            max_age=30 * 24 * 60 * 60,
+            httponly=True,
+            samesite="lax",
+        )
+    return response
 
 @app.get("/", response_class=HTMLResponse)
 def store(request: Request, search: str = None, category: str = "Book", region: str = None, district: str = None):
