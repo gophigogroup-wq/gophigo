@@ -212,7 +212,7 @@ def confirm_paperback(
             session.commit()
 
             try:
-                send_purchase_receipt_email(
+                    send_purchase_receipt_email(
                     to_email=c.email,
                     customer_name=c.fullname,
                     item_title=a.book_title,
