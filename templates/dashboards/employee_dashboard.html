@@ -32,7 +32,7 @@
     }
     .kpi-row {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
         gap: 14px;
         margin-bottom: 22px;
     }
@@ -166,24 +166,28 @@
 
     <div class="kpi-row">
         <div class="kpi-card" style="border-left-color: #f39c12;">
-            <h4>Pending in Your Queue</h4>
+            <h4>1. Action Needed (Your Queue)</h4>
             <h2>{{ queue_items|length }}</h2>
         </div>
-        <div class="kpi-card" style="border-left-color: #3498db;">
+        <div class="kpi-card" style="border-left-color: #9b59b6;">
             <h4>Inspected &amp; Ready to Forward</h4>
             <h2>{{ inspected_count }}</h2>
         </div>
+        <div class="kpi-card" style="border-left-color: #3498db;">
+            <h4>2. Forwarded / In Higher Review</h4>
+            <h2>{{ forwarded_items|length }}</h2>
+        </div>
         <div class="kpi-card" style="border-left-color: #2ecc71;">
-            <h4>Approved &amp; Live on Store</h4>
+            <h4>3. Approved &amp; Live on Store</h4>
             <h2>{{ approved_items|length }}</h2>
         </div>
     </div>
 
-    <!-- Active Review Queue -->
+    <!-- 1. Active Review Queue -->
     <div class="panel">
         <div class="panel-top">
             <div>
-                <h3 style="margin: 0; color: #2c3e50;">1. Active Review Queue</h3>
+                <h3 style="margin: 0; color: #2c3e50;">1. Active Review Queue (Your Action Required)</h3>
                 <small style="color: #7f8c8d;">Click <strong>Inspect / Read</strong> first to unlock forwarding or approval actions.</small>
             </div>
             <input type="text" class="search-box" placeholder="Search title, creator, or category..." onkeyup="filterStaffTable('queueTable', this.value)">
@@ -205,7 +209,7 @@
             <tbody>
                 {% if not queue_items %}
                 <tr>
-                    <td colspan="8" style="text-align: center; padding: 28px; color: #7f8c8d;">
+                    <td colspan="8" style="text-align: center; padding: 26px; color: #7f8c8d;">
                         All clear! No submissions are currently waiting in the {{ role }} queue.
                     </td>
                 </tr>
@@ -253,12 +257,69 @@
         </table>
     </div>
 
-    <!-- Approved & Published Audit Log -->
+    <!-- 2. Forwarded / Pipeline Progress Tracker -->
     <div class="panel">
         <div class="panel-top">
             <div>
-                <h3 style="margin: 0; color: #2c3e50;">2. Approved Submissions Log</h3>
-                <small style="color: #7f8c8d;">History of cleared listings with upload and approval dates.</small>
+                <h3 style="margin: 0; color: #2c3e50;">2. Forwarded &amp; In-Progress Tracker</h3>
+                <small style="color: #7f8c8d;">Track submissions already forwarded to upper review desks before final publication.</small>
+            </div>
+            <input type="text" class="search-box" placeholder="Search forwarded items..." onkeyup="filterStaffTable('forwardedTable', this.value)">
+        </div>
+
+        <table class="classic-table" id="forwardedTable">
+            <thead>
+                <tr>
+                    <th>S/N</th>
+                    <th>Cover</th>
+                    <th>Title &amp; Creator</th>
+                    <th>Date Uploaded</th>
+                    <th>Current Stage</th>
+                    <th>Preview</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if not forwarded_items %}
+                <tr>
+                    <td colspan="6" style="text-align: center; padding: 22px; color: #7f8c8d;">
+                        No forwarded items currently awaiting upper-tier action.
+                    </td>
+                </tr>
+                {% else %}
+                {% for item in forwarded_items %}
+                <tr>
+                    <td>
+                        <span class="sn-badge">{{ loop.index }}</span><br>
+                        <small style="color: #95a5a6; font-size: 11px;">Ref #{{ item.id }}</small>
+                    </td>
+                    <td>
+                        <img src="{{ item.cover }}" alt="{{ item.title }}" class="cover-thumb">
+                    </td>
+                    <td>
+                        <strong style="color: #2c3e50;">{{ item.title }}</strong><br>
+                        <small style="color: #555;">By {{ item.creator_name }} ({{ item.reg_no }})</small><br>
+                        <span class="cat-tag">{{ item.category }} • {{ item.price_display }} TZS</span>
+                    </td>
+                    <td style="white-space: nowrap; color: #444;">{{ item.date_uploaded }}</td>
+                    <td>
+                        <span class="status-pill" style="{{ item.stage_style }}">{{ item.stage_label }}</span>
+                    </td>
+                    <td>
+                        <a href="/employee-read/{{ item.id }}?readonly=1" class="btn-inspect" style="background: #5d6d7e;">👁 View Details</a>
+                    </td>
+                </tr>
+                {% endfor %}
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+
+    <!-- 3. Approved & Published Audit Log -->
+    <div class="panel">
+        <div class="panel-top">
+            <div>
+                <h3 style="margin: 0; color: #2c3e50;">3. Approved &amp; Published Submissions Log</h3>
+                <small style="color: #7f8c8d;">Completed submissions that passed all review stages and are live on Gophigo Store.</small>
             </div>
             <input type="text" class="search-box" placeholder="Search approved items..." onkeyup="filterStaffTable('approvedTable', this.value)">
         </div>
