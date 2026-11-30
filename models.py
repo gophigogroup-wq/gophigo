@@ -126,3 +126,16 @@ class Review(SQLModel, table=True):
     customer_id: int
     rating: int
     comment: str
+class PayoutRequest(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    account_type: str = Field(default="author")  # "author" (creator 50%) or "customer" (affiliate 5%)
+    account_id: int
+    recipient_name: str
+    phone_number: str
+    network: str = Field(default="M-Pesa")  # M-Pesa, Mixx by Yas, Airtel Money, Halopesa
+    amount: float
+    status: str = Field(default="Pending")  # Pending, Paid, Rejected
+    tx_reference: Optional[str] = Field(default=None)
+    admin_note: Optional[str] = Field(default=None)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    processed_at: Optional[datetime] = Field(default=None)
