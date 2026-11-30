@@ -24,7 +24,7 @@ def partner_storefront_page(request: Request, reg_no: str):
             author = session.get(Author, int(clean_reg))
 
         if not author:
-                 return HTMLResponse(
+            return HTMLResponse(
                 content=f"""
                 <html><body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
                     {get_navbar(request)}
@@ -93,7 +93,7 @@ def partner_storefront_page(request: Request, reg_no: str):
             </div>
             """
 
-    og_image = (
+        og_image = (
             (products[0].cover_image if products and products[0].cover_image else None)
             or author.cover_image
             or "https://www.gophigo.co.tz/static/logo.png"
@@ -117,10 +117,6 @@ def partner_storefront_page(request: Request, reg_no: str):
                 <meta name="twitter:title" content="{author.fullname} — Official Storefront">
                 <meta name="twitter:description" content="{og_desc}">
                 <meta name="twitter:image" content="{og_image}">
-            </head>
-            
-                <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                <title>{author.fullname} — Official Storefront | Gophigo</title>
             </head>
             <body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
                 {get_navbar(request)}
