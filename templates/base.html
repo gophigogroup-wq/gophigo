@@ -4,6 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Gophigo — Digital Marketplace, Events & Hospitality{% endblock %}</title>
+    <meta property="og:type" content="website">
+<meta property="og:site_name" content="Gophigo Store Tanzania">
+<meta property="og:title" content="{{ og_title | default(product.title ~ ' — ' ~ ('{:,.0f}'.format(base_price) ~ ' TZS' if base_price else 'Gophigo Store') if product is defined else 'Gophigo Store — Books, Tickets, Media & Hospitality in Tanzania') }}">
+<meta property="og:description" content="{{ og_description | default('Discover books, music, event tickets, and hotels across all 31 regions of Tanzania with instant M-Pesa, Tigo Pesa & Airtel Money checkout.') }}">
+<meta property="og:image" content="{{ og_image | default(cover if cover is defined else 'https://via.placeholder.com/600x400?text=Gophigo+Store') }}">
+<meta name="twitter:card" content="summary_large_image">
     <style>
         * { box-sizing: border-box; }
         body {
