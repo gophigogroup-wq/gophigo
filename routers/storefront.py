@@ -23,7 +23,7 @@ def partner_storefront_page(request: Request, reg_no: str):
         if not author and clean_reg.isdigit():
             author = session.get(Author, int(clean_reg))
 
-        if not author or getattr(author, "is_hidden", False):
+        if not author:
             return HTMLResponse(
                 content=f"""
                 <html><body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
