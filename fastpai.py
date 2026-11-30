@@ -96,36 +96,37 @@ def get_navbar(request: Request) -> str:
     c = get_signed_cookie(request, "customer_email")
     e = get_signed_cookie(request, "employee_email")
     ad = get_signed_cookie(request, "admin_session")
+
+    link_style = "text-decoration: none; white-space: nowrap; font-size: 13px;"
     links = ""
 
     if a:
         with Session(engine) as session:
             author = session.exec(select(Author).where(Author.email == a)).first()
-            author_name = author.fullname if author else "Author"
-        links += f'<a href="/author-dashboard" style="color: #f39c12; text-decoration: none; margin-left: 16px; font-weight: bold;">{author_name} Dashboard</a>'
-        links += '<a href="/register" style="color: #3498db; text-decoration: none; margin-left: 16px; font-weight: bold;">Upload New</a>'
-        links += '<a href="/author-reports" style="color: #9b59b6; text-decoration: none; margin-left: 16px; font-weight: bold;">Earnings</a>'
-        links += '<a href="/logout" style="color: #e74c3c; text-decoration: none; margin-left: 16px;">Logout</a>'
+            author_name = author.fullname.split()[0] if (author and author.fullname) else "Author"
+        links += f'<a href="/author-dashboard" style="color: #f39c12; font-weight: bold; {link_style}">{author_name} Dashboard</a>'
+        links += f'<a href="/register" style="color: #3498db; font-weight: bold; {link_style}">Upload</a>'
+        links += f'<a href="/author-reports" style="color: #9b59b6; font-weight: bold; {link_style}">Earnings</a>'
+        links += f'<a href="/logout" style="color: #e74c3c; {link_style}">Logout</a>'
     elif c:
-        links += '<a href="/my-library" style="color: #2ecc71; text-decoration: none; margin-left: 16px; font-weight: bold;">My Library</a>'
-        links += '<a href="/customer-logout" style="color: #e74c3c; text-decoration: none; margin-left: 16px;">Logout</a>'
+        links += f'<a href="/my-library" style="color: #2ecc71; font-weight: bold; {link_style}">My Library</a>'
+        links += f'<a href="/customer-logout" style="color: #e74c3c; {link_style}">Logout</a>'
     elif e:
-        links += '<a href="/employee-dashboard" style="color: #f39c12; text-decoration: none; margin-left: 16px; font-weight: bold;">Staff Dashboard</a>'
-        links += '<a href="/employee-logout" style="color: #e74c3c; text-decoration: none; margin-left: 16px;">Logout</a>'
+        links += f'<a href="/employee-dashboard" style="color: #f39c12; font-weight: bold; {link_style}">Staff Dashboard</a>'
+        links += f'<a href="/employee-logout" style="color: #e74c3c; {link_style}">Logout</a>'
     elif ad:
-        links += '<a href="/admin" style="color: #e74c3c; text-decoration: none; margin-left: 16px; font-weight: bold;">Admin Dashboard</a>'
-        links += '<a href="/admin-logout" style="color: #e74c3c; text-decoration: none; margin-left: 16px;">Logout</a>'
+        links += f'<a href="/admin" style="color: #e74c3c; font-weight: bold; {link_style}">Admin Dashboard</a>'
+        links += f'<a href="/admin-logout" style="color: #e74c3c; {link_style}">Logout</a>'
     else:
-        links += '<a href="/author-portal" style="color: white; text-decoration: none; margin-left: 16px;">Author Portal</a>'
-        links += '<a href="/customer-login" style="color: white; text-decoration: none; margin-left: 16px;">Customer Login</a>'
-        links += '<a href="/employee-login" style="color: #f39c12; text-decoration: none; margin-left: 16px; font-weight: bold;">Staff Login</a>'
+        links += f'<a href="/author-portal" style="color: white; {link_style}">Author Portal</a>'
+        links += f'<a href="/customer-login" style="color: white; {link_style}">Customer Login</a>'
+        links += f'<a href="/employee-login" style="color: #f39c12; font-weight: bold; {link_style}">Staff Login</a>'
 
     return (
-        '<nav style="background-color: #2c3e50; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; font-family: Poppins, sans-serif;">'
-        '<div style="font-size: 22px; font-weight: bold;"><a href="/" style="color: white; text-decoration: none;">🛍️ Gophigo Store</a></div>'
-        f"<div>{links}</div></nav>"
+        '<nav style="background-color: #2c3e50; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; font-family: Poppins, sans-serif;">'
+        '<div style="font-size: 21px; font-weight: bold;"><a href="/" style="color: white; text-decoration: none;">🛍️ Gophigo Store</a></div>'
+        f'<div style="display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; overflow-x: auto;">{links}</div></nav>'
     )
-
 
 @app.get("/health")
 def healthcheck():
