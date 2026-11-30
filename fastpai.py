@@ -1,5 +1,5 @@
 import base64
-from io import BytesIO
+from io import BytesIO 
 import os
 import cloudinary
 import qrcode
