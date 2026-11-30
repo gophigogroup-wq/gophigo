@@ -1,0 +1,323 @@
+{% extends "base.html" %}
+
+{% block title %}{{ role }} Dashboard — Gophigo{% endblock %}
+
+{% block extra_head %}
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+    body { font-family: 'Poppins', Arial, sans-serif; }
+    .staff-wrap { max-width: 1200px; margin: 28px auto; padding: 0 15px; }
+    .staff-header {
+        background: linear-gradient(135deg, #1a252f, #2c3e50);
+        color: white;
+        padding: 24px 26px;
+        border-radius: 12px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 14px;
+        margin-bottom: 22px;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.1);
+    }
+    .role-pill {
+        background: #f39c12;
+        color: #1a252f;
+        padding: 3px 10px;
+        border-radius: 20px;
+        font-size: 12px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+    }
+    .kpi-row {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 14px;
+        margin-bottom: 22px;
+    }
+    .kpi-card {
+        background: white;
+        padding: 18px 20px;
+        border-radius: 10px;
+        border-left: 5px solid #3498db;
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.05);
+    }
+    .kpi-card h4 { margin: 0; font-size: 12.5px; color: #7f8c8d; font-weight: 600; }
+    .kpi-card h2 { margin: 6px 0 0; font-size: 24px; color: #2c3e50; }
+    .panel {
+        background: white;
+        padding: 22px;
+        border-radius: 12px;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+        margin-bottom: 24px;
+        overflow-x: auto;
+    }
+    .panel-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 16px;
+    }
+    .search-box {
+        padding: 9px 13px;
+        border: 1px solid #d0d7de;
+        border-radius: 7px;
+        font-size: 13.5px;
+        min-width: 240px;
+    }
+    table.classic-table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+        font-size: 13.5px;
+    }
+    table.classic-table th {
+        background: #f8f9fa;
+        color: #2c3e50;
+        font-weight: 700;
+        padding: 12px 10px;
+        border-bottom: 2px solid #e1e4e8;
+        white-space: nowrap;
+    }
+    table.classic-table td {
+        padding: 12px 10px;
+        border-bottom: 1px solid #eef1f4;
+        vertical-align: middle;
+    }
+    table.classic-table tr:hover { background: #fafbfc; }
+    .sn-badge {
+        display: inline-block;
+        background: #eef2f7;
+        color: #2c3e50;
+        font-weight: 700;
+        padding: 4px 9px;
+        border-radius: 6px;
+        font-size: 12.5px;
+    }
+    .cover-thumb {
+        width: 48px;
+        height: 64px;
+        object-fit: contain;
+        background: #f4f6f8;
+        border-radius: 5px;
+        border: 1px solid #e5e7eb;
+        display: block;
+    }
+    .cat-tag {
+        display: inline-block;
+        background: #eef7ff;
+        color: #1d6fa5;
+        padding: 2px 8px;
+        border-radius: 4px;
+        font-size: 11.5px;
+        font-weight: 600;
+        margin-top: 3px;
+    }
+    .status-pill {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 20px;
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+    .btn-inspect {
+        display: inline-block;
+        background: #8e44ad;
+        color: white;
+        padding: 6px 12px;
+        border-radius: 6px;
+        text-decoration: none;
+        font-size: 12.5px;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+    .btn-inspect:hover { background: #732d91; }
+    .btn-action {
+        display: inline-block;
+        color: white;
+        padding: 6px 12px;
+        border-radius: 6px;
+        text-decoration: none;
+        font-size: 12.5px;
+        font-weight: 600;
+        margin: 2px 4px 2px 0;
+        white-space: nowrap;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="staff-wrap">
+    <div class="staff-header">
+        <div>
+            <span class="role-pill">{{ role }} Desk</span>
+            <h1 style="margin: 8px 0 4px; font-size: 24px;">{{ role }} Editorial &amp; Compliance Dashboard</h1>
+            <p style="margin: 0; color: #d0d7de; font-size: 14px;">Welcome, <strong>{{ staff_name }}</strong> ({{ staff_email }})</p>
+        </div>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <a href="/scanner" style="background: #f1c40f; color: #1a252f; padding: 10px 16px; text-decoration: none; border-radius: 7px; font-weight: 700; font-size: 13.5px;">📷 Ticket Scanner</a>
+            <a href="/employee-logout" style="background: #e74c3c; color: white; padding: 10px 16px; text-decoration: none; border-radius: 7px; font-weight: 700; font-size: 13.5px;">Sign Out</a>
+        </div>
+    </div>
+
+    <div class="kpi-row">
+        <div class="kpi-card" style="border-left-color: #f39c12;">
+            <h4>Pending in Your Queue</h4>
+            <h2>{{ queue_items|length }}</h2>
+        </div>
+        <div class="kpi-card" style="border-left-color: #3498db;">
+            <h4>Inspected &amp; Ready to Forward</h4>
+            <h2>{{ inspected_count }}</h2>
+        </div>
+        <div class="kpi-card" style="border-left-color: #2ecc71;">
+            <h4>Approved &amp; Live on Store</h4>
+            <h2>{{ approved_items|length }}</h2>
+        </div>
+    </div>
+
+    <!-- Active Review Queue -->
+    <div class="panel">
+        <div class="panel-top">
+            <div>
+                <h3 style="margin: 0; color: #2c3e50;">1. Active Review Queue</h3>
+                <small style="color: #7f8c8d;">Click <strong>Inspect / Read</strong> first to unlock forwarding or approval actions.</small>
+            </div>
+            <input type="text" class="search-box" placeholder="Search title, creator, or category..." onkeyup="filterStaffTable('queueTable', this.value)">
+        </div>
+
+        <table class="classic-table" id="queueTable">
+            <thead>
+                <tr>
+                    <th>S/N</th>
+                    <th>Cover</th>
+                    <th>Title &amp; Creator</th>
+                    <th>Date Uploaded</th>
+                    <th>Date Approved</th>
+                    <th>Status</th>
+                    <th>Inspection</th>
+                    <th>Decision</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if not queue_items %}
+                <tr>
+                    <td colspan="8" style="text-align: center; padding: 28px; color: #7f8c8d;">
+                        All clear! No submissions are currently waiting in the {{ role }} queue.
+                    </td>
+                </tr>
+                {% else %}
+                {% for item in queue_items %}
+                <tr>
+                    <td>
+                        <span class="sn-badge">{{ loop.index }}</span><br>
+                        <small style="color: #95a5a6; font-size: 11px;">Ref #{{ item.id }}</small>
+                    </td>
+                    <td>
+                        <img src="{{ item.cover }}" alt="{{ item.title }}" class="cover-thumb">
+                    </td>
+                    <td>
+                        <strong style="color: #2c3e50; font-size: 14px;">{{ item.title }}</strong><br>
+                        <small style="color: #555;">By {{ item.creator_name }} ({{ item.reg_no }})</small><br>
+                        <span class="cat-tag">{{ item.category }} • {{ item.price_display }} TZS</span>
+                    </td>
+                    <td style="white-space: nowrap; color: #444;">{{ item.date_uploaded }}</td>
+                    <td style="white-space: nowrap; color: #7f8c8d;">{{ item.date_approved }}</td>
+                    <td>
+                        <span class="status-pill" style="background: #fff3cd; color: #856404;">{{ item.status }}</span>
+                    </td>
+                    <td>
+                        <a href="/employee-read/{{ item.id }}" class="btn-inspect">
+                            {% if item.is_read %}✅ Re-Inspect{% else %}📖 Inspect / Read{% endif %}
+                        </a>
+                    </td>
+                    <td>
+                        {% if not item.is_read %}
+                            <span style="color: #95a5a6; font-style: italic; font-size: 12.5px;">Must Inspect First</span>
+                        {% elif role == "Reviewer" %}
+                            <a href="/employee-forward/{{ item.id }}/Under Supervisor Review" class="btn-action" style="background: #3498db;">Send to Supervisor →</a>
+                        {% elif role == "Supervisor" %}
+                            <a href="/employee-forward/{{ item.id }}/Pending Final Approval" class="btn-action" style="background: #3498db;">Send to Approver →</a>
+                        {% elif role == "Approver" %}
+                            <a href="/employee-approve/{{ item.id }}" class="btn-action" style="background: #2ecc71;">✓ Approve &amp; Publish</a>
+                            <a href="/employee-request-delete/{{ item.id }}" onclick="return confirm('Flag this submission for deletion?')" class="btn-action" style="background: #e74c3c;">Flag Delete</a>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Approved & Published Audit Log -->
+    <div class="panel">
+        <div class="panel-top">
+            <div>
+                <h3 style="margin: 0; color: #2c3e50;">2. Approved Submissions Log</h3>
+                <small style="color: #7f8c8d;">History of cleared listings with upload and approval dates.</small>
+            </div>
+            <input type="text" class="search-box" placeholder="Search approved items..." onkeyup="filterStaffTable('approvedTable', this.value)">
+        </div>
+
+        <table class="classic-table" id="approvedTable">
+            <thead>
+                <tr>
+                    <th>S/N</th>
+                    <th>Cover</th>
+                    <th>Title &amp; Creator</th>
+                    <th>Date Uploaded</th>
+                    <th>Date Approved</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if not approved_items %}
+                <tr>
+                    <td colspan="6" style="text-align: center; padding: 20px; color: #7f8c8d;">
+                        No approved items recorded yet.
+                    </td>
+                </tr>
+                {% else %}
+                {% for item in approved_items %}
+                <tr>
+                    <td>
+                        <span class="sn-badge">{{ loop.index }}</span><br>
+                        <small style="color: #95a5a6; font-size: 11px;">Ref #{{ item.id }}</small>
+                    </td>
+                    <td>
+                        <img src="{{ item.cover }}" alt="{{ item.title }}" class="cover-thumb">
+                    </td>
+                    <td>
+                        <strong style="color: #2c3e50;">{{ item.title }}</strong><br>
+                        <small style="color: #555;">By {{ item.creator_name }} ({{ item.reg_no }})</small><br>
+                        <span class="cat-tag">{{ item.category }}</span>
+                    </td>
+                    <td style="white-space: nowrap; color: #444;">{{ item.date_uploaded }}</td>
+                    <td style="white-space: nowrap; color: #1e8449; font-weight: 600;">{{ item.date_approved }}</td>
+                    <td>
+                        <span class="status-pill" style="background: #d4edda; color: #155724;">✓ {{ item.status }}</span>
+                    </td>
+                </tr>
+                {% endfor %}
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    function filterStaffTable(tableId, query) {
+        const q = query.toLowerCase();
+        const rows = document.querySelectorAll('#' + tableId + ' tbody tr');
+        rows.forEach(row => {
+            row.style.display = row.innerText.toLowerCase().includes(q) ? '' : 'none';
+        });
+    }
+</script>
+{% endblock %}
