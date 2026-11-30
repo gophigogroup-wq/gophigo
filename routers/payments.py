@@ -221,8 +221,8 @@ def confirm_paperback(
                     reference=order_ref[:12].upper(),
                     extra_details=f"Delivery Address: {address}, {region} (Tel: {phone})",
                     )
-         if purchase.phone_number:
-            try:
+        if purchase.phone_number:
+              try:
                      send_purchase_sms(
                          phone_number=purchase.phone_number,
                          customer_name=customer.fullname if customer else "Mteja",
