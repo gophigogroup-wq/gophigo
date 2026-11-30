@@ -220,6 +220,7 @@ def confirm_paperback(
                     amount_paid=total_amt,
                     reference=order_ref[:12].upper(),
                     extra_details=f"Delivery Address: {address}, {region} (Tel: {phone})",
+                    )
          if purchase.phone_number:
             try:
                      send_purchase_sms(
