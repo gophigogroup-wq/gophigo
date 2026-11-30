@@ -1,42 +1,135 @@
 {% extends "base.html" %}
 
-{% block title %}{{ page_title }} — Gophigo{% endblock %}
+{% block title %}{{ page_title or "Sign In — Gophigo" }}{% endblock %}
+
+{% block extra_head %}
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+    body { font-family: 'Poppins', Arial, sans-serif; }
+    .auth-wrap { padding: 45px 15px; }
+    .auth-card {
+        background: white;
+        padding: 32px 26px;
+        border-radius: 12px;
+        max-width: 420px;
+        margin: 0 auto;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+    }
+    .error-banner {
+        background: #fdecea;
+        border: 1px solid #e74c3c;
+        color: #c0392b;
+        padding: 11px 14px;
+        border-radius: 7px;
+        font-size: 13.5px;
+        font-weight: 600;
+        margin-bottom: 16px;
+        text-align: center;
+    }
+    .auth-input {
+        width: 100%;
+        padding: 12px;
+        margin: 8px 0 14px;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        font-size: 14.5px;
+        box-sizing: border-box;
+    }
+    .pwd-wrap {
+        position: relative;
+        margin: 8px 0 14px;
+    }
+    .pwd-wrap input {
+        width: 100%;
+        padding: 12px 72px 12px 12px;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        font-size: 14.5px;
+        box-sizing: border-box;
+    }
+    .pwd-toggle {
+        position: absolute;
+        right: 8px;
+        top: 50%;
+        transform: translateY(-50%);
+        background: #eef2f7;
+        border: 1px solid #ccc;
+        border-radius: 4px;
+        padding: 4px 8px;
+        font-size: 12px;
+        cursor: pointer;
+        color: #2c3e50;
+    }
+    .btn-submit {
+        width: 100%;
+        background: #2ecc71;
+        color: white;
+        padding: 13px;
+        border: none;
+        border-radius: 7px;
+        font-size: 15.5px;
+        font-weight: 700;
+        cursor: pointer;
+    }
+    .btn-submit:hover { background: #27ae60; }
+</style>
+{% endblock %}
 
 {% block content %}
-<div class="card" style="max-width: 440px; margin: 40px auto;">
-    <h2 style="margin-top: 0; color: #2c3e50;">{{ heading }}</h2>
-    <p style="color: #666; font-size: 14px;">{{ subtitle }}</p>
-
-    <form method="POST" action="{{ form_action }}">
-        {% if next_url %}
-        <input type="hidden" name="next" value="{{ next_url }}">
+<div class="auth-wrap">
+    <div class="auth-card">
+        <h2 style="margin: 0 0 6px; color: #2c3e50; text-align: center;">{{ heading or "Sign In" }}</h2>
+        {% if subtitle %}
+        <p style="margin: 0 0 18px; color: #7f8c8d; font-size: 13.5px; text-align: center;">{{ subtitle }}</p>
         {% endif %}
 
-        <div style="margin: 14px 0;">
-            <label style="display:block; font-weight:bold; margin-bottom:6px;">Email Address</label>
-            <input type="email" name="email" required placeholder="you@example.com"
-                   style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px;">
-        </div>
+        {% if error_message %}
+        <div class="error-banner">⚠️ {{ error_message }}</div>
+        {% endif %}
 
-        <div style="margin: 14px 0;">
-            <label style="display:block; font-weight:bold; margin-bottom:6px;">Password</label>
-            <div style="position:relative;">
-                <input type="password" id="userPassword" name="password" required placeholder="Enter password"
-                       style="width:100%; padding:10px 70px 10px 10px; border:1px solid #ccc; border-radius:6px;">
-                <button type="button" onclick="togglePwd('userPassword', this)"
-                        style="position:absolute; right:8px; top:50%; transform:translateY(-50%); background:#eef2f7; border:1px solid #ccc; border-radius:4px; padding:4px 8px; font-size:12px; cursor:pointer; color:#2c3e50;">
-                    Show
-                </button>
+        <form action="{{ form_action }}" method="POST">
+            <input type="hidden" name="next" value="{{ next_url or '/' }}">
+
+            {% if username_field %}
+            <input type="text" name="username" value="{{ prefill_email or '' }}" required placeholder="Admin Username" class="auth-input">
+            {% else %}
+            <input type="email" name="email" value="{{ prefill_email or '' }}" required placeholder="Email Address" class="auth-input">
+            {% endif %}
+
+            <div class="pwd-wrap">
+                <input type="password" id="loginPwd" name="password" required placeholder="Password">
+                <button type="button" class="pwd-toggle" onclick="toggleLoginPwd(this)">Show</button>
             </div>
+
+            <button type="submit" class="btn-submit">{{ submit_label or "Sign In" }}</button>
+        </form>
+
+        <div style="text-align: center; margin-top: 16px; font-size: 13.5px;">
+            <a href="/forgot-password" style="color: #e74c3c; text-decoration: none;">Forgot Password?</a>
         </div>
 
-        <button type="submit" class="btn-primary" style="width:100%; margin-top:10px;">
-            {{ submit_label }}
-        </button>
-    </form>
-
-    <p style="margin-top: 18px; text-align: center; font-size: 14px;">
-        {{ footer_prompt }} <a href="{{ register_url }}" style="color:#2980b9; font-weight:bold;">{{ register_label }}</a>
-    </p>
+        {% if register_url %}
+        <p style="text-align: center; margin-top: 14px; font-size: 13.5px; color: #555;">
+            {{ footer_prompt or "Don't have an account?" }}
+            <a href="{{ register_url }}" style="color: #3498db; font-weight: bold; text-decoration: none;">{{ register_label or "Register" }}</a>
+        </p>
+        {% endif %}
+    </div>
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    function toggleLoginPwd(btn) {
+        const inp = document.getElementById('loginPwd');
+        if (!inp) return;
+        if (inp.type === 'password') {
+            inp.type = 'text';
+            btn.innerText = 'Hide';
+        } else {
+            inp.type = 'password';
+            btn.innerText = 'Show';
+        }
+    }
+</script>
 {% endblock %}
