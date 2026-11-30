@@ -139,3 +139,13 @@ class PayoutRequest(SQLModel, table=True):
     admin_note: Optional[str] = Field(default=None)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     processed_at: Optional[datetime] = Field(default=None)
+class PromoCode(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    author_id: int = Field(foreign_key="author.id")
+    product_id: Optional[int] = Field(default=None)  # None = valid across all creator's items
+    code: str = Field(index=True, unique=True)
+    discount_percent: float = Field(default=10.0)
+    max_uses: int = Field(default=50)
+    used_count: int = Field(default=0)
+    is_active: bool = Field(default=True)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
