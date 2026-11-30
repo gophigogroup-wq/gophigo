@@ -119,8 +119,7 @@ elif ad:
      links += f'<a href="/admin" style="color: #e74c3c; font-weight: bold; {link_style}">Admin Dashboard</a>'
      links += f'<a href="/admin/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Payouts</a>'
      links += f'<a href="/admin-logout" style="color: #e74c3c; {link_style}">Logout</a>'
-    return (
-        '<nav style="background-color: #2c3e50; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; font-family: Poppins, sans-serif;">'
+    return ('<nav style="background-color: #2c3e50; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; font-family: Poppins, sans-serif;">'
         '<div style="font-size: 21px; font-weight: bold;"><a href="/" style="color: white; text-decoration: none;">🛍️ Gophigo Store</a></div>'
         f'<div style="display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; overflow-x: auto;">{links}</div></nav>'
     )
