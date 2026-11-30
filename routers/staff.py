@@ -54,16 +54,23 @@ def employee_login_page(request: Request):
 
 
 @router.post("/employee-login")
-def process_employee_login(email: str = Form(...), password: str = Form(...)):
+def process_employee_login(request: Request, email: str = Form(...), password: str = Form(...)):
+    clean_email = email.strip()
     with Session(engine) as session:
-        e = session.exec(select(Employee).where(Employee.email == email.strip())).first()
-        if e and verify_and_upgrade_password(session, e, password):
-            url = "/employee-change-password" if e.must_change_password else "/employee-dashboard"
-            res = RedirectResponse(url=url, status_code=303)
-            set_signed_cookie(res, "employee_email", e.email)
-            return res
-    return HTMLResponse(content="<h1>Login Failed. <a href='/employee-login'>Try again</a></h1>", status_code=401)
-
+        e = session.exec(select(Employee).where(Employee.email == clean_email)).first()
+        if e and getattr(e, "password", None):
+            result = verify_and_upgrade_password(password, e.password)
+            is_valid, upgraded = result if isinstance(result, tuple) else (bool(result), None)
+            if is_valid:
+                if upgraded:
+                    e.password = upgraded
+                    session.add(e)
+                    session.commit()
+                url = "/employee-change-password" if e.must_change_password else "/employee-dashboard"
+                res = RedirectResponse(url=url, status_code=303)
+                set_signed_cookie(res, "employee_email", e.email)
+                return res
+    return _render_employee_login(request, error_message="Wrong password", prefill_email=clean_email)
 
 @router.get("/employee-change-password", response_class=HTMLResponse)
 def employee_change_password_page(request: Request):
