@@ -31,7 +31,7 @@ templates = Jinja2Templates(directory="templates")
 app.include_router(payouts_router)
 app.include_router(seo_router)
 app.include_router(reviews_router)
-app.include_router(affiliate_router
+app.include_router(affiliate_router)
 app.include_router(auth_router)
 app.include_router(payments_router)
 app.include_router(admin_router)
