@@ -17,6 +17,20 @@ def _shared_ui():
     return get_navbar, FOOTER
 
 
+def _check_password(session: Session, user, plain_password: str) -> bool:
+    if not user or not getattr(user, "password", None):
+        return False
+    result = verify_and_upgrade_password(plain_password, user.password)
+    if isinstance(result, tuple):
+        is_valid, upgraded_hash = result
+        if is_valid and upgraded_hash:
+            user.password = upgraded_hash
+            session.add(user)
+            session.commit()
+        return bool(is_valid)
+    return bool(result)
+
+
 def _render_customer_login(request: Request, next_url: str = "/", error_message: str = None, prefill_email: str = ""):
     get_navbar, FOOTER = _shared_ui()
     return templates.TemplateResponse(
@@ -82,7 +96,7 @@ def process_customer_login(
     clean_email = email.strip()
     with Session(engine) as session:
         c = session.exec(select(Customer).where(Customer.email == clean_email)).first()
-        if c and verify_and_upgrade_password(session, c, password):
+        if _check_password(session, c, password):
             res = RedirectResponse(url=next or "/", status_code=303)
             set_signed_cookie(res, "customer_email", c.email)
             return res
@@ -124,7 +138,6 @@ def process_customer_register(
     password: str = Form(...),
     next: str = Form("/"),
 ):
-    get_navbar, FOOTER = _shared_ui()
     clean_email = email.strip()
     with Session(engine) as session:
         existing = session.exec(select(Customer).where(Customer.email == clean_email)).first()
@@ -155,7 +168,7 @@ def process_author_login(request: Request, email: str = Form(...), password: str
     clean_email = email.strip()
     with Session(engine) as session:
         author = session.exec(select(Author).where(Author.email == clean_email)).first()
-        if author and verify_and_upgrade_password(session, author, password):
+        if _check_password(session, author, password):
             res = RedirectResponse(url="/author-dashboard", status_code=303)
             set_signed_cookie(res, "author_email", author.email)
             return res
