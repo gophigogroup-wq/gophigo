@@ -382,6 +382,7 @@ def process_forgot_password(request: Request, email: str = Form(...)):
     get_navbar, FOOTER = _shared_ui()
     token = secrets.token_hex(16)
     found = False
+    recipient_name = "Partner"
     link = ""
     clean_email = email.strip()
 
@@ -392,6 +393,7 @@ def process_forgot_password(request: Request, email: str = Form(...)):
             session.add(a)
             session.commit()
             found = True
+            recipient_name = a.fullname or "Creator"
             link = f"/reset-password?token={token}&type=author"
         e = session.exec(select(Employee).where(Employee.email == clean_email)).first()
         if e:
@@ -399,6 +401,7 @@ def process_forgot_password(request: Request, email: str = Form(...)):
             session.add(e)
             session.commit()
             found = True
+            recipient_name = e.fullname or "Staff"
             link = f"/reset-password?token={token}&type=employee"
         cust = session.exec(select(Customer).where(Customer.email == clean_email)).first()
         if cust:
@@ -406,16 +409,25 @@ def process_forgot_password(request: Request, email: str = Form(...)):
             session.add(cust)
             session.commit()
             found = True
+            recipient_name = cust.fullname or "Customer"
             link = f"/reset-password?token={token}&type=customer"
 
     if found:
+        base_url = str(request.base_url).rstrip("/")
+        full_reset_url = f"{base_url}{link}"
+        emailed = send_password_reset_email(clean_email, recipient_name, full_reset_url)
+        if emailed:
+            return (
+                f"<html><body style='font-family:Poppins, Arial, sans-serif; text-align:center; background:#f4f4f4; margin:0;'>{get_navbar(request)}"
+                f"<div style='padding:60px 15px;'><h2 style='color:#2ecc71;'>📧 Reset Link Sent!</h2>"
+                f"<p>Check your inbox at <strong>{clean_email}</strong> for your secure password reset link.</p></div>{FOOTER}</body></html>"
+            )
         return (
             f"<html><body style='font-family:Poppins, Arial, sans-serif; text-align:center; background:#f4f4f4; margin:0;'>{get_navbar(request)}"
             f"<div style='padding:60px 15px;'><h2 style='color:#2ecc71;'>Reset Link Ready</h2>"
             f"<a href='{link}' style='background:#3498db; color:white; padding:12px 24px; text-decoration:none; border-radius:6px; font-weight:bold;'>Click to Set New Password</a></div>{FOOTER}</body></html>"
         )
     return HTMLResponse(content=f"<h1>Email not found. <a href='/forgot-password'>Try again</a></h1>{FOOTER}", status_code=404)
-
 
 @router.get("/reset-password", response_class=HTMLResponse)
 def reset_password_page(request: Request, token: str, type: str = "author"):
