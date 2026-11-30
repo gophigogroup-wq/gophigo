@@ -19,6 +19,7 @@ from routers.staff import router as staff_router
 from security import get_signed_cookie
 from routers.payouts import router as payouts_router
 from routers.promotions import router as promotions_router
+from routers.storefront import router as storefront_router
 
 app = FastAPI(title="Gophigo Platform")
 templates = Jinja2Templates(directory="templates")
@@ -30,6 +31,7 @@ app.include_router(hospitality_router)
 app.include_router(creator_router)
 app.include_router(staff_router)
 app.include_router(promotions_router)
+app.include_router(storefront_router)
 cloudinary.config(
     cloud_name=os.environ.get("CLOUDINARY_CLOUD_NAME"),
     api_key=os.environ.get("CLOUDINARY_API_KEY"),
