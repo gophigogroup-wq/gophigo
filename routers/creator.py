@@ -1,0 +1,659 @@
+from datetime import datetime
+import cloudinary.uploader
+from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+from sqlmodel import Session, select
+
+from database import engine
+from models import Author, Customer, Product, ProductTrack, Purchase
+from security import get_signed_cookie, hash_password, set_signed_cookie
+
+router = APIRouter()
+templates = Jinja2Templates(directory="templates")
+
+
+def _shared_ui():
+    from fastpai import get_navbar, FOOTER, TZ_REGIONS_DISTRICTS
+    return get_navbar, FOOTER, TZ_REGIONS_DISTRICTS
+
+
+@router.get("/author-portal", response_class=HTMLResponse)
+def author_portal(request: Request):
+    get_navbar, FOOTER, _ = _shared_ui()
+    return (
+        '<html><head><meta name="viewport" content="width=device-width, initial-scale=1.0">'
+        '<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;700&display=swap" rel="stylesheet">'
+        '<style>body { font-family: Poppins, Arial, sans-serif; margin:0; background:#f4f4f4; } '
+        '.hero { background: linear-gradient(135deg,#1a252f,#2c3e50); color: white; padding: 90px 20px; text-align: center; } '
+        '.btn { padding: 14px 28px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block; margin: 10px; }</style></head>'
+        f'<body>{get_navbar(request)}<div class="hero"><h1 style="font-size:38px; margin-bottom:12px;">Become a Gophigo Creator &amp; Partner</h1>'
+        '<p style="font-size:18px; max-width:650px; margin:0 auto 25px; color:#ecf0f1;">Publish books, music, movies, event tickets, or list your hotel &amp; restaurant across Tanzania.</p>'
+        '<a href="/register" class="btn" style="background:#3498db; color:white;">✍️ Register &amp; Publish</a>'
+        '<a href="/login" class="btn" style="background:#2ecc71; color:white;">Creator / Partner Login</a></div>'
+        f'{FOOTER}</body></html>'
+    )
+
+
+@router.get("/register", response_class=HTMLResponse)
+def register_page(request: Request):
+    get_navbar, FOOTER, TZ_REGIONS_DISTRICTS = _shared_ui()
+    author_email = get_signed_cookie(request, "author_email")
+    is_logged_in = False
+    author_name = ""
+    author_email_val = ""
+
+    if author_email:
+        with Session(engine) as session:
+            author = session.exec(select(Author).where(Author.email == author_email)).first()
+            if author:
+                is_logged_in = True
+                author_name = author.fullname
+                author_email_val = author.email
+
+    return templates.TemplateResponse(
+        request=request,
+        name="auth/register.html",
+        context={
+            "navbar": get_navbar(request),
+            "footer": FOOTER,
+            "is_logged_in": is_logged_in,
+            "author_name": author_name,
+            "author_email_val": author_email_val,
+            "regions": sorted(TZ_REGIONS_DISTRICTS.keys()),
+            "regions_districts": TZ_REGIONS_DISTRICTS,
+        },
+    )
+
+
+@router.post("/register", response_class=HTMLResponse)
+def process_registration(
+    request: Request,
+    fullname: str = Form(None),
+    email: str = Form(None),
+    phone_number: str = Form(None),
+    password: str = Form(None),
+    nida_number: str = Form(None),
+    tin_number: str = Form(None),
+    nida_doc: UploadFile = File(None),
+    tin_doc: UploadFile = File(None),
+    book_title: str = Form(...),
+    category: str = Form(...),
+    institution: str = Form(None),
+    course_code: str = Form(None),
+    media_type: str = Form(None),
+    cast_or_artist: str = Form(None),
+    duration: str = Form(None),
+    venue_type: str = Form(None),
+    region: str = Form(None),
+    district: str = Form(None),
+    address: str = Form(None),
+    price: float = Form(...),
+    cover: UploadFile = File(...),
+    pdf_file: UploadFile = File(None),
+    trailer_file: UploadFile = File(None),
+    agree_terms: str = Form(None),
+):
+    get_navbar, FOOTER, _ = _shared_ui()
+    if not agree_terms:
+        return HTMLResponse(
+            content=f"{get_navbar(request)}<div style='text-align:center; padding:50px;'><h2>Agreement Required</h2><p>You must agree to the Terms and Conditions and Owner Responsibility Declaration.</p><a href='/register'>Go Back</a></div>{FOOTER}",
+            status_code=400,
+        )
+
+    author_email = get_signed_cookie(request, "author_email")
+    current_year = datetime.now().year
+    cover_url = cloudinary.uploader.upload(cover.file, folder="gophigo_covers", resource_type="image").get("secure_url")
+
+    file_url = None
+    if pdf_file and pdf_file.filename:
+        if category == "Media":
+            file_url = cloudinary.uploader.upload(pdf_file.file, folder="gophigo_media", resource_type="video").get("secure_url")
+        else:
+            file_url = cloudinary.uploader.upload(
+                pdf_file.file, folder="gophigo_pdfs", resource_type="raw", access_mode="public"
+            ).get("secure_url")
+
+    trailer_url = None
+    if trailer_file and trailer_file.filename:
+        trailer_url = cloudinary.uploader.upload(
+            trailer_file.file, folder="gophigo_trailers", resource_type="video"
+        ).get("secure_url")
+
+    with Session(engine) as session:
+        total_products = len(session.exec(select(Product)).all())
+        new_book_id = f"GOP-{current_year}-{total_products + 1:04d}"
+
+        if author_email:
+            author = session.exec(select(Author).where(Author.email == author_email)).first()
+            if not author:
+                return HTMLResponse(content="<h1>Error: Author session invalid. Please log in again.</h1>", status_code=400)
+            reg_no_display = author.author_reg_no or f"GOP-AUTH-{current_year}-{author.id:04d}"
+        else:
+            if not phone_number or not nida_number or not (nida_doc and nida_doc.filename):
+                return HTMLResponse(
+                    content=f"{get_navbar(request)}<div style='text-align:center; padding:50px;'><h2>Missing KYC Details</h2><p>Phone number, NIDA number, and NIDA document are mandatory.</p><a href='/register'>Go Back</a></div>{FOOTER}",
+                    status_code=400,
+                )
+
+            existing = session.exec(select(Author).where(Author.email == email)).first()
+            if existing:
+                return HTMLResponse(
+                    content=f"{get_navbar(request)}<div style='text-align:center; padding:50px;'><h2>Email Already Registered</h2><a href='/login'>Login here</a></div>{FOOTER}",
+                    status_code=400,
+                )
+
+            nida_url = cloudinary.uploader.upload(nida_doc.file, folder="gophigo_kyc", resource_type="auto").get("secure_url")
+            tin_url = (
+                cloudinary.uploader.upload(tin_doc.file, folder="gophigo_kyc", resource_type="auto").get("secure_url")
+                if (tin_doc and tin_doc.filename)
+                else None
+            )
+
+            total_authors = len(session.exec(select(Author)).all())
+            reg_no_display = f"GOP-AUTH-{current_year}-{total_authors + 1:04d}"
+
+            author = Author(
+                fullname=fullname,
+                email=email,
+                phone_number=phone_number.strip(),
+                password=hash_password(password),
+                author_reg_no=reg_no_display,
+                nida_number=nida_number.strip(),
+                nida_doc_url=nida_url,
+                tin_number=tin_number.strip() if tin_number else None,
+                tin_doc_url=tin_url,
+                kyc_status="Pending Verification",
+                book_title=book_title,
+                book_format=category,
+                ebook_price=price,
+                cover_image=cover_url,
+                pdf_file=file_url,
+                book_id=new_book_id,
+                membership_status="Pending",
+            )
+            session.add(author)
+            session.commit()
+            session.refresh(author)
+            author_email = email
+
+        product_status = "Approved" if author.kyc_status == "Verified" else "Pending KYC"
+
+        new_product = Product(
+            author_id=author.id,
+            title=book_title,
+            category=category,
+            institution=institution if institution else None,
+            course_code=course_code if course_code else None,
+            media_type=media_type if category == "Media" else None,
+            cast_or_artist=cast_or_artist if category == "Media" else None,
+            duration=duration if category == "Media" else None,
+            trailer_url=trailer_url if category == "Media" else None,
+            venue_type=venue_type if category == "Hotel" else None,
+            region=region if category == "Hotel" else None,
+            district=district if category == "Hotel" else None,
+            address=address if category == "Hotel" else None,
+            price=price,
+            cover_image=cover_url,
+            file_url=file_url,
+            product_code=new_book_id,
+            status=product_status,
+        )
+        session.add(new_product)
+        session.commit()
+
+        success_html = f"""<html><body style="font-family:Poppins, Arial, sans-serif; text-align:center; background:#f4f4f4; margin:0;">
+            {get_navbar(request)}
+            <div style="text-align:center; padding:45px 30px; background:white; border-radius:10px; max-width:520px; margin:40px auto; box-shadow:0 4px 12px rgba(0,0,0,0.08);">
+                <h1 style="color:#2ecc71; margin-top:0;">Registration Complete!</h1>
+                <p style="margin:8px 0;">Official Creator / Owner Registration Number:</p>
+                <div style="background:#2c3e50; color:#f1c40f; font-size:22px; font-weight:bold; padding:10px 18px; border-radius:6px; display:inline-block; margin-bottom:15px;">{reg_no_display}</div>
+                <p style="color:#e67e22; font-size:14px;"><strong>KYC Status:</strong> {author.kyc_status} (Your item <code>{new_product.title}</code> goes live automatically once KYC is verified.)</p>
+                <br>
+                <a href="/author-dashboard" style="background:#3498db; color:white; padding:12px 25px; text-decoration:none; border-radius:5px; font-weight:bold;">Go to My Dashboard</a>
+            </div>
+            {FOOTER}
+        </body></html>"""
+
+    response = HTMLResponse(content=success_html)
+    set_signed_cookie(response, "author_email", author_email)
+    return response
+
+
+@router.get("/author-dashboard", response_class=HTMLResponse)
+def author_dashboard(request: Request):
+    get_navbar, FOOTER, _ = _shared_ui()
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login", status_code=303)
+
+        products = session.exec(select(Product).where(Product.author_id == author.id)).all()
+
+        if author.membership_status == "Pending":
+            pay_html = (
+                '<div style="background:#fff3cd; padding:18px; border-radius:8px; margin-bottom:20px;">'
+                '<h3 style="margin:0 0 8px 0;">Membership Activation Required</h3>'
+                '<a href="/pay-membership" style="background:#e67e22; color:white; padding:10px 18px; border-radius:5px; text-decoration:none; font-weight:bold; display:inline-block;">Activate Membership</a>'
+                "</div>"
+            )
+        else:
+            pay_html = '<div style="background:#d4edda; padding:16px; margin-bottom:20px; border-radius:8px;"><h3 style="margin:0; color:#155724;">Account Status: Active</h3></div>'
+
+        price_form = f"""
+        <form action="/update-price" method="POST" style="background:#f8f9fa; padding:15px; border-radius:8px; margin-bottom:20px; display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
+            <div style="flex:1; min-width:160px;">
+                <label style="font-size:12px; font-weight:bold;">Default Digital Price (TZS):</label>
+                <input type="number" name="ebook_price" value="{author.ebook_price:.0f}" required style="width:100%; padding:8px; box-sizing:border-box; margin-top:4px;">
+            </div>
+            <div style="flex:1; min-width:160px;">
+                <label style="font-size:12px; font-weight:bold;">Paperback Price (TZS):</label>
+                <input type="number" name="paperback_price" value="{author.paperback_price:.0f}" required style="width:100%; padding:8px; box-sizing:border-box; margin-top:4px;">
+            </div>
+            <button type="submit" style="background:#2c3e50; color:white; border:none; padding:9px 16px; border-radius:5px; font-weight:bold; cursor:pointer;">Update Rates</button>
+        </form>
+        """
+
+        first_code = products[0].product_code if products else (author.book_id or "GOP-2026-0001")
+        share_link_form = f"""
+        <div style="background:#eef7ff; padding:14px; border-radius:8px; margin-bottom:20px;">
+            <strong style="font-size:13px; color:#2c3e50;">Direct Storefront Share Link:</strong><br>
+            <code style="display:inline-block; margin-top:5px; background:white; padding:6px 10px; border-radius:4px; font-size:13px;">https://www.gophigo.co.tz/item/{first_code}</code>
+        </div>
+        """
+
+        reg_no = author.author_reg_no or f"GOP-AUTH-2026-{author.id:04d}"
+        kyc_badge_color = "#2ecc71" if author.kyc_status == "Verified" else "#e67e22"
+
+        return templates.TemplateResponse(
+            request=request,
+            name="dashboards/author_dashboard.html",
+            context={
+                "navbar": get_navbar(request),
+                "footer": FOOTER,
+                "author": author,
+                "products": products,
+                "reg_no": reg_no,
+                "kyc_badge_color": kyc_badge_color,
+                "pay_html": pay_html,
+                "price_form": price_form,
+                "share_link_form": share_link_form,
+            },
+        )
+
+
+@router.get("/pay-membership")
+def pay_membership(request: Request):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if author:
+            author.membership_status = "Active"
+            session.add(author)
+            session.commit()
+    return RedirectResponse(url="/author-dashboard", status_code=303)
+
+
+@router.post("/update-price")
+def update_price(request: Request, ebook_price: float = Form(...), paperback_price: float = Form(...)):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if author:
+            author.ebook_price = ebook_price
+            author.paperback_price = paperback_price
+            session.add(author)
+            session.commit()
+
+    return RedirectResponse(url="/author-dashboard", status_code=303)
+
+
+@router.get("/author-reports", response_class=HTMLResponse)
+def author_reports(request: Request, period: str = "all"):
+    get_navbar, FOOTER, _ = _shared_ui()
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login", status_code=303)
+
+        all_purchases = session.exec(select(Purchase).where(Purchase.author_id == author.id)).all()
+        now = datetime.utcnow()
+        purchases = []
+        for p in all_purchases:
+            if str(getattr(p, "status", "")).lower() not in ["paid", "completed", "success"]:
+                continue
+            created = getattr(p, "created_at", None)
+            if period == "today" and created and created.date() != now.date():
+                continue
+            elif period == "week" and created and (now - created).days > 7:
+                continue
+            elif period == "month" and created and (now - created).days > 30:
+                continue
+            purchases.append(p)
+
+        total_sales = len(purchases)
+        total_earnings = 0.0
+        rows = ""
+
+        for p in reversed(purchases):
+            amt = float(getattr(p, "amount_paid", 0) or 0)
+            if amt <= 0:
+                amt = (
+                    float(getattr(author, "ebook_price", 0) or 0)
+                    if getattr(p, "format_bought", "Ebook") == "Ebook"
+                    else float(getattr(author, "paperback_price", 0) or 0)
+                )
+            ref_comm = float(getattr(p, "referral_commission", 0) or 0)
+            royalty = max(0.0, amt - ref_comm) * 0.5
+            total_earnings += royalty
+            dt = p.created_at.strftime("%Y-%m-%d %H:%M") if getattr(p, "created_at", None) else "-"
+
+            rows += (
+                f"<tr>"
+                f"<td style='padding:9px; border-bottom:1px solid #eee;'>{dt}</td>"
+                f"<td style='padding:9px; border-bottom:1px solid #eee;'>{p.book_title}</td>"
+                f"<td style='padding:9px; border-bottom:1px solid #eee;'>{p.format_bought}</td>"
+                f"<td style='padding:9px; border-bottom:1px solid #eee; font-weight:bold; color:#2ecc71;'>{royalty:,.0f} TZS</td>"
+                f"<td style='padding:9px; border-bottom:1px solid #eee;'>{p.status}</td>"
+                f"</tr>"
+            )
+
+        return HTMLResponse(
+            content=f"""
+            <html><body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
+                {get_navbar(request)}
+                <div style="padding:35px 15px; max-width:1000px; margin:auto;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; flex-wrap:wrap; gap:10px;">
+                        <h1 style="color:#2c3e50; margin:0;">My Sales &amp; Royalty Reports</h1>
+                        <a href="/author-dashboard" style="background:#2c3e50; color:white; padding:10px 18px; text-decoration:none; border-radius:6px; font-weight:bold;">Back to Dashboard</a>
+                    </div>
+
+                    <div style="margin-bottom:20px; display:flex; gap:10px; flex-wrap:wrap;">
+                        <a href="/author-reports?period=today" style="background:{'#3498db' if period == 'today' else '#95a5a6'}; color:white; padding:8px 16px; text-decoration:none; border-radius:5px;">Today</a>
+                        <a href="/author-reports?period=week" style="background:{'#3498db' if period == 'week' else '#95a5a6'}; color:white; padding:8px 16px; text-decoration:none; border-radius:5px;">This Week</a>
+                        <a href="/author-reports?period=month" style="background:{'#3498db' if period == 'month' else '#95a5a6'}; color:white; padding:8px 16px; text-decoration:none; border-radius:5px;">This Month</a>
+                        <a href="/author-reports?period=all" style="background:{'#3498db' if period == 'all' else '#95a5a6'}; color:white; padding:8px 16px; text-decoration:none; border-radius:5px;">All Time</a>
+                    </div>
+
+                    <div style="background:white; padding:20px; border-radius:8px; box-shadow:0 4px 8px rgba(0,0,0,0.06); margin-bottom:20px;">
+                        <h3 style="margin-top:0; color:#2c3e50;">Summary</h3>
+                        <p style="font-size:16px;"><strong>Total Items Sold:</strong> {total_sales}</p>
+                        <p style="font-size:16px; color:#2ecc71;"><strong>Net Creator Payout (50%):</strong> {total_earnings:,.0f} TZS</p>
+                    </div>
+
+                    <div style="background:white; padding:15px; border-radius:8px; overflow-x:auto;">
+                        <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
+                            <tr style="background:#34495e; color:white;">
+                                <th style="padding:10px;">Date</th>
+                                <th style="padding:10px;">Item</th>
+                                <th style="padding:10px;">Category</th>
+                                <th style="padding:10px;">Your Royalty</th>
+                                <th style="padding:10px;">Status</th>
+                            </tr>
+                            {rows or "<tr><td colspan='5' style='padding:15px; color:#777;'>No paid sales recorded for this period yet.</td></tr>"}
+                        </table>
+                    </div>
+                </div>
+                {FOOTER}
+            </body></html>
+            """
+        )
+
+
+@router.get("/manage-tracks/{product_id}", response_class=HTMLResponse)
+def manage_tracks_page(request: Request, product_id: int):
+    get_navbar, FOOTER, _ = _shared_ui()
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        p = session.get(Product, product_id)
+        if not p or not author or p.author_id != author.id:
+            return HTMLResponse(content="<h1>Unauthorized</h1>", status_code=403)
+
+        tracks = session.exec(
+            select(ProductTrack).where(ProductTrack.product_id == p.id).order_by(ProductTrack.track_number)
+        ).all()
+        rows = "".join(
+            f"<tr><td style='padding:9px;'>{t.track_number}</td><td style='padding:9px;'>{t.track_title}</td><td style='padding:9px;'>{t.duration or '-'}</td></tr>"
+            for t in tracks
+        )
+        if not rows:
+            rows = "<tr><td colspan='3' style='padding:12px; color:#777;'>No extra tracks or episodes uploaded yet.</td></tr>"
+
+        return f"""
+        <html><body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
+            {get_navbar(request)}
+            <div style="padding:40px 15px; max-width:650px; margin:auto;">
+                <div style="background:white; padding:25px; border-radius:10px; box-shadow:0 4px 12px rgba(0,0,0,0.08);">
+                    <h2 style="margin-top:0; color:#2c3e50;">💿 Album Tracks / Episodes — {p.title}</h2>
+                    <form action="/manage-tracks/{p.id}" method="POST" enctype="multipart/form-data" style="background:#f8f9fa; padding:15px; border-radius:8px; margin-bottom:20px;">
+                        <input type="number" name="track_number" min="1" required placeholder="Track / Episode Number (e.g. 2)" style="width:100%; padding:10px; margin-bottom:10px; box-sizing:border-box;">
+                        <input type="text" name="track_title" required placeholder="Track / Episode Title" style="width:100%; padding:10px; margin-bottom:10px; box-sizing:border-box;">
+                        <input type="text" name="duration" placeholder="Duration (e.g. 04:12)" style="width:100%; padding:10px; margin-bottom:10px; box-sizing:border-box;">
+                        <input type="file" name="track_file" accept="audio/*,video/*" required style="width:100%; padding:6px 0 12px;">
+                        <button type="submit" style="background:#3498db; color:white; border:none; padding:11px; width:100%; border-radius:6px; font-weight:bold; cursor:pointer;">+ Upload Track / Episode</button>
+                    </form>
+                    <table border="1" style="width:100%; border-collapse:collapse; text-align:left;">
+                        <tr style="background:#2c3e50; color:white;"><th style="padding:9px;">#</th><th style="padding:9px;">Title</th><th style="padding:9px;">Duration</th></tr>
+                        {rows}
+                    </table>
+                    <br>
+                    <a href="/author-dashboard" style="color:#3498db; font-weight:bold; text-decoration:none;">← Back to Dashboard</a>
+                </div>
+            </div>
+            {FOOTER}
+        </body></html>
+        """
+
+
+@router.post("/manage-tracks/{product_id}")
+def add_product_track(
+    request: Request,
+    product_id: int,
+    track_number: int = Form(...),
+    track_title: str = Form(...),
+    duration: str = Form(None),
+    track_file: UploadFile = File(...),
+):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        p = session.get(Product, product_id)
+        if not p or not author or p.author_id != author.id:
+            return HTMLResponse(content="<h1>Unauthorized</h1>", status_code=403)
+
+        uploaded_url = cloudinary.uploader.upload(
+            track_file.file, folder="gophigo_media", resource_type="video"
+        ).get("secure_url")
+        session.add(
+            ProductTrack(
+                product_id=p.id,
+                track_number=track_number,
+                track_title=track_title,
+                duration=duration,
+                file_url=uploaded_url,
+            )
+        )
+        session.commit()
+
+    return RedirectResponse(url=f"/manage-tracks/{product_id}", status_code=303)
+
+
+@router.get("/read/{purchase_id}", response_class=HTMLResponse)
+def read_book(request: Request, purchase_id: int):
+    customer_email = get_signed_cookie(request, "customer_email")
+    if not customer_email:
+        return RedirectResponse(url="/customer-login?next=/my-library", status_code=303)
+
+    with Session(engine) as session:
+        c = session.exec(select(Customer).where(Customer.email == customer_email)).first()
+        p = session.get(Purchase, purchase_id)
+        if not p or not c or p.customer_id != c.id or p.status != "paid":
+            return HTMLResponse(
+                content="<h1 style='text-align:center; padding:50px;'>Unauthorized or unpaid document access.</h1>",
+                status_code=403,
+            )
+
+        return (
+            f"<html><body style='margin:0; height:100vh; display:flex; flex-direction:column;'>"
+            f"<div style='background:#2c3e50; color:white; padding:12px 20px; display:flex; justify-content:space-between; align-items:center;'>"
+            f"<h3 style='margin:0; font-size:16px;'>Gophigo Reader — {p.book_title}</h3>"
+            f"<a href='/my-library' style='color:#f1c40f; text-decoration:none; font-weight:bold;'>← My Library</a></div>"
+            f"<iframe src='https://docs.google.com/viewer?url={p.pdf_file}&embedded=true' style='flex:1; border:none; width:100%; height:100vh;'></iframe>"
+            f"</body></html>"
+        )
+
+
+@router.get("/play-media/{purchase_id}", response_class=HTMLResponse)
+def play_media(request: Request, purchase_id: int):
+    get_navbar, FOOTER, _ = _shared_ui()
+    customer_email = get_signed_cookie(request, "customer_email")
+    if not customer_email:
+        return RedirectResponse(url="/customer-login?next=/my-library", status_code=303)
+
+    with Session(engine) as session:
+        c = session.exec(select(Customer).where(Customer.email == customer_email)).first()
+        p = session.get(Purchase, purchase_id)
+        if not p or not c or p.customer_id != c.id or p.status != "paid":
+            return HTMLResponse(
+                content="<h1 style='text-align:center; padding:50px;'>Unauthorized or unpaid media access.</h1>",
+                status_code=403,
+            )
+
+        product = session.exec(
+            select(Product).where(Product.title == p.book_title, Product.author_id == p.author_id)
+        ).first()
+        cover = product.cover_image if (product and product.cover_image) else ""
+        artist_info = product.cast_or_artist if (product and product.cast_or_artist) else "Gophigo Exclusive"
+
+        media_url = p.pdf_file or ""
+        if "res.cloudinary.com" in media_url and "/upload/" in media_url:
+            media_url = media_url.replace("/upload/", "/upload/f_auto,q_auto/", 1)
+
+        is_audio = any(ext in media_url.lower() for ext in [".mp3", ".wav", ".m4a", ".ogg"])
+        watermark_text = f"{c.email} • ID:{(p.reference or '')[:8].upper()}"
+        vip_badge = (
+            f"<span style='background:#f1c40f; color:#1a252f; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;'>🏆 {p.supporter_tier}</span>"
+            if p.supporter_tier and p.supporter_tier != "Standard"
+            else ""
+        )
+
+        if is_audio:
+            player_html = f"""
+            <div style="max-width:420px; margin:20px auto; background:#111827; padding:25px; border-radius:14px; border:1px solid #374151;">
+                <img src="{cover}" style="width:220px; height:220px; object-fit:contain; background:#1f2937; border-radius:10px; box-shadow:0 8px 25px rgba(0,0,0,0.6); margin-bottom:15px;">
+                <h3 style="margin:5px 0; color:white;">{p.book_title}</h3>
+                <p style="color:#9ca3af; font-size:13px; margin:0 0 15px;">{artist_info}</p>
+                {vip_badge}
+                <audio id="mediaPlayer" controls autoplay controlsList="nodownload" oncontextmenu="return false;" style="width:100%; margin-top:15px;">
+                    <source src="{media_url}">
+                </audio>
+                <p style="font-size:11px; color:#6b7280; margin-top:12px;">Licensed stream: {watermark_text}</p>
+            </div>
+            """
+        else:
+            player_html = f"""
+            <div id="cinemaStage" oncontextmenu="return false;" style="position:relative; max-width:900px; margin:20px auto; background:black; border-radius:12px; overflow:hidden; box-shadow:0 10px 30px rgba(0,0,0,0.7);">
+                <video id="mediaPlayer" controls autoplay playsinline controlsList="nodownload noplaybackrate" disablePictureInPicture oncontextmenu="return false;" style="width:100%; max-height:75vh; display:block;">
+                    <source src="{media_url}">
+                </video>
+                <div id="piracyWatermark" style="position:absolute; top:12%; left:8%; color:rgba(255,255,255,0.28); font-size:13px; font-weight:bold; pointer-events:none; user-select:none; text-shadow:1px 1px 2px black; transition:all 1.5s ease;">
+                    {watermark_text}
+                </div>
+            </div>
+            <div style="margin-top:10px;">
+                {vip_badge}
+                <button onclick="setSpeed(1)" style="background:#374151; color:white; border:none; padding:6px 12px; border-radius:5px; cursor:pointer; margin:0 3px;">1x</button>
+                <button onclick="setSpeed(1.25)" style="background:#374151; color:white; border:none; padding:6px 12px; border-radius:5px; cursor:pointer; margin:0 3px;">1.25x</button>
+                <button onclick="setSpeed(1.5)" style="background:#374151; color:white; border:none; padding:6px 12px; border-radius:5px; cursor:pointer; margin:0 3px;">1.5x</button>
+            </div>
+            <script>
+                function setSpeed(rate) {{
+                    document.getElementById('mediaPlayer').playbackRate = rate;
+                }}
+                setInterval(function() {{
+                    var wm = document.getElementById('piracyWatermark');
+                    if (wm) {{
+                        wm.style.top = (10 + Math.floor(Math.random() * 70)) + '%';
+                        wm.style.left = (5 + Math.floor(Math.random() * 65)) + '%';
+                    }}
+                }}, 6000);
+            </script>
+            """
+
+        extra_tracks = []
+        if product:
+            extra_tracks = session.exec(
+                select(ProductTrack).where(ProductTrack.product_id == product.id).order_by(ProductTrack.track_number)
+            ).all()
+
+        playlist_html = ""
+        if extra_tracks:
+            safe_main = p.book_title.replace("'", "\\'")
+            items = f"<button onclick=\"switchMedia('{media_url}', '{safe_main}')\" style='display:block; width:100%; text-align:left; padding:10px; margin-bottom:6px; background:#1f2937; color:#f1c40f; border:1px solid #374151; border-radius:6px; cursor:pointer; font-weight:bold;'>1. {p.book_title} (Main)</button>"
+            for idx, tr in enumerate(extra_tracks, start=2):
+                tr_url = (
+                    tr.file_url.replace("/upload/", "/upload/f_auto,q_auto/", 1)
+                    if "res.cloudinary.com" in tr.file_url
+                    else tr.file_url
+                )
+                safe_tr = tr.track_title.replace("'", "\\'")
+                dur_tag = f" ({tr.duration})" if tr.duration else ""
+                items += f"<button onclick=\"switchMedia('{tr_url}', '{safe_tr}')\" style='display:block; width:100%; text-align:left; padding:10px; margin-bottom:6px; background:#111827; color:white; border:1px solid #374151; border-radius:6px; cursor:pointer;'>{idx}. {tr.track_title}{dur_tag}</button>"
+            playlist_html = f"""
+            <div style="max-width:600px; margin:20px auto; text-align:left; background:#0f172a; padding:15px; border-radius:10px; border:1px solid #1e293b;">
+                <h4 style="margin:0 0 10px 0; color:#f1c40f;">💿 Full Tracklist / Episodes</h4>
+                {items}
+            </div>
+            <script>
+                function switchMedia(newUrl, title) {{
+                    var player = document.getElementById('mediaPlayer');
+                    if (player) {{
+                        player.src = newUrl;
+                        player.play();
+                    }}
+                }}
+            </script>
+            """
+
+        return f"""
+        <html><body style="font-family:Poppins, Arial, sans-serif; background:#0b0f19; color:white; margin:0;" oncontextmenu="return false;">
+            {get_navbar(request)}
+            <div style="padding:30px 15px; text-align:center;">
+                <h2 style="color:#f1c40f; margin-bottom:5px;">🎬 Gophigo Premiere Vault</h2>
+                <p style="color:#9ca3af; margin-top:0; font-size:14px;">{p.book_title} • {artist_info}</p>
+                {player_html}
+                {playlist_html}
+                <div style="margin-top:25px;">
+                    <a href="/my-library" style="background:#3498db; color:white; padding:12px 25px; text-decoration:none; border-radius:6px; font-weight:bold;">← Back to My Library</a>
+                </div>
+            </div>
+            {FOOTER}
+        </body></html>
+        """
+
+
+@router.get("/logout")
+def logout():
+    res = RedirectResponse(url="/", status_code=303)
+    res.delete_cookie("author_email")
+    return res
