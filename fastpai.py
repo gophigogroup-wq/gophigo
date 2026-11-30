@@ -20,6 +20,7 @@ from security import get_signed_cookie
 from routers.payouts import router as payouts_router
 from routers.promotions import router as promotions_router
 from routers.storefront import router as storefront_router
+from routers.analytics import router as analytics_router
 
 app = FastAPI(title="Gophigo Platform")
 templates = Jinja2Templates(directory="templates")
@@ -32,6 +33,7 @@ app.include_router(creator_router)
 app.include_router(staff_router)
 app.include_router(promotions_router)
 app.include_router(storefront_router)
+app.include_router(analytics_router)
 cloudinary.config(
     cloud_name=os.environ.get("CLOUDINARY_CLOUD_NAME"),
     api_key=os.environ.get("CLOUDINARY_API_KEY"),
@@ -112,6 +114,7 @@ def get_navbar(request: Request) -> str:
         links += f'<a href="/register" style="color: #3498db; font-weight: bold; {link_style}">Upload</a>'
         links += f'<a href="/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Wallet</a>'
         links += f'<a href="/promotions" style="color: #9b59b6; font-weight: bold; {link_style}">🎟️ Promos</a>'
+        links += f'<a href="/analytics" style="color: #00cec9; font-weight: bold; {link_style}">📊 Analytics</a>'
         partner_slug = author.author_reg_no if (author and author.author_reg_no) else (author.id if author else "")
         if partner_slug:
             links += f'<a href="/partner/{partner_slug}" style="color: #1abc9c; font-weight: bold; {link_style}">🏪 My Store</a>'
@@ -127,6 +130,7 @@ def get_navbar(request: Request) -> str:
         links += f'<a href="/admin" style="color: #e74c3c; font-weight: bold; {link_style}">Admin Dashboard</a>'
         links += f'<a href="/admin/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Payouts</a>'
         links += f'<a href="/admin-logout" style="color: #e74c3c; {link_style}">Logout</a>'
+        links += f'<a href="/admin/analytics" style="color: #00cec9; font-weight: bold; {link_style}">📈 Reports</a>'
     else:
         links += f'<a href="/author-portal" style="color: white; {link_style}">Author Portal</a>'
         links += f'<a href="/customer-login" style="color: white; {link_style}">Customer Login</a>'
