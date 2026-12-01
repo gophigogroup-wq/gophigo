@@ -383,4 +383,29 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
         res = RedirectResponse(url=target, status_code=303)
         if ref:
             res.set_cookie(key="gophigo_ref", value=str(ref), max_age=86400 * 7)
+
+@app.get("/download-media/{purchase_id}")
+def download_purchased_media(request: Request, purchase_id: int):
+    customer_email = get_signed_cookie(request, "customer_email")
+    if not customer_email:
+        return RedirectResponse(url="/customer-login?next=/my-library", status_code=303)
+
+    with Session(engine) as session:
+        customer = session.exec(select(Customer).where(Customer.email == customer_email)).first()
+        purchase = session.get(Purchase, purchase_id)
+        if not customer or not purchase or purchase.customer_id != customer.id:
+            return HTMLResponse("<h3>Unauthorized or file not found.</h3>", status_code=403)
+
+        if str(purchase.status or "").lower() not in ["paid", "completed", "success"]:
+            return RedirectResponse(url="/my-library", status_code=303)
+
+        file_url = (purchase.pdf_file or "").strip()
+        if not file_url:
+            return HTMLResponse("<h3>No file attached to this purchase.</h3>", status_code=404)
+
+        if "res.cloudinary.com" in file_url and "/upload/" in file_url and "fl_attachment" not in file_url:
+            download_url = file_url.replace("/upload/", "/upload/fl_attachment/", 1)
+            return RedirectResponse(url=download_url, status_code=302)
+
+        return RedirectResponse(url=file_url, status_code=302) 
         return res
