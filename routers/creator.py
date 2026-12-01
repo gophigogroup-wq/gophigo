@@ -103,7 +103,7 @@ def process_registration(
 
     author_email = get_signed_cookie(request, "author_email")
     current_year = datetime.now().year
-    cover_url = cloudinary.uploader.upload(cover.file, folder="gophigo_covers", resource_type="image").get("secure_url")
+    cover_url = cloudinary.uploader.upload(cover.file, folder="gophigo_covers", resource_type="auto").get("secure_url")
 
     file_url = None
     if pdf_file and pdf_file.filename:
