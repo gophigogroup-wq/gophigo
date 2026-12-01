@@ -350,7 +350,103 @@ def my_library(request: Request):
                 "items": items,
             },
         )
+@app.get("/my-library", response_class=HTMLResponse)
+def my_library(request: Request):
+    customer_email = get_signed_cookie(request, "customer_email")
+    if not customer_email:
+        return RedirectResponse(url="/customer-login?next=/my-library", status_code=303)
 
+    with Session(engine) as session:
+        c = session.exec(select(Customer).where(Customer.email == customer_email)).first()
+        if not c:
+            return RedirectResponse(url="/customer-login?next=/my-library", status_code=303)
+
+        raw_purchases = session.exec(
+            select(Purchase).where(Purchase.customer_id == c.id, Purchase.status == "paid")
+        ).all()
+
+        seen = set()
+        items = []
+        for p in raw_purchases:
+            key = (p.book_title, p.format_bought)
+            if p.format_bought not in ["Ticket", "Hotel"] and key in seen:
+                continue
+            seen.add(key)
+
+            product = session.exec(
+                select(Product).where(Product.title == p.book_title, Product.author_id == p.author_id)
+            ).first()
+            cover = product.cover_image if (product and product.cover_image) else "https://via.placeholder.com/180x250?text=Gophigo"
+            media_url = (p.pdf_file or (product.file_url if product else "") or "").strip()
+
+            qr_b64 = ""
+            kind = p.format_bought or "Book"
+            if product and product.category == "Ticket":
+                kind = "Ticket"
+                qr = qrcode.QRCode(version=1, box_size=10, border=5)
+                qr.add_data(f"EVENT:{product.product_code}|TICKET:{p.reference}")
+                qr.make(fit=True)
+                img = qr.make_image(fill_color="black", back_color="white")
+                buffered = BytesIO()
+                img.save(buffered, format="PNG")
+                qr_b64 = base64.b64encode(buffered.getvalue()).decode()
+            elif product and product.category == "Media":
+                kind = "Media"
+
+            items.append({
+                "purchase_id": p.id,
+                "title": p.book_title,
+                "cover": cover,
+                "kind": kind,
+                "file_url": media_url,
+                "qr_b64": qr_b64,
+                "short_ref": (p.reference or "")[:8],
+                "check_in_date": p.check_in_date,
+                "nights": p.nights,
+                "region": p.region,
+            })
+
+        return templates.TemplateResponse(
+            request=request,
+            name="dashboards/customer_library.html",
+            context={
+                "navbar": get_navbar(request),
+                "footer": FOOTER,
+                "items": items,
+            },
+        )
+
+
+@app.get("/download-media/{purchase_id}")
+def download_purchased_media(request: Request, purchase_id: int):
+    customer_email = get_signed_cookie(request, "customer_email")
+    if not customer_email:
+        return RedirectResponse(url="/customer-login?next=/my-library", status_code=303)
+
+    with Session(engine) as session:
+        customer = session.exec(select(Customer).where(Customer.email == customer_email)).first()
+        purchase = session.get(Purchase, purchase_id)
+        if not customer or not purchase or purchase.customer_id != customer.id:
+            return HTMLResponse("<h3>Unauthorized or file not found.</h3>", status_code=403)
+
+        if str(purchase.status or "").lower() not in ["paid", "completed", "success"]:
+            return RedirectResponse(url="/my-library", status_code=303)
+
+        file_url = (purchase.pdf_file or "").strip()
+        if not file_url:
+            product = session.exec(
+                select(Product).where(Product.title == purchase.book_title, Product.author_id == purchase.author_id)
+            ).first()
+            file_url = (product.file_url if product else "").strip()
+
+        if not file_url:
+            return HTMLResponse("<h3>No file attached to this purchase. Contact support.</h3>", status_code=404)
+
+        if "res.cloudinary.com" in file_url and "/upload/" in file_url and "fl_attachment" not in file_url:
+            download_url = file_url.replace("/upload/", "/upload/fl_attachment/", 1)
+            return RedirectResponse(url=download_url, status_code=302)
+
+        return RedirectResponse(url=file_url, status_code=302)
 
 @app.post("/review/{purchase_id}")
 def process_review(request: Request, purchase_id: int, rating: int = Form(...), comment: str = Form(...)):
