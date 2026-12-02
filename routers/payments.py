@@ -101,6 +101,7 @@ def process_payment_product(
     product_id: int,
     phone: str = Form(...),
     supporter_tier: str = Form("Standard"),
+    custom_vip_amount: float = Form(None),
     promo_code: str = Form(""),
 ):
     get_navbar, FOOTER = _shared_ui()
@@ -118,108 +119,15 @@ def process_payment_product(
                 status_code=400,
             )
 
-        multiplier = 5.0 if supporter_tier == "Executive Producer" else (2.0 if supporter_tier == "VIP Supporter" else 1.0)
-        final_amount = float(p.price or 0) * multiplier
-
-        clean_promo = promo_code.strip().upper()
-        if clean_promo:
-            promo = session.exec(select(PromoCode).where(PromoCode.code == clean_promo)).first()
-            if (
-                promo
-                and promo.is_active
-                and promo.author_id == p.author_id
-                and promo.used_count < promo.max_uses
-                and (not promo.product_id or promo.product_id == p.id)
-            ):
-                final_amount = round(final_amount * (1.0 - (promo.discount_percent / 100.0)), 2)
-                promo.used_count += 1
-                session.add(promo)
-
-        purchase_ref = str(uuid.uuid4())
-
-        # Affiliate commission tracking
-        ref_cookie = request.cookies.get("gophigo_ref")
-        referrer_id = int(ref_cookie) if (ref_cookie and ref_cookie.isdigit() and int(ref_cookie) != c.id) else None
-        commission = round(final_amount * 0.10, 2) if referrer_id else 0.0
-
-        purchase = Purchase(
-            customer_id=c.id,
-            author_id=p.author_id,
-            book_title=p.title,
-            pdf_file=p.file_url,
-            format_bought=p.category,
-            phone_number=phone.strip(),
-            reference=purchase_ref,
-            amount_paid=final_amount,
-            supporter_tier=supporter_tier,
-            referrer_id=referrer_id,
-            referral_commission=commission,
-            status="pending",
-        )
-        session.add(purchase)
-        session.commit()
-
-        api_key = os.environ.get("SNIPPE_API_KEY")
-        if not api_key:
-            return HTMLResponse(
-                content=f"{get_navbar(request)}<h2 style='text-align:center; padding:50px;'>Payment gateway configuration missing. Contact support.</h2>{FOOTER}",
-                status_code=500,
-            )
-
-        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-        name_parts = c.fullname.split(" ", 1)
-        first_name = name_parts[0]
-        last_name = name_parts[1] if len(name_parts) > 1 else "Customer"
-        clean_phone = _normalize_tz_phone(phone)
-
-        payload = {
-            "phone_number": clean_phone,
-            "webhook_url": "https://www.gophigo.co.tz/snippe-webhook",
-            "customer": {"firstname": first_name, "lastname": last_name, "email": c.email},
-            "business_name": "Gophigo Store",
-            "details": {
-                "amount": int(final_amount),
-                "currency": "TZS",
-                "description": f"Gophigo ({supporter_tier}): {p.title}",
-            },
-            "metadata": {"purchase_reference": purchase_ref},
-        }
-
-        try:
-            response = requests.post("https://api.snippe.sh/v1/payments", json=payload, headers=headers, timeout=15)
-            if response.status_code in [200, 201]:
-                data = response.json()
-                snippe_ref = data.get("data", {}).get("reference")
-                if snippe_ref:
-                    purchase.snippe_ref = snippe_ref
-                    session.add(purchase)
-                    session.commit()
-
-                payment_url = data.get("data", {}).get("checkout_url") or data.get("data", {}).get("payment_url")
-                if payment_url:
-                    return RedirectResponse(url=payment_url, status_code=303)
-
-                return HTMLResponse(
-                    content=_payment_waiting_html(get_navbar(request), FOOTER, final_amount, phone, purchase_ref),
-                    status_code=200,
-                )
-
-            purchase.status = "failed"
-            session.add(purchase)
-            session.commit()
-            return HTMLResponse(
-                content=f"{get_navbar(request)}<div style='text-align:center; padding:50px;'><h2>Payment Request Rejected</h2><p>{response.text}</p><a href='/checkout-product/{product_id}'>Try Again</a></div>{FOOTER}",
-                status_code=400,
-            )
-        except Exception as e:
-            purchase.status = "failed"
-            session.add(purchase)
-            session.commit()
-            return HTMLResponse(
-                content=f"{get_navbar(request)}<div style='text-align:center; padding:50px;'><h2>Gateway Timeout</h2><p>{str(e)}</p><a href='/checkout-product/{product_id}'>Try Again</a></div>{FOOTER}",
-                status_code=500,
-            )
-
+        base_price = float(p.price or 0)
+        if supporter_tier == "Super VIP":
+            final_amount = max(10000.0, float(custom_vip_amount or 10000.0), base_price)
+        elif supporter_tier == "Executive Producer":
+            final_amount = base_price * 5.0
+        elif supporter_tier == "VIP Supporter":
+            final_amount = base_price * 2.0
+        else:
+            final_amount = base_price
 
 @router.get("/shipping-address/{author_id}", response_class=HTMLResponse)
 def shipping_address_form(request: Request, author_id: int):
