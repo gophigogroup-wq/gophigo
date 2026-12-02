@@ -3,7 +3,7 @@ from io import BytesIO
 import os
 import cloudinary
 import qrcode
-from fastapi import FastAPI, Form, Request
+from fastapi import FastAPI, Request, Form, File, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlmodel import SQLModel, Session, select
