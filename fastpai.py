@@ -13,7 +13,7 @@ from routers.seo import router as seo_router
 from routers.ussd import router as ussd_router
 from routers.reviews import router as reviews_router
 from routers.affiliate import router as affiliate_router
-
+from fastapi.responses import JSONResponse, Response
 from database import engine, run_safe_schema_migrations
 from models import Author, Customer, Product, Purchase, Review
 from routers.admin import router as admin_router
@@ -158,23 +158,6 @@ def get_navbar(request: Request) -> str:
 def healthcheck():
     return {"status": "ok", "service": "gophigo"}
 
-
-@app.middleware("http")
-async def capture_referral_cookie(request: Request, call_next):
-    response = await call_next(request)
-    ref_param = request.query_params.get("ref")
-    if ref_param and ref_param.isdigit():
-        response.set_cookie(
-            key="gophigo_ref",
-            value=ref_param,
-            max_age=30 * 24 * 60 * 60,
-            httponly=True,
-            samesite="lax",
-        )
-    return response
-
-from fastapi.responses import JSONResponse, Response
-
 @app.get("/manifest.json")
 def pwa_manifest():
     return JSONResponse(
@@ -204,6 +187,21 @@ def pwa_manifest():
         },
         media_type="application/manifest+json",
     )
+
+
+@app.middleware("http")
+async def capture_referral_cookie(request: Request, call_next):
+    response = await call_next(request)
+    ref_param = request.query_params.get("ref")
+    if ref_param and ref_param.isdigit():
+        response.set_cookie(
+            key="gophigo_ref",
+            value=ref_param,
+            max_age=30 * 24 * 60 * 60,
+            httponly=True,
+            samesite="lax",
+        )
+    return response
 
 
 @app.get("/sw.js")
