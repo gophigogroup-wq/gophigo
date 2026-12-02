@@ -314,61 +314,6 @@ def my_library(request: Request):
                 select(Product).where(Product.title == p.book_title, Product.author_id == p.author_id)
             ).first()
             cover = product.cover_image if (product and product.cover_image) else "https://via.placeholder.com/180x250?text=Gophigo"
-
-            qr_b64 = ""
-            kind = p.format_bought or "Book"
-            if product and product.category == "Ticket":
-                kind = "Ticket"
-                qr = qrcode.QRCode(version=1, box_size=10, border=5)
-                qr.add_data(f"EVENT:{product.product_code}|TICKET:{p.reference}")
-                qr.make(fit=True)
-                img = qr.make_image(fill_color="black", back_color="white")
-                buffered = BytesIO()
-                img.save(buffered, format="PNG")
-                qr_b64 = base64.b64encode(buffered.getvalue()).decode()
-            
-            elif (
-                (product and product.category in ["Media", "Music", "Video"])
-                or any(ext in media_url.lower() for ext in [".mp4", ".mov", ".mkv", ".webm", ".avi", ".mp3", ".wav", ".m4a", ".aac", ".ogg"])
-                or any(ext in (p.format_bought or "").lower() for ext in ["media", "video", "audio", "music", "film", "movie"])
-            ):
-                kind = "Media"
-        return templates.TemplateResponse(
-            request=request,
-            name="dashboards/customer_library.html",
-            context={
-                "navbar": get_navbar(request),
-                "footer": FOOTER,
-                "items": items,
-            },
-        )
-@app.get("/my-library", response_class=HTMLResponse)
-def my_library(request: Request):
-    customer_email = get_signed_cookie(request, "customer_email")
-    if not customer_email:
-        return RedirectResponse(url="/customer-login?next=/my-library", status_code=303)
-
-    with Session(engine) as session:
-        c = session.exec(select(Customer).where(Customer.email == customer_email)).first()
-        if not c:
-            return RedirectResponse(url="/customer-login?next=/my-library", status_code=303)
-
-        raw_purchases = session.exec(
-            select(Purchase).where(Purchase.customer_id == c.id, Purchase.status == "paid")
-        ).all()
-
-        seen = set()
-        items = []
-        for p in raw_purchases:
-            key = (p.book_title, p.format_bought)
-            if p.format_bought not in ["Ticket", "Hotel"] and key in seen:
-                continue
-            seen.add(key)
-
-            product = session.exec(
-                select(Product).where(Product.title == p.book_title, Product.author_id == p.author_id)
-            ).first()
-            cover = product.cover_image if (product and product.cover_image) else "https://via.placeholder.com/180x250?text=Gophigo"
             media_url = (p.pdf_file or (product.file_url if product else "") or "").strip()
 
             qr_b64 = ""
@@ -382,7 +327,11 @@ def my_library(request: Request):
                 buffered = BytesIO()
                 img.save(buffered, format="PNG")
                 qr_b64 = base64.b64encode(buffered.getvalue()).decode()
-            elif product and product.category == "Media":
+            elif (
+                (product and product.category in ["Media", "Music", "Video"])
+                or any(ext in media_url.lower() for ext in [".mp4", ".mov", ".mkv", ".webm", ".avi", ".mp3", ".wav", ".m4a", ".aac", ".ogg"])
+                or any(ext in (p.format_bought or "").lower() for ext in ["media", "video", "audio", "music", "film", "movie"])
+            ):
                 kind = "Media"
 
             items.append({
@@ -407,8 +356,6 @@ def my_library(request: Request):
                 "items": items,
             },
         )
-
-
 @app.get("/download-media/{purchase_id}")
 def download_purchased_media(request: Request, purchase_id: int):
     customer_email = get_signed_cookie(request, "customer_email")
