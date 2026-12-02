@@ -10,6 +10,7 @@ from fastapi.templating import Jinja2Templates
 from sqlmodel import SQLModel, Session, select
 from routers.storefront import router as storefront_router
 from routers.seo import router as seo_router
+from routers.ussd import router as ussd_router
 from routers.reviews import router as reviews_router
 from routers.affiliate import router as affiliate_router
 
@@ -39,6 +40,7 @@ app.include_router(admin_router)
 app.include_router(hospitality_router)
 app.include_router(creator_router)
 app.include_router(staff_router)
+app.include_router(ussd_router)
 app.include_router(promotions_router)
 app.include_router(storefront_router)
 app.include_router(analytics_router)
