@@ -99,6 +99,10 @@ class Purchase(SQLModel, table=True):
     check_in_date: Optional[str] = Field(default=None)
     nights: int = Field(default=1)
     rooms_booked: int = Field(default=1)
+    gophigo_fee: float = 0.0
+    partner_share: float = 0.0
+    payout_status: str = "pending"
+    payout_ref: Optional[str] = None
 
 
 class Employee(SQLModel, table=True):
