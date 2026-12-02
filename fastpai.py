@@ -1,7 +1,8 @@
 import base64
-from io import BytesIO 
+from io import BytesIO
 import os
 import cloudinary
+import cloudinary.uploader
 import qrcode
 from fastapi import FastAPI, Request, Form, File, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -45,7 +46,7 @@ cloudinary.config(
     cloud_name=os.environ.get("CLOUDINARY_CLOUD_NAME"),
     api_key=os.environ.get("CLOUDINARY_API_KEY"),
     api_secret=os.environ.get("CLOUDINARY_API_SECRET"),
-) 
+)
 
 TZ_REGIONS_DISTRICTS = {
     "Arusha": ["Arusha City", "Arusha DC", "Karatu", "Longido", "Meru", "Monduli", "Ngorongoro"],
@@ -112,7 +113,7 @@ def get_navbar(request: Request) -> str:
 
     link_style = "text-decoration: none; white-space: nowrap; font-size: 13px;"
     links = ""
-   
+
     if a:
         with Session(engine) as session:
             author = session.exec(select(Author).where(Author.email == a)).first()
@@ -129,16 +130,16 @@ def get_navbar(request: Request) -> str:
     elif c:
         links += f'<a href="/my-library" style="color: #2ecc71; font-weight: bold; {link_style}">My Library</a>'
         links += f'<a href="/payouts" style="color: #f1c40f; font-weight: bold; {link_style}">💸 Affiliate</a>'
-        links += f'<a href="/customer-logout" style="color: #e74c3c; {link_style}">Logout</a>'
         links += f'<a href="/affiliate" style="color: #00cec9; font-weight: bold; {link_style}">🤝 Earn</a>'
+        links += f'<a href="/customer-logout" style="color: #e74c3c; {link_style}">Logout</a>'
     elif e:
         links += f'<a href="/employee-dashboard" style="color: #f39c12; font-weight: bold; {link_style}">Staff Dashboard</a>'
         links += f'<a href="/employee-logout" style="color: #e74c3c; {link_style}">Logout</a>'
     elif ad:
         links += f'<a href="/admin" style="color: #e74c3c; font-weight: bold; {link_style}">Admin Dashboard</a>'
         links += f'<a href="/admin/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Payouts</a>'
-        links += f'<a href="/admin-logout" style="color: #e74c3c; {link_style}">Logout</a>'
         links += f'<a href="/admin/analytics" style="color: #00cec9; font-weight: bold; {link_style}">📈 Reports</a>'
+        links += f'<a href="/admin-logout" style="color: #e74c3c; {link_style}">Logout</a>'
     else:
         links += f'<a href="/author-portal" style="color: white; {link_style}">Author Portal</a>'
         links += f'<a href="/customer-login" style="color: white; {link_style}">Customer Login</a>'
@@ -149,10 +150,13 @@ def get_navbar(request: Request) -> str:
         '<div style="font-size: 21px; font-weight: bold;"><a href="/" style="color: white; text-decoration: none;">🛍️ Gophigo Store</a></div>'
         f'<div style="display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; overflow-x: auto;">{links}</div></nav>'
     )
+
+
 @app.get("/health")
 def healthcheck():
     return {"status": "ok", "service": "gophigo"}
-    
+
+
 @app.middleware("http")
 async def capture_referral_cookie(request: Request, call_next):
     response = await call_next(request)
@@ -166,6 +170,7 @@ async def capture_referral_cookie(request: Request, call_next):
             samesite="lax",
         )
     return response
+
 
 @app.get("/", response_class=HTMLResponse)
 def store(request: Request, search: str = None, category: str = "Book", region: str = None, district: str = None):
@@ -217,6 +222,52 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
             except Exception as e:
                 print("VIP lookup error:", e)
 
+            if p.category == "Manual":
+                extra_info = f"{p.institution or ''} | {p.course_code or ''}".strip(" |")
+            elif p.category == "Law":
+                extra_info = "Law & Manual"
+            elif p.category == "Newspaper":
+                extra_info = "News & Article"
+            elif p.category == "Ticket":
+                extra_info = "Event Ticket"
+            elif p.category == "Hotel":
+                extra_info = f"{p.district or ''}, {p.region or ''}".strip(", ")
+            elif p.category == "Media":
+                m_type = p.media_type or "Premiere Media"
+                dur = f" • {p.duration}" if p.duration else ""
+                extra_info = f"{m_type}{dur}"
+            else:
+                extra_info = p.category
+
+            cards.append({
+                "id": p.id,
+                "title": p.title,
+                "category": p.category,
+                "cover_image": p.cover_image,
+                "author_name": author_name,
+                "stars": stars,
+                "extra_info": extra_info,
+                "price_display": f"{p.price:,.0f}",
+                "trailer_url": p.trailer_url if p.category == "Media" else None,
+                "top_vip": top_vip,
+            })
+
+    return templates.TemplateResponse(
+        request=request,
+        name="index.html",
+        context={
+            "navbar": get_navbar(request),
+            "footer": FOOTER,
+            "category": category,
+            "search": search,
+            "region": region,
+            "district": district,
+            "regions": sorted(TZ_REGIONS_DISTRICTS.keys()),
+            "districts": districts,
+            "cards": cards,
+        },
+    )
+
 
 @app.get("/checkout-product/{product_id}", response_class=HTMLResponse)
 def checkout_product(request: Request, product_id: int):
@@ -244,7 +295,6 @@ def checkout_product(request: Request, product_id: int):
             )
         ).all()
 
-        # Sort highest payer first so #1 Super VIP sits at the very top
         vip_purchases.sort(key=lambda x: float(x.amount_paid or 0), reverse=True)
 
         supporters = []
@@ -279,6 +329,7 @@ def checkout_product(request: Request, product_id: int):
                 "top_vip_amount": top_vip_amount,
             },
         )
+
 
 @app.get("/my-library", response_class=HTMLResponse)
 def my_library(request: Request):
@@ -349,6 +400,8 @@ def my_library(request: Request):
                 "items": items,
             },
         )
+
+
 @app.get("/download-media/{purchase_id}")
 def download_purchased_media(request: Request, purchase_id: int):
     customer_email = get_signed_cookie(request, "customer_email")
@@ -379,6 +432,7 @@ def download_purchased_media(request: Request, purchase_id: int):
             return RedirectResponse(url=download_url, status_code=302)
 
         return RedirectResponse(url=file_url, status_code=302)
+
 
 @app.post("/review/{purchase_id}")
 def process_review(request: Request, purchase_id: int, rating: int = Form(...), comment: str = Form(...)):
@@ -411,29 +465,9 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
         res = RedirectResponse(url=target, status_code=303)
         if ref:
             res.set_cookie(key="gophigo_ref", value=str(ref), max_age=86400 * 7)
+        return res
 
-@app.get("/download-media/{purchase_id}")
-def download_purchased_media(request: Request, purchase_id: int):
-    customer_email = get_signed_cookie(request, "customer_email")
-    if not customer_email:
-        return RedirectResponse(url="/customer-login?next=/my-library", status_code=303)
 
-    with Session(engine) as session:
-        customer = session.exec(select(Customer).where(Customer.email == customer_email)).first()
-        purchase = session.get(Purchase, purchase_id)
-        if not customer or not purchase or purchase.customer_id != customer.id:
-            return HTMLResponse("<h3>Unauthorized or file not found.</h3>", status_code=403)
-
-        if str(purchase.status or "").lower() not in ["paid", "completed", "success"]:
-            return RedirectResponse(url="/my-library", status_code=303)
-
-        file_url = (purchase.pdf_file or "").strip()
-        if not file_url:
-            return HTMLResponse("<h3>No file attached to this purchase.</h3>", status_code=404)
-
-        if "res.cloudinary.com" in file_url and "/upload/" in file_url and "fl_attachment" not in file_url:
-            download_url = file_url.replace("/upload/", "/upload/fl_attachment/", 1)
-            
 @app.post("/update-customer-avatar")
 def update_customer_avatar(request: Request, avatar: UploadFile = File(...)):
     customer_email = get_signed_cookie(request, "customer_email")
