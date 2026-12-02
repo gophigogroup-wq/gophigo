@@ -190,6 +190,28 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
             avg = sum(r.rating for r in reviews) / len(reviews) if reviews else 0
             stars = "★" * int(round(avg)) if reviews else "New Release"
 
+            # Find the #1 Super VIP for this product
+            vip_list = session.exec(
+                select(Purchase).where(
+                    Purchase.book_title == p.title,
+                    Purchase.author_id == p.author_id,
+                    Purchase.status == "paid",
+                    Purchase.supporter_tier != "Standard",
+                )
+            ).all()
+            top_vip = None
+            if vip_list:
+                vip_list.sort(key=lambda x: float(x.amount_paid or 0), reverse=True)
+                king_purchase = vip_list[0]
+                fan = session.get(Customer, king_purchase.customer_id)
+                fan_name = fan.fullname if (fan and fan.fullname) else "VIP Fan"
+                default_avatar = f"https://ui-avatars.com/api/?name={fan_name.replace(' ', '+')}&background=f1c40f&color=1a252f&bold=true"
+                top_vip = {
+                    "name": fan_name,
+                    "avatar": (fan.avatar_url if (fan and getattr(fan, "avatar_url", None)) else default_avatar),
+                    "amount": f"{float(king_purchase.amount_paid or 0):,.0f}",
+                }
+
             if p.category == "Manual":
                 extra_info = f"{p.institution or ''} | {p.course_code or ''}".strip(" |")
             elif p.category == "Law":
@@ -217,6 +239,7 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
                 "extra_info": extra_info,
                 "price_display": f"{p.price:,.0f}",
                 "trailer_url": p.trailer_url if p.category == "Media" else None,
+                "top_vip": top_vip,
             })
 
     return templates.TemplateResponse(
@@ -234,8 +257,6 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
             "cards": cards,
         },
     )
-
-
 @app.get("/checkout-product/{product_id}", response_class=HTMLResponse)
 def checkout_product(request: Request, product_id: int):
     customer_email = get_signed_cookie(request, "customer_email")
