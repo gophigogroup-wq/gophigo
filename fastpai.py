@@ -326,21 +326,13 @@ def my_library(request: Request):
                 buffered = BytesIO()
                 img.save(buffered, format="PNG")
                 qr_b64 = base64.b64encode(buffered.getvalue()).decode()
-            elif product and product.category == "Media":
+            
+            elif (
+                (product and product.category in ["Media", "Music", "Video"])
+                or any(ext in media_url.lower() for ext in [".mp4", ".mov", ".mkv", ".webm", ".avi", ".mp3", ".wav", ".m4a", ".aac", ".ogg"])
+                or any(ext in (p.format_bought or "").lower() for ext in ["media", "video", "audio", "music", "film", "movie"])
+            ):
                 kind = "Media"
-
-            items.append({
-                "purchase_id": p.id,
-                "title": p.book_title,
-                "cover": cover,
-                "kind": kind,
-                "qr_b64": qr_b64,
-                "short_ref": (p.reference or "")[:8],
-                "check_in_date": p.check_in_date,
-                "nights": p.nights,
-                "region": p.region,
-            })
-
         return templates.TemplateResponse(
             request=request,
             name="dashboards/customer_library.html",
