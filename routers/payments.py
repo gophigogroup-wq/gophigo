@@ -27,7 +27,21 @@ def _normalize_tz_phone(phone: str) -> str:
     if clean.startswith("0") and len(clean) == 10:
         return "255" + clean[1:]
     return clean
+def calculate_zero_custody_split(category: str, amount: float) -> tuple[float, float]:
+    """
+    Returns (partner_share, gophigo_fee) based on category rules:
+    - Hotel & Ticket (including Bus Tickets): 95% Partner / 5% Gophigo
+    - Books, Newspapers/Magazines, Media (Video & Music), University Manuals, Law, Religious: 50% Partner / 50% Gophigo
+    """
+    cat = (category or "").strip().lower()
+    if cat in ["hotel", "ticket", "busticket", "bus"]:
+        gophigo_rate = 0.05
+    else:
+        gophigo_rate = 0.50
 
+    gophigo_fee = round(amount * gophigo_rate, 2)
+    partner_share = round(amount - gophigo_fee, 2)
+    return partner_share, gophigo_fee
 
 def _payment_waiting_html(navbar: str, footer: str, amount: float, phone: str, purchase_ref: str) -> str:
     return f"""
