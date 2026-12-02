@@ -3,125 +3,167 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>My Library & Tickets — Gophigo</title>
+    <title>My Library | Gophigo Store</title>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
     <style>
-        body { font-family: 'Poppins', Arial, sans-serif; background: #f4f4f4; margin: 0; }
-        .lib-header { text-align: center; padding: 25px 15px 10px; }
-        .lib-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-            gap: 20px;
-            padding: 20px;
-            max-width: 1100px;
-            margin: 0 auto;
+        body { font-family: 'Poppins', Arial, sans-serif; background: #f4f6f9; margin: 0; color: #2c3e50; }
+        .container { max-width: 1100px; margin: 28px auto; padding: 0 15px; }
+        .header-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+        .search-box { padding: 10px 14px; border: 1px solid #dce1e7; border-radius: 8px; width: 260px; max-width: 100%; font-size: 14px; }
+        .folders-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 24px; }
+        .folder-card {
+            background: white; border: 2px solid #e5e9f0; border-radius: 12px; padding: 14px;
+            cursor: pointer; text-align: left; transition: all 0.2s ease; box-shadow: 0 2px 6px rgba(0,0,0,0.04);
         }
-        .lib-card {
-            background: white;
-            padding: 16px;
-            border-radius: 10px;
-            text-align: center;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.07);
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-        }
-        .lib-cover {
-            width: 100%;
-            height: 240px;
-            object-fit: contain;
-            background: #f8f9fa;
-            border-radius: 6px;
-            margin-bottom: 10px;
-            display: block;
-        }
-        .btn-action {
-            display: block;
-            padding: 10px;
-            border-radius: 6px;
-            text-decoration: none;
-            color: white;
-            font-weight: bold;
-            font-size: 13.5px;
-            margin-bottom: 8px;
-        }
-        .review-box { margin-top: 10px; border-top: 1px solid #eee; padding-top: 10px; }
-        .review-input {
-            width: 100%;
-            padding: 7px;
-            box-sizing: border-box;
-            margin-bottom: 6px;
-            border: 1px solid #ccc;
-            border-radius: 5px;
-            font-size: 13px;
-        }
-        .btn-review {
-            background: #2ecc71;
-            color: white;
-            border: none;
-            padding: 7px 10px;
-            border-radius: 5px;
-            width: 100%;
-            font-weight: bold;
-            cursor: pointer;
-        }
+        .folder-card:hover { transform: translateY(-2px); border-color: #3498db; }
+        .folder-card.active { background: #1e272e; color: white; border-color: #1e272e; }
+        .folder-icon { font-size: 24px; display: block; margin-bottom: 6px; }
+        .folder-title { font-weight: 700; font-size: 13.5px; display: block; }
+        .folder-count { font-size: 12px; opacity: 0.8; }
+        .items-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 18px; }
+        .item-card { background: white; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.06); display: flex; flex-direction: column; }
+        .item-cover { width: 100%; height: 190px; object-fit: cover; background: #ecf0f1; }
+        .item-body { padding: 15px; flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
+        .badge { display: inline-block; background: #eef7ff; color: #1d6fa5; padding: 3px 9px; border-radius: 5px; font-size: 11px; font-weight: 700; margin-bottom: 6px; }
+        .btn { display: block; text-align: center; padding: 10px; border-radius: 7px; text-decoration: none; font-weight: 700; font-size: 13px; margin-top: 8px; }
     </style>
 </head>
 <body>
     {{ navbar | safe }}
 
-    <div class="lib-header">
-        <h1 style="color: #2c3e50; margin: 0;">My Library &amp; Bookings</h1>
-        <p style="color: #7f8c8d; margin: 6px 0 0;">Access your unlocked books, movies, music, event QR tickets, and hotel vouchers.</p>
-    </div>
-
-    {% if not items %}
-    <div style="text-align: center; background: white; padding: 50px 20px; border-radius: 10px; max-width: 500px; margin: 20px auto;">
-        <p style="color: #7f8c8d; margin-bottom: 18px;">You haven't unlocked any items yet.</p>
-        <a href="/" style="background: #3498db; color: white; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: bold;">Browse Gophigo Store</a>
-    </div>
-    {% else %}
-    <div class="lib-grid">
-        {% for item in items %}
-        <div class="lib-card">
+    <div class="container">
+        <div class="header-bar">
             <div>
-                <img src="{{ item.cover }}" alt="{{ item.title }}" class="lib-cover">
-                <h3 style="color: #2c3e50; margin: 0 0 8px; font-size: 16px;">{{ item.title }}</h3>
+                <h1 style="margin:0; font-size:24px;">🗂️ My Digital Library</h1>
+                <p style="margin:4px 0 0; color:#7f8c8d; font-size:13.5px;">Select a folder below to view your Books, Newspapers, Music, Tickets, or Stays.</p>
             </div>
-            <div>
-                {% if item.kind == "Ticket" %}
-                    <img src="data:image/png;base64,{{ item.qr_b64 }}" alt="QR Ticket" style="width: 100%; max-width: 150px; margin: 6px auto; display: block;">
-                    <p style="font-size: 12px; color: #7f8c8d; margin: 4px 0 8px;">Ticket ID: {{ item.short_ref }}</p>
-                {% elif item.kind == "Media" %}
-                    <a href="/play-media/{{ item.purchase_id }}" class="btn-action" style="background: #e74c3c;">▶ Play Media</a>
-                {% elif item.kind == "Hotel" %}
-                    <div style="background: #eafaf1; color: #1e8449; padding: 8px 10px; border-radius: 6px; font-size: 12.5px; font-weight: bold; margin-bottom: 8px;">
-                        🏨 Confirmed Stay • Check-In: {{ item.check_in_date or 'Scheduled' }} ({{ item.nights }} night(s))
-                    </div>
-                {% elif item.kind == "Paperback" %}
-                    <div style="background: #fff8e1; color: #7f6000; padding: 8px 10px; border-radius: 6px; font-size: 12.5px; font-weight: bold; margin-bottom: 8px;">
-                        📦 Paperback Shipping to {{ item.region or 'Delivery Address' }}
-                    </div>
-                {% else %}
-                    <a href="/read/{{ item.purchase_id }}" class="btn-action" style="background: #3498db;">📖 Read / View</a>
-                {% endif %}
+            <input type="text" id="libSearch" class="search-box" placeholder="🔍 Search title..." onkeyup="filterLibrary()">
+        </div>
 
-                <form action="/review/{{ item.purchase_id }}" method="POST" class="review-box">
-                    <select name="rating" class="review-input">
-                        <option value="5">⭐⭐⭐⭐⭐ (5)</option>
-                        <option value="4">⭐⭐⭐⭐ (4)</option>
-                        <option value="3">⭐⭐⭐ (3)</option>
-                        <option value="2">⭐⭐ (2)</option>
-                        <option value="1">⭐ (1)</option>
-                    </select>
-                    <input type="text" name="comment" placeholder="Leave a review..." required class="review-input">
-                    <button type="submit" class="btn-review">Submit Review</button>
-                </form>
+        <!-- Folder Cards -->
+        <div class="folders-grid">
+            <div class="folder-card active" data-folder="ALL" onclick="selectFolder('ALL', this)">
+                <span class="folder-icon">📁</span>
+                <span class="folder-title">All Items</span>
+                <span class="folder-count" id="count-ALL">0 items</span>
+            </div>
+            <div class="folder-card" data-folder="Book" onclick="selectFolder('Book', this)">
+                <span class="folder-icon">📚</span>
+                <span class="folder-title">Books</span>
+                <span class="folder-count" id="count-Book">0 items</span>
+            </div>
+            <div class="folder-card" data-folder="Newspaper" onclick="selectFolder('Newspaper', this)">
+                <span class="folder-icon">📰</span>
+                <span class="folder-title">Newspapers</span>
+                <span class="folder-count" id="count-Newspaper">0 items</span>
+            </div>
+            <div class="folder-card" data-folder="Media" onclick="selectFolder('Media', this)">
+                <span class="folder-icon">🎵</span>
+                <span class="folder-title">Music &amp; Videos</span>
+                <span class="folder-count" id="count-Media">0 items</span>
+            </div>
+            <div class="folder-card" data-folder="Ticket" onclick="selectFolder('Ticket', this)">
+                <span class="folder-icon">🎟️</span>
+                <span class="folder-title">Event Tickets</span>
+                <span class="folder-count" id="count-Ticket">0 items</span>
+            </div>
+            <div class="folder-card" data-folder="Hotel" onclick="selectFolder('Hotel', this)">
+                <span class="folder-icon">🏨</span>
+                <span class="folder-title">Hotels &amp; Stays</span>
+                <span class="folder-count" id="count-Hotel">0 items</span>
             </div>
         </div>
-        {% endfor %}
+
+        <!-- Library Items -->
+        <div class="items-grid" id="libraryGrid">
+            {% for item in items %}
+            {% set folder_cat = 'Book' %}
+            {% if item.kind in ['Ticket'] %}{% set folder_cat = 'Ticket' %}
+            {% elif item.kind in ['Media', 'Music', 'Video', 'Audio'] %}{% set folder_cat = 'Media' %}
+            {% elif item.kind in ['Hotel'] %}{% set folder_cat = 'Hotel' %}
+            {% elif 'newspaper' in item.title.lower() or 'gazeti' in item.title.lower() or item.kind in ['Newspaper', 'Magazine'] %}{% set folder_cat = 'Newspaper' %}
+            {% endif %}
+
+            <div class="item-card lib-item" data-cat="{{ folder_cat }}" data-title="{{ item.title | lower }}">
+                <img src="{{ item.cover }}" alt="{{ item.title }}" class="item-cover">
+                <div class="item-body">
+                    <div>
+                        <span class="badge">{{ folder_cat }}</span>
+                        <h3 style="margin:4px 0 8px; font-size:16px;">{{ item.title }}</h3>
+                        {% if item.kind == 'Ticket' and item.qr_b64 %}
+                            <div style="text-align:center; background:#f8f9fa; padding:10px; border-radius:8px; margin:8px 0;">
+                                <img src="data:image/png;base64,{{ item.qr_b64 }}" style="width:130px; height:130px;">
+                                <div style="font-size:11px; color:#555; font-weight:bold;">Ref: {{ item.short_ref }}</div>
+                            </div>
+                        {% elif item.kind == 'Hotel' %}
+                            <p style="font-size:12.5px; color:#555; margin:4px 0;">Check-in: <strong>{{ item.check_in_date or 'Confirmed' }}</strong> ({{ item.nights or 1 }} night(s))</p>
+                        {% endif %}
+                    </div>
+
+                    <div>
+                        {% if folder_cat == 'Media' %}
+                            <a href="/play-media/{{ item.purchase_id }}" class="btn" style="background:#8e44ad; color:white;">▶️ Open Player</a>
+                            <a href="/download-media/{{ item.purchase_id }}" class="btn" style="background:#2ecc71; color:white;">⬇️ Download File</a>
+                        {% elif folder_cat in ['Book', 'Newspaper'] %}
+                            <a href="/read/{{ item.purchase_id }}" class="btn" style="background:#3498db; color:white;">📖 Read Online</a>
+                            <a href="/download-media/{{ item.purchase_id }}" class="btn" style="background:#2ecc71; color:white;">⬇️ Download PDF</a>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+
+        <div id="emptyFolderMsg" style="display:none; background:white; padding:40px 20px; border-radius:12px; text-align:center; color:#7f8c8d;">
+            No items found in this folder yet. <a href="/" style="color:#3498db; font-weight:bold;">Explore Store →</a>
+        </div>
     </div>
-    {% endif %}
+
+    <script>
+        let currentFolder = 'ALL';
+
+        function updateFolderCounts() {
+            const items = document.querySelectorAll('.lib-item');
+            const counts = { ALL: items.length, Book: 0, Newspaper: 0, Media: 0, Ticket: 0, Hotel: 0 };
+            items.forEach(el => {
+                const c = el.getAttribute('data-cat');
+                if (counts[c] !== undefined) counts[c]++;
+            });
+            Object.keys(counts).forEach(k => {
+                const span = document.getElementById('count-' + k);
+                if (span) span.innerText = counts[k] + (counts[k] === 1 ? ' item' : ' items');
+            });
+        }
+
+        function selectFolder(folder, btn) {
+            currentFolder = folder;
+            document.querySelectorAll('.folder-card').forEach(c => c.classList.remove('active'));
+            btn.classList.add('active');
+            filterLibrary();
+        }
+
+        function filterLibrary() {
+            const q = document.getElementById('libSearch').value.toLowerCase().trim();
+            const items = document.querySelectorAll('.lib-item');
+            let visible = 0;
+            items.forEach(el => {
+                const cat = el.getAttribute('data-cat');
+                const title = el.getAttribute('data-title');
+                const matchFolder = (currentFolder === 'ALL' || cat === currentFolder);
+                const matchSearch = (!q || title.includes(q));
+                if (matchFolder && matchSearch) {
+                    el.style.display = 'flex';
+                    visible++;
+                } else {
+                    el.style.display = 'none';
+                }
+            });
+            document.getElementById('emptyFolderMsg').style.display = visible === 0 ? 'block' : 'none';
+        }
+
+        updateFolderCounts();
+        filterLibrary();
+    </script>
 
     {{ footer | safe }}
 </body>
