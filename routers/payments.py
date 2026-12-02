@@ -274,4 +274,245 @@ def process_payment_product(
             purchase.status = "failed"
             session.add(purchase)
             session.commit()
-            return
+            return HTMLResponse(
+                content=f"{get_navbar(request)}<div style='text-align:center; padding:50px;'><h2>Payment Request Rejected</h2><p>{response.text}</p><a href='/checkout-product/{product_id}'>Try Again</a></div>{FOOTER}",
+                status_code=400,
+            )
+        except Exception as e:
+            purchase.status = "failed"
+            session.add(purchase)
+            session.commit()
+            return HTMLResponse(
+                content=f"{get_navbar(request)}<div style='text-align:center; padding:50px;'><h2>Gateway Timeout</h2><p>{str(e)}</p><a href='/checkout-product/{product_id}'>Try Again</a></div>{FOOTER}",
+                status_code=500,
+            )
+
+
+@router.get("/shipping-address/{author_id}", response_class=HTMLResponse)
+def shipping_address_form(request: Request, author_id: int):
+    get_navbar, FOOTER = _shared_ui()
+    return (
+        '<html><body style="font-family:Arial; background:#f4f4f4;">'
+        + get_navbar(request)
+        + f'<div style="padding:50px;"><div style="background:white; padding:30px; border-radius:8px; max-width:400px; margin:auto;"><h2>Shipping Details</h2><p>Where should we deliver your paperback?</p><form action="/calculate-shipping/{author_id}" method="POST"><label>Phone Number:</label><br><input type="text" name="phone" required style="width:100%; padding:10px; margin:10px 0;"><br><label>Region / City:</label><br><input type="text" name="region" required style="width:100%; padding:10px; margin:10px 0;"><br><label>Delivery Address:</label><br><textarea name="address" required style="width:100%; padding:10px; margin:10px 0;"></textarea><br><button type="submit" style="background:#2ecc71; color:white; padding:12px; border:none; width:100%; border-radius:5px;">Complete Order</button></form></div></div>'
+        + FOOTER
+        + "</body></html>"
+    )
+
+
+@router.post("/calculate-shipping/{author_id}", response_class=HTMLResponse)
+def calculate_shipping(
+    request: Request,
+    author_id: int,
+    phone: str = Form(...),
+    region: str = Form(...),
+    address: str = Form(...),
+):
+    get_navbar, FOOTER = _shared_ui()
+    with Session(engine) as session:
+        a = session.get(Author, author_id)
+        book_price = a.paperback_price
+        shipping_fee = 15000.0
+        total_price = book_price + shipping_fee
+
+        return f'<html><body style="font-family:Arial; background:#f4f4f4;">{get_navbar(request)}<div style="padding:50px;"><div style="background:white; padding:40px; border-radius:8px; max-width:400px; margin:auto;"><h2 style="text-align:center; color:#2c3e50;">Order Summary</h2><img src="{a.cover_image}" style="width:100px; height:150px; object-fit:contain; display:block; margin:0 auto 20px;"><div style="display:flex; justify-content:space-between; margin-bottom:10px;"><span>Book Price:</span><strong>{book_price:,.0f} TZS</strong></div><div style="display:flex; justify-content:space-between; margin-bottom:10px;"><span>Delivery Fee:</span><strong>{shipping_fee:,.0f} TZS</strong></div><hr><div style="display:flex; justify-content:space-between; margin-bottom:20px; font-size:20px; color:#2ecc71;"><span>Total:</span><strong>{total_price:,.0f} TZS</strong></div><form action="/confirm-paperback/{author_id}" method="POST"><input type="hidden" name="phone" value="{phone}"><input type="hidden" name="region" value="{region}"><input type="hidden" name="address" value="{address}"><button type="submit" style="background:#3498db; color:white; padding:15px; border:none; width:100%; border-radius:5px; font-size:16px; font-weight:bold; cursor:pointer;">Confirm &amp; Pay {total_price:,.0f} TZS</button></form></div></div>{FOOTER}</body></html>'
+
+
+@router.post("/confirm-paperback/{author_id}", response_class=HTMLResponse)
+def confirm_paperback(
+    request: Request,
+    author_id: int,
+    phone: str = Form(...),
+    region: str = Form(...),
+    address: str = Form(...),
+):
+    get_navbar, FOOTER = _shared_ui()
+    customer_email = get_signed_cookie(request, "customer_email")
+    if not customer_email:
+        return RedirectResponse(url="/customer-login", status_code=303)
+
+    with Session(engine) as session:
+        c = session.exec(select(Customer).where(Customer.email == customer_email)).first()
+        a = session.get(Author, author_id)
+        if not c or not a:
+            return HTMLResponse(content="<h1>Invalid order request.</h1>", status_code=400)
+
+        existing = session.exec(
+            select(Purchase).where(
+                Purchase.customer_id == c.id,
+                Purchase.author_id == a.id,
+                Purchase.format_bought == "Paperback",
+            )
+        ).first()
+        if not existing:
+            order_ref = str(uuid.uuid4())
+            total_amt = float(a.paperback_price or 0) + 15000.0
+            partner_share, gophigo_fee = calculate_zero_custody_split("Book", float(a.paperback_price or 0))
+            session.add(
+                Purchase(
+                    customer_id=c.id,
+                    author_id=a.id,
+                    book_title=a.book_title,
+                    format_bought="Paperback",
+                    phone_number=phone,
+                    region=region,
+                    shipping_address=address,
+                    reference=order_ref,
+                    amount_paid=total_amt,
+                    gophigo_fee=gophigo_fee,
+                    partner_share=partner_share,
+                    status="paid",
+                )
+            )
+            session.commit()
+
+            try:
+                send_purchase_receipt_email(
+                    to_email=c.email,
+                    customer_name=c.fullname,
+                    item_title=a.book_title,
+                    category="Paperback Print Edition",
+                    amount_paid=total_amt,
+                    reference=order_ref[:12].upper(),
+                    extra_details=f"Delivery Address: {address}, {region} (Tel: {phone})",
+                )
+            except Exception:
+                pass
+
+    return f"<html><body style='font-family:Arial; background:#f4f4f4;'>{get_navbar(request)}<div style='text-align:center; padding:100px;'><h1 style='color:#2ecc71;'>Order Successful!</h1><p>Your paperback is being prepared for printing.</p><p>We will deliver it to: {address}, {region}.</p><a href='/' style='background:#3498db; color:white; padding:12px 25px; text-decoration:none; border-radius:5px;'>Continue Shopping</a></div>{FOOTER}</body></html>"
+
+
+@router.post("/snippe-webhook")
+async def snippe_webhook(request: Request):
+    raw_body = await request.body()
+
+    webhook_secret = os.environ.get("SNIPPE_WEBHOOK_SECRET")
+    if webhook_secret:
+        sig_header = request.headers.get("X-Snippe-Signature") or request.headers.get("X-Webhook-Signature") or ""
+        expected = hmac.new(webhook_secret.encode(), raw_body, hashlib.sha256).hexdigest()
+        if sig_header and not hmac.compare_digest(sig_header.replace("sha256=", ""), expected):
+            return JSONResponse({"status": "error", "message": "invalid signature"}, status_code=401)
+
+    try:
+        event = json.loads(raw_body)
+    except Exception:
+        return JSONResponse({"status": "error", "message": "invalid json"}, status_code=400)
+
+    event_type = str(event.get("type") or event.get("event") or "").lower()
+    data = event.get("data", {}) or {}
+    payment_status = str(data.get("status") or event.get("status") or "").lower()
+
+    metadata = data.get("metadata", {}) or {}
+    purchase_ref = metadata.get("purchase_reference")
+    snippe_ref_from_payload = data.get("reference")
+
+    if not purchase_ref and not snippe_ref_from_payload:
+        return JSONResponse({"status": "ignored", "message": "no reference"}, status_code=200)
+
+    is_success = (
+        "completed" in event_type
+        or "success" in event_type
+        or payment_status in ["paid", "completed", "success", "successful"]
+    )
+    is_failed = (
+        "failed" in event_type
+        or "cancelled" in event_type
+        or payment_status in ["failed", "cancelled", "expired", "rejected"]
+    )
+
+    with Session(engine) as session:
+        purchase = session.exec(
+            select(Purchase).where(
+                (Purchase.reference == purchase_ref) | (Purchase.snippe_ref == snippe_ref_from_payload)
+            )
+        ).first()
+
+        if not purchase:
+            return JSONResponse({"status": "not_found"}, status_code=200)
+
+        if is_success and purchase.status != "paid":
+            purchase.status = "paid"
+
+            # Zero-Custody Instant Settlement: compute split if not set and trigger partner disbursement
+            if not getattr(purchase, "partner_share", 0):
+                p_share, g_fee = calculate_zero_custody_split(purchase.format_bought, float(purchase.amount_paid or 0))
+                purchase.partner_share = p_share
+                purchase.gophigo_fee = g_fee
+
+            partner = session.get(Author, purchase.author_id)
+            if partner and partner.phone and float(purchase.partner_share or 0) > 0:
+                disbursed, payout_info = _disburse_partner_share_via_snippe(
+                    partner_phone=partner.phone,
+                    partner_name=partner.fullname,
+                    amount=float(purchase.partner_share),
+                    reference=purchase.reference,
+                )
+                if disbursed:
+                    purchase.payout_status = "disbursed"
+                    purchase.payout_ref = payout_info
+                else:
+                    purchase.payout_status = "queued"
+
+            session.add(purchase)
+
+            booked_room = None
+            if purchase.room_id:
+                booked_room = session.get(HotelRoom, purchase.room_id)
+                if booked_room:
+                    booked_room.available_rooms = max(
+                        0, booked_room.available_rooms - (purchase.rooms_booked or 1)
+                    )
+                    session.add(booked_room)
+
+            session.commit()
+
+            customer = session.get(Customer, purchase.customer_id)
+            category_label = purchase.format_bought or "Digital Item"
+            short_ref = (purchase.reference or purchase.snippe_ref or "CONFIRMED")[:12].upper()
+
+            if customer and customer.email:
+                if category_label == "Hotel":
+                    room_label = booked_room.room_type if booked_room else "Standard Room"
+                    extra = (
+                        f"Room: {room_label} ({purchase.rooms_booked or 1} room(s)) • "
+                        f"Check-in: {purchase.check_in_date or 'Confirmed'} • "
+                        f"Stay: {purchase.nights or 1} night(s)"
+                    )
+                elif category_label == "Ticket":
+                    extra = "Your entry QR Code ticket is active in My Library for gate scanning."
+                else:
+                    tier_note = f" ({purchase.supporter_tier})" if purchase.supporter_tier and purchase.supporter_tier != "Standard" else ""
+                    extra = f"Tier: {purchase.supporter_tier or 'Standard'}{tier_note} • Ready to read/stream in My Library."
+
+                try:
+                    send_purchase_receipt_email(
+                        to_email=customer.email,
+                        customer_name=customer.fullname,
+                        item_title=purchase.book_title,
+                        category=category_label,
+                        amount_paid=float(purchase.amount_paid or 0.0),
+                        reference=short_ref,
+                        extra_details=extra,
+                    )
+                except Exception:
+                    pass
+
+            if purchase.phone_number:
+                try:
+                    send_purchase_sms(
+                        phone_number=purchase.phone_number,
+                        customer_name=customer.fullname if customer else "Mteja",
+                        item_title=purchase.book_title,
+                        category=category_label,
+                        amount_paid=float(purchase.amount_paid or 0.0),
+                        reference=short_ref[:10],
+                    )
+                except Exception:
+                    pass
+
+        elif is_failed and purchase.status == "pending":
+            purchase.status = "failed"
+            session.add(purchase)
+            session.commit()
+
+    return JSONResponse({"status": "success"}, status_code=200)
