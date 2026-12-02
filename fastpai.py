@@ -262,13 +262,24 @@ def checkout_product(request: Request, product_id: int):
             )
         ).all()
 
+        # Sort highest payer first so #1 Super VIP sits at the very top
+        vip_purchases.sort(key=lambda x: float(x.amount_paid or 0), reverse=True)
+
         supporters = []
-        for vp in vip_purchases[-10:]:
+        for idx, vp in enumerate(vip_purchases[:10], start=1):
             fan = session.get(Customer, vp.customer_id)
+            amt = float(vp.amount_paid or 0)
+            fan_name = fan.fullname if (fan and fan.fullname) else "VIP Fan"
+            default_avatar = f"https://ui-avatars.com/api/?name={fan_name.replace(' ', '+')}&background=f1c40f&color=1a252f&bold=true"
             supporters.append({
-                "name": fan.fullname if fan else "VIP Fan",
-                "icon": "👑" if vp.supporter_tier == "Executive Producer" else "⭐",
+                "rank": idx,
+                "name": fan_name,
+                "avatar": (fan.avatar_url if (fan and getattr(fan, "avatar_url", None)) else default_avatar),
+                "amount": f"{amt:,.0f}",
+                "icon": "👑" if idx == 1 else ("🥈" if idx == 2 else ("🥉" if idx == 3 else "⭐")),
             })
+
+        top_vip_amount = float(vip_purchases[0].amount_paid or 0) if vip_purchases else 0
 
         return templates.TemplateResponse(
             request=request,
@@ -283,9 +294,9 @@ def checkout_product(request: Request, product_id: int):
                 "exec_price": base_price * 5,
                 "is_media_tiered": p.category == "Media" and base_price > 0,
                 "supporters": supporters,
+                "top_vip_amount": top_vip_amount,
             },
         )
-
 
 @app.get("/my-library", response_class=HTMLResponse)
 def my_library(request: Request):
@@ -440,6 +451,27 @@ def download_purchased_media(request: Request, purchase_id: int):
 
         if "res.cloudinary.com" in file_url and "/upload/" in file_url and "fl_attachment" not in file_url:
             download_url = file_url.replace("/upload/", "/upload/fl_attachment/", 1)
+            
+@app.post("/update-customer-avatar")
+def update_customer_avatar(request: Request, avatar: UploadFile = File(...)):
+    customer_email = get_signed_cookie(request, "customer_email")
+    if not customer_email:
+        return RedirectResponse(url="/customer-login?next=/my-library", status_code=303)
+
+    if avatar and avatar.filename:
+        up = cloudinary.uploader.upload(avatar.file, folder="gophigo_avatars", resource_type="image")
+        url = up.get("secure_url")
+        if url:
+            with Session(engine) as session:
+                c = session.exec(select(Customer).where(Customer.email == customer_email)).first()
+                if c:
+                    c.avatar_url = url
+                    session.add(c)
+                    session.commit()
+
+    return RedirectResponse(url="/my-library", status_code=303)            
+
+            
             return RedirectResponse(url=download_url, status_code=302)
 
         return RedirectResponse(url=file_url, status_code=302) 
