@@ -55,6 +55,7 @@ def run_safe_schema_migrations() -> None:
         "ALTER TABLE purchase ADD COLUMN room_id INTEGER;",
         "ALTER TABLE purchase ADD COLUMN check_in_date VARCHAR;",
         "ALTER TABLE purchase ADD COLUMN nights INTEGER DEFAULT 1;",
+        "ALTER TABLE customer ADD COLUMN avatar_url VARCHAR;",
         "ALTER TABLE purchase ADD COLUMN rooms_booked INTEGER DEFAULT 1;",
     ]
 
