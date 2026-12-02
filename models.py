@@ -74,7 +74,7 @@ class Customer(SQLModel, table=True):
     email: str
     password: str
     reset_token: Optional[str] = Field(default=None)
-
+    avatar_url: Optional[str] = None
 
 class Purchase(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
