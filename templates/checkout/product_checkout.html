@@ -11,7 +11,7 @@
         background: white;
         padding: 28px 24px;
         border-radius: 12px;
-        max-width: 460px;
+        max-width: 480px;
         margin: 0 auto;
         text-align: center;
         box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
@@ -25,24 +25,47 @@
         border-radius: 8px;
         display: block;
     }
-    .supporters-box {
-        margin: 16px 0;
-        padding: 12px;
-        background: #fafafa;
-        border: 1px solid #eee;
-        border-radius: 8px;
+    .leaderboard-box {
+        margin: 18px 0;
+        padding: 14px;
+        background: linear-gradient(135deg, #1a252f, #2c3e50);
+        color: white;
+        border-radius: 12px;
         text-align: left;
     }
-    .supporter-badge {
-        display: inline-block;
-        background: #fff8e1;
-        border: 1px solid #f1c40f;
-        color: #7f6000;
-        padding: 4px 10px;
-        border-radius: 20px;
-        font-size: 12px;
-        font-weight: 600;
-        margin: 3px 4px 3px 0;
+    .king-card {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        background: rgba(241, 196, 15, 0.16);
+        border: 1.5px solid #f1c40f;
+        padding: 10px 12px;
+        border-radius: 10px;
+        margin-bottom: 10px;
+    }
+    .king-avatar {
+        width: 52px;
+        height: 52px;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 2px solid #f1c40f;
+        flex-shrink: 0;
+    }
+    .runner-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 6px 4px;
+        border-bottom: 1px solid rgba(255,255,255,0.08);
+        font-size: 12.5px;
+    }
+    .runner-avatar {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        object-fit: cover;
+        margin-right: 8px;
+        vertical-align: middle;
     }
     .form-group { margin-bottom: 15px; text-align: left; }
     .form-label { display: block; font-weight: 600; font-size: 13.5px; color: #2c3e50; margin-bottom: 6px; }
@@ -87,30 +110,67 @@
         </p>
         {% endif %}
 
-        {% if supporters %}
-        <div class="supporters-box">
-            <div style="font-size: 12px; font-weight: 700; color: #2c3e50; margin-bottom: 6px;">Top Supporters Wall</div>
-            {% for sup in supporters %}
-            <span class="supporter-badge">{{ sup.icon }} {{ sup.name }}</span>
-            {% endfor %}
+        <!-- Live Super VIP Leaderboard -->
+        <div class="leaderboard-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <span style="font-size:13px; font-weight:700; color:#f1c40f;">🏆 Live Super VIP Leaderboard</span>
+                <span style="font-size:11px; color:#bdc3c7;">Public Wall</span>
+            </div>
+
+            {% if supporters %}
+                {% set king = supporters[0] %}
+                <div class="king-card">
+                    <img src="{{ king.avatar }}" alt="{{ king.name }}" class="king-avatar">
+                    <div style="flex:1;">
+                        <div style="font-size:11px; color:#f1c40f; font-weight:700;">👑 #1 SUPER VIP</div>
+                        <div style="font-size:15px; font-weight:700; color:white;">{{ king.name }}</div>
+                        <div style="font-size:12.5px; color:#2ecc71; font-weight:700;">TZS {{ king.amount }}</div>
+                    </div>
+                </div>
+
+                {% for sup in supporters[1:] %}
+                <div class="runner-row">
+                    <div>
+                        <img src="{{ sup.avatar }}" alt="{{ sup.name }}" class="runner-avatar">
+                        <span>{{ sup.icon }} <strong>#{{ sup.rank }}</strong> {{ sup.name }}</span>
+                    </div>
+                    <span style="color:#f1c40f; font-weight:700;">TZS {{ sup.amount }}</span>
+                </div>
+                {% endfor %}
+            {% else %}
+                <p style="font-size:12.5px; color:#ecf0f1; margin:4px 0;">
+                    No Super VIP yet! Be the <strong>#1 Super VIP</strong> (from TZS 10,000+) and get your photo &amp; name pinned at the top!
+                </p>
+            {% endif %}
         </div>
-        {% endif %}
 
         <form action="/pay-product/{{ product.id }}" method="POST" style="margin-top: 18px;">
-            {% if is_media_tiered %}
+            {% if base_price > 0 %}
             <div class="form-group">
-                <label class="form-label" for="tierSelect">Choose Access Tier:</label>
+                <label class="form-label" for="tierSelect">Choose Access / Super VIP Status:</label>
                 <select name="supporter_tier" id="tierSelect" onchange="updatePayBtn()" class="form-control">
                     <option value="Standard" data-amount="{{ base_price|int }}">
                         Standard Access — TZS {{ "{:,.0f}".format(base_price) }}
                     </option>
                     <option value="VIP Supporter" data-amount="{{ vip_price|int }}">
-                        ⭐ VIP Supporter (Wall Shoutout) — TZS {{ "{:,.0f}".format(vip_price) }}
+                        ⭐ VIP Supporter — TZS {{ "{:,.0f}".format(vip_price) }}
                     </option>
                     <option value="Executive Producer" data-amount="{{ exec_price|int }}">
-                        👑 Executive Producer (Gold Credit) — TZS {{ "{:,.0f}".format(exec_price) }}
+                        👑 Executive Producer — TZS {{ "{:,.0f}".format(exec_price) }}
+                    </option>
+                    <option value="Super VIP" data-amount="{{ (top_vip_amount + 5000)|int if top_vip_amount >= 10000 else 10000 }}">
+                        🔥 Custom Super VIP (Claim #1 Throne — Min TZS 10,000+)
                     </option>
                 </select>
+            </div>
+
+            <div class="form-group" id="customVipGroup" style="display:none;">
+                <label class="form-label" for="customAmountInput">
+                    Enter Your Super VIP Amount (TZS){% if top_vip_amount > 0 %} — Current #1 is {{ "{:,.0f}".format(top_vip_amount) }} TZS{% endif %}:
+                </label>
+                <input type="number" name="custom_vip_amount" id="customAmountInput" min="10000" step="1000"
+                       value="{{ (top_vip_amount + 5000)|int if top_vip_amount >= 10000 else 10000 }}"
+                       oninput="updatePayBtn()" class="form-control">
             </div>
             {% else %}
             <input type="hidden" name="supporter_tier" value="Standard">
@@ -120,33 +180,43 @@
                 <label class="form-label" for="phoneInput">Mobile Money Number (M-Pesa / Tigo / Airtel / Halopesa):</label>
                 <input type="tel" id="phoneInput" name="phone" placeholder="e.g. 0754123456" required class="form-control">
             </div>
-            
+
             <div class="form-group">
                 <label class="form-label" for="promoCode">Promo / Coupon Code (Optional):</label>
                 <input type="text" name="promo_code" id="promoCode" class="form-control" placeholder="e.g. SIMBA20" style="text-transform: uppercase;">
             </div>
-            
+
             <button id="paySubmitBtn" type="submit" class="btn-pay-submit">
                 Pay {{ "{:,.0f}".format(base_price) }} TZS via Mobile Money
             </button>
         </form>
 
-        <p style="margin-top: 14px; font-size: 12px; color: #7f8c8d;">    
+        <p style="margin-top: 14px; font-size: 12px; color: #7f8c8d;">
             You will receive an instant USSD push prompt on your phone to confirm payment.
         </p>
         <div style="margin-top:14px; text-align:center;">
             <a href="/reviews/{{ product.id }}" style="color:#1d6fa5; font-size:13px; font-weight:600; text-decoration:none;">⭐ Read or Write Verified Buyer Reviews</a>
         </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block extra_scripts %}
-{% if is_media_tiered %}
 <script>
     function updatePayBtn() {
         const sel = document.getElementById('tierSelect');
-        const amt = Number(sel.options[sel.selectedIndex].getAttribute('data-amount')).toLocaleString();
-        document.getElementById('paySubmitBtn').innerText = 'Pay ' + amt + ' TZS via Mobile Money';
+        if (!sel) return;
+        const customGroup = document.getElementById('customVipGroup');
+        const customInput = document.getElementById('customAmountInput');
+        let amt = 0;
+        if (sel.value === 'Super VIP') {
+            customGroup.style.display = 'block';
+            amt = Number(customInput.value || 10000);
+        } else {
+            customGroup.style.display = 'none';
+            amt = Number(sel.options[sel.selectedIndex].getAttribute('data-amount'));
+        }
+        document.getElementById('paySubmitBtn').innerText = 'Pay ' + amt.toLocaleString() + ' TZS via Mobile Money';
     }
 </script>
-{% endif %}
 {% endblock %}
