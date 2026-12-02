@@ -142,6 +142,9 @@ def process_payment_product(
             final_amount = base_price * 2.0
         else:
             final_amount = base_price
+        partner_share, gophigo_fee = calculate_zero_custody_split(p.category, final_amount)
+        author = session.get(Author, p.author_id)
+        partner_phone = _normalize_tz_phone(author.phone) if (author and author.phone) else ""
 
 @router.get("/shipping-address/{author_id}", response_class=HTMLResponse)
 def shipping_address_form(request: Request, author_id: int):
