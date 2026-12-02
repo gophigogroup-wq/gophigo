@@ -124,7 +124,7 @@ def process_payment_product(
         return RedirectResponse(url=f"/customer-login?next=/checkout-product/{product_id}", status_code=303)
 
     with Session(engine) as session:
-        c = session.exec(select(Customer).where(Customer.email == customer_email)).first()
+        c = session.exec(select(Customer).where(Customer.email == customer_email)).first() 
         p = session.get(Product, product_id)
 
         if not p or not c:
