@@ -1,7 +1,7 @@
 import base64
 from io import BytesIO
 import os
-import cloudinary
+import cloudinary 
 import cloudinary.uploader
 import qrcode
 from fastapi import FastAPI, Request, Form, File, UploadFile
