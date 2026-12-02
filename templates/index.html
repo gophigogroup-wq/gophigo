@@ -140,4 +140,102 @@
 <div style="max-width: 720px; margin: 0 auto 16px auto; background: white; padding: 14px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.06);">
     <form action="/" method="GET" style="display: flex; gap: 10px; flex-wrap: wrap; width: 100%;">
         <input type="hidden" name="category" value="Hotel">
-        <select name="region" onchange="this.form.district.value=''; this.form.submit();" style="flex: 1; min-width: 180px; padding: 9px; border-radius: 6
+        <select name="region" onchange="this.form.district.value=''; this.form.submit();" style="flex: 1; min-width: 180px; padding: 9px; border-radius: 6px; border: 1px solid #ccc;">
+            <option value="">All 31 Regions (Select Region)</option>
+            {% for r in regions %}
+            <option value="{{ r }}" {{ 'selected' if region == r else '' }}>{{ r }}</option>
+            {% endfor %}
+        </select>
+        <select name="district" onchange="this.form.submit();" style="flex: 1; min-width: 180px; padding: 9px; border-radius: 6px; border: 1px solid #ccc;">
+            <option value="">All Districts (Select District)</option>
+            {% for d in districts %}
+            <option value="{{ d }}" {{ 'selected' if district == d else '' }}>{{ d }}</option>
+            {% endfor %}
+        </select>
+    </form>
+</div>
+{% endif %}
+
+<div class="book-grid">
+    {% if not cards %}
+        <p style="text-align: center; grid-column: 1 / -1; color: #7f8c8d; padding: 40px 0;">No products found in this category.</p>
+    {% else %}
+        {% for item in cards %}
+        <div class="book-card">
+            <div>
+                <img src="{{ item.cover_image }}" alt="{{ item.title }}" class="cover-thumb">
+                <h3 class="book-title" title="{{ item.title }}">{{ item.title }}</h3>
+                <p class="book-author">{{ item.author_name }}</p>
+                <p style="color: #f39c12; margin: 2px 0 4px 0; font-size: 11.5px;">{{ item.stars }}</p>
+
+                {% if item.top_vip %}
+                <div class="vip-king-pill" title="#1 Super VIP Supporter">
+                    <img src="{{ item.top_vip.avatar }}" alt="{{ item.top_vip.name }}">
+                    <div class="vip-king-text">
+                        <span class="vip-king-name">👑 {{ item.top_vip.name }}</span>
+                        <span class="vip-king-amt">#1 Super VIP • TZS {{ item.top_vip.amount }}</span>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+
+            <div>
+                {% if item.trailer_url %}
+                <button type="button" class="btn-preview"
+                        data-url="{{ item.trailer_url }}" data-title="{{ item.title }}"
+                        onclick="openPreview(this.dataset.url, this.dataset.title)">
+                    ▶ Preview Hook
+                </button>
+                {% endif %}
+
+                <div class="card-footer-row">
+                    <span style="background: #eef2f7; color: #2c3e50; padding: 3px 8px; border-radius: 16px; font-size: 10px; text-align: left; max-width: 48%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                        {{ item.extra_info }}
+                    </span>
+
+                    {% if item.category == "Hotel" %}
+                    <a href="/hotel/{{ item.id }}" class="btn-buy" style="background: #2ecc71;">View Rooms</a>
+                    {% else %}
+                    <a href="/checkout-product/{{ item.id }}" class="btn-buy" style="background: #3498db;">
+                        Buy ({{ item.price_display }})
+                    </a>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    {% endif %}
+</div>
+
+<!-- Media Trailer Preview Modal -->
+<div id="previewModal" class="modal-backdrop" onclick="if(event.target===this) closePreview();">
+    <div class="modal-box">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+            <h3 id="previewTitle" style="margin: 0; font-size: 18px;">Preview</h3>
+            <button type="button" onclick="closePreview()" style="background: #e74c3c; color: white; border: none; border-radius: 6px; padding: 6px 12px; cursor: pointer; font-weight: bold;">Close</button>
+        </div>
+        <div id="previewContainer"></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    function openPreview(url, title) {
+        document.getElementById('previewTitle').textContent = title;
+        const container = document.getElementById('previewContainer');
+        const isAudio = /\.(mp3|wav|m4a|ogg)(\?|$)/i.test(url);
+        if (isAudio) {
+            container.innerHTML = '<audio controls autoplay style="width:100%; margin:15px 0;"><source src="' + url + '"></audio>';
+        } else {
+            container.innerHTML = '<video controls autoplay style="width:100%; max-height:400px; border-radius:8px;"><source src="' + url + '"></video>';
+        }
+        document.getElementById('previewModal').style.display = 'flex';
+    }
+
+    function closePreview() {
+        document.getElementById('previewContainer').innerHTML = '';
+        document.getElementById('previewModal').style.display = 'none';
+    }
+</script>
+{% endblock %}
