@@ -534,3 +534,22 @@ def update_customer_avatar(request: Request, avatar: UploadFile = File(...)):
                     session.commit()
 
     return RedirectResponse(url="/my-library", status_code=303)
+@app.get("/.well-known/assetlinks.json")
+def android_asset_links():
+    sha256_fp = os.environ.get(
+        "ANDROID_SHA256_FINGERPRINT",
+        "REPLACE_WITH_YOUR_PLAY_CONSOLE_SHA256_FINGERPRINT",
+    )
+    return JSONResponse(
+        content=[
+            {
+                "relation": ["delegate_permission/common.handle_all_urls"],
+                "target": {
+                    "namespace": "android_app",
+                    "package_name": "tz.co.gophigo.app",
+                    "sha256_cert_fingerprints": [sha256_fp],
+                },
+            }
+        ],
+        media_type="application/json",
+    )
