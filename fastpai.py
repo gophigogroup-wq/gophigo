@@ -472,7 +472,7 @@ def update_customer_avatar(request: Request, avatar: UploadFile = File(...)):
     return RedirectResponse(url="/my-library", status_code=303)            
 
             
-        return RedirectResponse(url=download_url, status_code=302)
+    return RedirectResponse(url=download_url, status_code=302)
 
-        return RedirectResponse(url=file_url, status_code=302) 
-        return res
+    return RedirectResponse(url=file_url, status_code=302) 
+    return res
