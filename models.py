@@ -149,3 +149,11 @@ class PromoCode(SQLModel, table=True):
     used_count: int = Field(default=0)
     is_active: bool = Field(default=True)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+class BusRoute(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    bus_company: str  # e.g. "Abood Bus Service", "Musoma Express"
+    origin: str       # e.g. "Kigoma", "Dar es Salaam"
+    destination: str  # e.g. "Dar es Salaam", "Mwanza"
+    fare: float       # e.g. 50000.0
+    departure_time: Optional[str] = "06:00 AM"
+    is_active: bool = True
