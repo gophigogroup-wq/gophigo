@@ -551,3 +551,30 @@ def android_asset_links():
         ],
         media_type="application/json",
     )
+@app.get("/privacy", response_class=HTMLResponse)
+def privacy_policy(request: Request):
+    return f"""
+    <html>
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Privacy Policy — Gophigo Store</title>
+    </head>
+    <body style="font-family: Poppins, Arial, sans-serif; background: #f4f6f9; margin: 0; color: #2c3e50;">
+        {get_navbar(request)}
+        <div style="max-width: 800px; margin: 30px auto; background: white; padding: 28px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); line-height: 1.7;">
+            <h1 style="margin-top: 0;">Privacy Policy — Gophigo Store</h1>
+            <p><strong>Effective Date:</strong> December 2026</p>
+            <p>Gophigo Store ("we", "our", or "us"), operated from P.O. Box 36282, Dar es Salaam, Tanzania (<code>www.gophigo.co.tz</code>), respects your privacy and protects your personal data.</p>
+            <h3>1. Information We Collect</h3>
+            <p>When you create an account, purchase digital content, book hotels, or buy bus tickets, we collect your name, email address, phone number (for mobile-money checkout and SMS ticket delivery), and optional profile avatar.</p>
+            <h3>2. How We Use Information</h3>
+            <p>We use your information strictly to process mobile-money payments, deliver purchased eBooks, newspapers, media, and tickets to your Gophigo Library, and settle creator/partner payouts.</p>
+            <h3>3. Payments & Data Security</h3>
+            <p>Mobile-money transactions are processed securely through licensed payment gateways (Snippe). We never store your mobile-money PIN. All traffic is encrypted via HTTPS.</p>
+            <h3>4. Account & Data Deletion</h3>
+            <p>You may request deletion of your account and personal data at any time by emailing <strong>support@gophigo.co.tz</strong> or contacting us via our platform.</p>
+        </div>
+        {FOOTER}
+    </body>
+    </html>
+    """
