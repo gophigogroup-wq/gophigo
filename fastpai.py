@@ -120,7 +120,7 @@ with Session(engine) as session:
                 )
             )
         session.commit()
- except Exception as e:
+   except Exception as e:
          session.rollback()
          print(f"VIP lookup error: {e}")
 
