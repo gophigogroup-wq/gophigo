@@ -103,7 +103,6 @@ with engine.begin() as conn:
             conn.execute(text(stmt))
         except Exception as e:
             print(f"Column migration notice: {e}")
-
 with Session(engine) as session:
     if not session.exec(select(Product)).first():
         for a in session.exec(select(Author)).all():
@@ -117,11 +116,9 @@ with Session(engine) as session:
                     file_url=a.pdf_file,
                     product_code=a.book_id or f"GOP-2026-{a.id:04d}",
                     status=a.book_status or "Approved",
-          except Exception as e:
-              session.rollback()
-              print(f"VIP lookup error: {e}")
-                 )
+                )
             )
+        session.commit()
     
 FOOTER = '<footer style="background-color: #2c3e50; color: white; text-align: center; padding: 20px; margin-top: 50px; font-family: Poppins, Arial, sans-serif;"><p>&copy; 2026 Gophigo Store. All rights reserved.</p></footer>'
 
@@ -285,6 +282,7 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
                         "amount": f"{float(getattr(king_purchase, 'amount_paid', 0) or 0):,.0f}",
                     }
             except Exception as e:
+                session.rollback()
                 print("VIP lookup error:", e)
 
             if p.category == "Manual":
