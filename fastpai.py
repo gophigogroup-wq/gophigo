@@ -23,6 +23,7 @@ from routers.hospitality import router as hospitality_router
 from routers.payments import router as payments_router
 from routers.staff import router as staff_router
 from security import get_signed_cookie
+from sqlalchemy import text
 from routers.payouts import router as payouts_router
 from routers.analytics import router as analytics_router
 from routers.promotions import router as promotions_router
@@ -86,6 +87,22 @@ TZ_REGIONS_DISTRICTS = {
 
 run_safe_schema_migrations()
 SQLModel.metadata.create_all(engine)
+with engine.begin() as conn:
+    alter_statements = [
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS gophigo_fee FLOAT DEFAULT 0.0;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS partner_share FLOAT DEFAULT 0.0;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS payout_status VARCHAR DEFAULT 'pending';",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS payout_ref VARCHAR;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS room_id INTEGER;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS check_in_date VARCHAR;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS nights INTEGER DEFAULT 1;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS rooms_booked INTEGER DEFAULT 1;"
+    ]
+    for stmt in alter_statements:
+        try:
+            conn.execute(text(stmt))
+        except Exception as e:
+            print(f"Column migration notice: {e}")
 
 with Session(engine) as session:
     if not session.exec(select(Product)).first():
@@ -103,6 +120,9 @@ with Session(engine) as session:
                 )
             )
         session.commit()
+ except Exception as e:
+         session.rollback()
+         print(f"VIP lookup error: {e}")
 
 FOOTER = '<footer style="background-color: #2c3e50; color: white; text-align: center; padding: 20px; margin-top: 50px; font-family: Poppins, Arial, sans-serif;"><p>&copy; 2026 Gophigo Store. All rights reserved.</p></footer>'
 
