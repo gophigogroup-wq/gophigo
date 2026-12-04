@@ -117,10 +117,10 @@ with Session(engine) as session:
                     file_url=a.pdf_file,
                     product_code=a.book_id or f"GOP-2026-{a.id:04d}",
                     status=a.book_status or "Approved",
-        except Exception as e:
+          except Exception as e:
               session.rollback()
               print(f"VIP lookup error: {e}")
-                )
+                 )
             )
     
 FOOTER = '<footer style="background-color: #2c3e50; color: white; text-align: center; padding: 20px; margin-top: 50px; font-family: Poppins, Arial, sans-serif;"><p>&copy; 2026 Gophigo Store. All rights reserved.</p></footer>'
