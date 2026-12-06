@@ -264,10 +264,11 @@ def process_payment_product(
                 data = response.json()
                 snippe_ref = data.get("data", {}).get("reference")
                 if snippe_ref:
-                    purchase.snippe_ref = snippe_ref
-                    session.add(purchase)
+                    inst.reference = snippe_ref
+                    session.add(inst)
                     session.commit()
-
+                    installment_ref = snippe_ref
+                    
                 payment_url = data.get("data", {}).get("checkout_url") or data.get("data", {}).get("payment_url")
                 if payment_url:
                     return RedirectResponse(url=payment_url, status_code=303)
