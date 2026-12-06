@@ -27,7 +27,13 @@ from sqlalchemy import text
 from routers.payouts import router as payouts_router
 from routers.analytics import router as analytics_router
 from routers.promotions import router as promotions_router
-
+from datetime import datetime, date
+from typing import Optional
+from sqlmodel import SQLModel, Field
+import random
+from fastapi import Request, Form, Depends
+from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlmodel import Session, select
 
 app = FastAPI(title="Gophigo Platform")
 templates = Jinja2Templates(directory="templates")
@@ -84,8 +90,59 @@ TZ_REGIONS_DISTRICTS = {
     "Unguja Kaskazini": ["Kaskazini A", "Kaskazini B"],
     "Unguja Kusini": ["Kati", "Kusini"],
 }
-
 run_safe_schema_migrations()
+class LipaPolepoleEvent(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    organizer_id: int = Field(index=True)
+    title: str                                  # Mfano: Zanzibar VIP Yacht Cruise 2027
+    category: str = Field(default="Vacation")   # Cruise, Vacation, Concert, Football
+    location: str
+    total_price: float                          # Bei kamili (mfano 600,000)
+    min_deposit_pct: float = Field(default=20.0) # Malipo ya awali (%)
+    min_installment: float = Field(default=10000.0)
+    cover_image: Optional[str] = None
+    description: Optional[str] = None
+    is_active: bool = Field(default=True)
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+class LipaPolepoleCohort(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    event_id: int = Field(index=True)
+    cohort_name: str                            # Mfano: "Msimu wa Machi 2027"
+    event_date: date                            # Tarehe halisi ya tukio
+    cutoff_days: int = Field(default=14)        # Siku za mwisho kukamilisha 100%
+    capacity: int = Field(default=100)
+    confirmed_count: int = Field(default=0)
+    sequence_order: int = Field(default=1)      # 1=Machi, 2=Juni, 3=Julai, 4=Desemba
+    is_open: bool = Field(default=True)
+
+class LipaPolepolePlan(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    plan_code: str = Field(unique=True, index=True)  # Mfano: LPP-8924 (kwa Web & USSD)
+    user_id: Optional[int] = Field(default=None, index=True)
+    customer_name: str
+    phone_number: str = Field(index=True)
+    event_id: int = Field(index=True)
+    cohort_id: int = Field(index=True)
+    target_amount: float
+    amount_paid: float = Field(default=0.0)
+    status: str = Field(default="active")       # active, completed, rolled_over, redeemed
+    rollover_count: int = Field(default=0)
+    ticket_code: Optional[str] = None           # Inafunguka akifika 100%
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=datetime.utcnow)
+
+class LipaPolepoleInstallment(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    plan_id: int = Field(index=True)
+    reference: str = Field(unique=True, index=True)
+    amount: float
+    gophigo_fee: float = Field(default=0.0)     # 5% ya Gophigo
+    organizer_share: float = Field(default=0.0) # 95% ya Mwandaaji
+    channel: str = Field(default="WEB")         # WEB au USSD
+    status: str = Field(default="pending")      # pending, paid
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
 SQLModel.metadata.create_all(engine)
 with engine.begin() as conn:
     alter_statements = [
@@ -595,3 +652,92 @@ def privacy_policy(request: Request):
     </body>
     </html>
     """
+def generate_plan_code() -> str:
+    return f"LPP-{random.randint(1000, 9999)}"
+
+def process_auto_rollovers(session: Session) -> int:
+    """Inahamisha wateja ambao hawajamaliza 100% kabla ya cutoff_days kwenda cohort inayofuata."""
+    today = date.today()
+    moved = 0
+    active_plans = session.exec(
+        select(LipaPolepolePlan).where(LipaPolepolePlan.status == "active")
+    ).all()
+
+    for plan in active_plans:
+        if plan.amount_paid >= plan.target_amount:
+            plan.status = "completed"
+            if not plan.ticket_code:
+                plan.ticket_code = f"VIP-{random.randint(100000, 999999)}"
+            session.add(plan)
+            continue
+
+        current_cohort = session.get(LipaPolepoleCohort, plan.cohort_id)
+        if not current_cohort:
+            continue
+
+        days_left = (current_cohort.event_date - today).days
+        if days_left <= current_cohort.cutoff_days:
+            next_cohort = session.exec(
+                select(LipaPolepoleCohort)
+                .where(
+                    LipaPolepoleCohort.event_id == plan.event_id,
+                    LipaPolepoleCohort.event_date > current_cohort.event_date,
+                    LipaPolepoleCohort.is_open == True,
+                )
+                .order_by(LipaPolepoleCohort.event_date.asc())
+            ).first()
+
+            if next_cohort:
+                plan.cohort_id = next_cohort.id
+                plan.rollover_count += 1
+                plan.updated_at = datetime.utcnow()
+                session.add(plan)
+                moved += 1
+
+    if moved > 0:
+        session.commit()
+    return moved
+
+@app.get("/lipapolepole", response_class=HTMLResponse)
+def lipapolepole_home(request: Request, session: Session = Depends(get_session)):
+    process_auto_rollovers(session)
+    events = session.exec(
+        select(LipaPolepoleEvent).where(LipaPolepoleEvent.is_active == True)
+    ).all()
+    cohorts = session.exec(
+        select(LipaPolepoleCohort).where(LipaPolepoleCohort.is_open == True)
+        .order_by(LipaPolepoleCohort.event_date.asc())
+    ).all()
+    return templates.TemplateResponse(
+        "lipapolepole.html",
+        {"request": request, "events": events, "cohorts": cohorts},
+    )
+
+@app.post("/lipapolepole/start")
+def start_lipapolepole_plan(
+    customer_name: str = Form(...),
+    phone_number: str = Form(...),
+    event_id: int = Form(...),
+    cohort_id: int = Form(...),
+    initial_amount: float = Form(...),
+    session: Session = Depends(get_session),
+):
+    event = session.get(LipaPolepoleEvent, event_id)
+    if not event:
+        return RedirectResponse("/lipapolepole?error=event_not_found", status_code=303)
+
+    code = generate_plan_code()
+    plan = LipaPolepolePlan(
+        plan_code=code,
+        customer_name=customer_name.strip(),
+        phone_number=phone_number.strip(),
+        event_id=event.id,
+        cohort_id=cohort_id,
+        target_amount=event.total_price,
+        amount_paid=0.0,
+    )
+    session.add(plan)
+    session.commit()
+    session.refresh(plan)
+    # Hapa itaunganishwa na Snippe STK Push kwa malipo ya awali (initial_amount)
+    return RedirectResponse(f"/lipapolepole/plan/{plan.plan_code}?pay={initial_amount}", status_code=303)
