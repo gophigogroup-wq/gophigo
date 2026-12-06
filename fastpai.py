@@ -1065,7 +1065,7 @@ def admin_confirm_pending_lpp(request: Request):
         session.commit()
 
     return RedirectResponse("/admin/lipapolepole", status_code=303)
-        return HTMLResponse(
+    return HTMLResponse(
             f"{get_navbar(request)}<div style='max-width:600px; margin:50px auto; background:white; padding:25px; border-radius:10px;'><h2>Hitilafu Wakati wa Kuhifadhi</h2><p style='color:#e74c3c;'>{e}</p><a href='/admin/lipapolepole'>Rudi Nyuma</a></div>{FOOTER}",
             status_code=500,
         )
