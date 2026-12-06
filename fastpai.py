@@ -1038,6 +1038,30 @@ def admin_lipapolepole_create(
         return RedirectResponse("/admin/lipapolepole", status_code=303)
     except Exception as e:
         print("LipaPolepole Create Error:", e)
+@app.post("/admin/lipapolepole/confirm-all-pending")
+def admin_confirm_pending_lpp(request: Request):
+    if get_signed_cookie(request, "admin_session") != "true":
+        return RedirectResponse("/admin-login", status_code=303)
+
+    with Session(engine) as session:
+        pending_list = session.exec(
+            select(LipaPolepoleInstallment).where(LipaPolepoleInstallment.status == "pending")
+        ).all()
+        for inst in pending_list:
+            inst.status = "paid"
+            session.add(inst)
+            plan = session.get(LipaPolepolePlan, inst.plan_id)
+            if plan:
+                plan.amount_paid = round(float(plan.amount_paid) + float(inst.amount), 2)
+                plan.updated_at = datetime.now(timezone.utc)
+                if plan.amount_paid >= plan.target_amount:
+                    plan.status = "completed"
+                    if not plan.ticket_code:
+                        plan.ticket_code = f"VIP-{random.randint(100000, 999999)}"
+                session.add(plan)
+        session.commit()
+
+    return RedirectResponse("/admin/lipapolepole", status_code=303)
         return HTMLResponse(
             f"{get_navbar(request)}<div style='max-width:600px; margin:50px auto; background:white; padding:25px; border-radius:10px;'><h2>Hitilafu Wakati wa Kuhifadhi</h2><p style='color:#e74c3c;'>{e}</p><a href='/admin/lipapolepole'>Rudi Nyuma</a></div>{FOOTER}",
             status_code=500,
