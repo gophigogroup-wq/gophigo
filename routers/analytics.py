@@ -201,21 +201,19 @@ def admin_analytics_page(request: Request):
     if get_signed_cookie(request, "admin_session") != "true":
         return RedirectResponse(url="/admin-login", status_code=303)
 
-    from fastpai import LipaPolepoleInstallment
+    from fastpai import LipaPolepoleInstallment, LipaPolepolePlan
 
     with Session(engine) as session:
         purchases = session.exec(select(Purchase).order_by(Purchase.id.desc())).all()
         paid_orders = [p for p in purchases if _is_paid(p)]
-        lpp_installments = session.exec(select(LipaPolepoleInstallment).order_by(LipaPolepoleInstallment.id.desc())).all()
+        payouts = session.exec(select(PayoutRequest)).all()
+
+        lpp_installments = session.exec(select(LipaPolepoleInstallment)).all()
         paid_lpp = [
             inst for inst in lpp_installments
             if str(getattr(inst, "status", "") or "").lower() in ["paid", "completed", "success"]
         ]
-        pending_lpp_total = sum(
-            float(inst.amount or 0.0) for inst in lpp_installments
-            if str(getattr(inst, "status", "") or "").lower() == "pending"
-        )       
-        payouts = session.exec(select(PayoutRequest)).all()
+        lpp_plans = session.exec(select(LipaPolepolePlan)).all()
 
         gross_gmv = 0.0
         affiliate_total = 0.0
@@ -248,18 +246,32 @@ def admin_analytics_page(request: Request):
             by_vertical[cat]["gmv"] += amt
             by_vertical[cat]["platform"] += p_share
 
-        for inst in paid_lpp:
-            amt = float(inst.amount or 0.0)
-            p_share = float(getattr(inst, "gophigo_fee", 0.0) or round(amt * 0.05, 2))
-            c_share = float(getattr(inst, "organizer_share", 0.0) or round(amt - p_share, 2))
+        if paid_lpp:
+            for inst in paid_lpp:
+                amt = float(inst.amount or 0.0)
+                p_share = float(getattr(inst, "gophigo_fee", 0.0) or round(amt * 0.05, 2))
+                c_share = float(getattr(inst, "organizer_share", 0.0) or round(amt - p_share, 2))
 
-            gross_gmv += amt
-            creator_total += c_share
-            platform_net += p_share
+                gross_gmv += amt
+                creator_total += c_share
+                platform_net += p_share
 
-            by_vertical["LipaPolepole"]["count"] += 1
-            by_vertical["LipaPolepole"]["gmv"] += amt
-            by_vertical["LipaPolepole"]["platform"] += p_share
+                by_vertical["LipaPolepole"]["count"] += 1
+                by_vertical["LipaPolepole"]["gmv"] += amt
+                by_vertical["LipaPolepole"]["platform"] += p_share
+        else:
+            # Fallback iwapo malipo yameingia kwenye Plan lakini installment haikusajiliwa
+            for pl in lpp_plans:
+                amt = float(getattr(pl, "amount_paid", 0.0) or 0.0)
+                if amt > 0:
+                    p_share = round(amt * 0.05, 2)
+                    c_share = round(amt - p_share, 2)
+                    gross_gmv += amt
+                    creator_total += c_share
+                    platform_net += p_share
+                    by_vertical["LipaPolepole"]["count"] += 1
+                    by_vertical["LipaPolepole"]["gmv"] += amt
+                    by_vertical["LipaPolepole"]["platform"] += p_share
 
         settled_payouts = sum(r.amount for r in payouts if r.status == "Paid")
 
@@ -299,7 +311,7 @@ def admin_analytics_page(request: Request):
                             <h2 style="margin:6px 0 0; color:#2c3e50;">{gross_gmv:,.0f} TZS</h2>
                         </div>
                         <div style="background:white; padding:18px; border-radius:10px; border-left:5px solid #2ecc71; box-shadow:0 3px 10px rgba(0,0,0,0.05);">
-                            <small style="color:#7f8c8d; font-weight:600;">Gophigo Retained Margin</small>
+                            <small style="color:#7f8c8d; font-weight:600;">GOPHIGO Retained Margin</small>
                             <h2 style="margin:6px 0 0; color:#2ecc71;">{platform_net:,.0f} TZS</h2>
                         </div>
                         <div style="background:white; padding:18px; border-radius:10px; border-left:5px solid #f39c12; box-shadow:0 3px 10px rgba(0,0,0,0.05);">
@@ -319,7 +331,7 @@ def admin_analytics_page(request: Request):
                                 <th style="padding:10px;">Vertical</th>
                                 <th style="padding:10px;">Paid Transactions</th>
                                 <th style="padding:10px;">Gross GMV</th>
-                                <th style="padding:10px;">Gophigo Net Share</th>
+                                <th style="padding:10px;">GOPHIGO Net Share</th>
                             </tr>
                             {vert_rows}
                         </table>
@@ -329,7 +341,6 @@ def admin_analytics_page(request: Request):
             </body></html>
             """
         )
-
 
 @router.get("/admin/analytics/export.csv")
 def export_admin_ledger_csv(request: Request):
