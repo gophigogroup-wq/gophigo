@@ -99,13 +99,13 @@ def admin_dashboard(request: Request):
         for inst in paid_lpp:
             gophigo_revenue += float(getattr(inst, "gophigo_fee", 0) or (float(inst.amount or 0) * 0.05))
             author_payouts += float(getattr(inst, "organizer_share", 0) or (float(inst.amount or 0) * 0.95))
-            for inst in reversed(lpp_installments[-15:]):
-            pl = lpp_plans.get(inst.plan_id)
-            ev = lpp_events.get(pl.event_id) if pl else None
-            ev_name = ev.title if ev else "LipaPolepole"
-            plan_code = pl.plan_code if pl else "-"
-            buyer_label = f"{pl.customer_name} ({pl.phone_number})" if pl else "LipaPolepole Customer"
-            purchases_list.append({
+        for inst in reversed(lpp_installments[-15:]):
+             pl = lpp_plans.get(inst.plan_id)
+             ev = lpp_events.get(pl.event_id) if pl else None
+             ev_name = ev.title if ev else "LipaPolepole"
+             plan_code = pl.plan_code if pl else "-"
+             buyer_label = f"{pl.customer_name} ({pl.phone_number})" if pl else "LipaPolepole Customer"
+             purchases_list.append({
                 "id": f"LPP-{inst.id}",
                 "item_title": f"🎯 {ev_name} ({plan_code})",
                 "buyer": buyer_label,
