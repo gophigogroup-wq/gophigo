@@ -1173,7 +1173,7 @@ seasons = [
             ("Msimu wa 4", date_4, 4),
         ]
         for label, d_str, seq in seasons:
-            if not d_str or not d_str.strip():
+        if not d_str or not d_str.strip():
                 continue
             parsed_d = None
             for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y"):
