@@ -139,12 +139,18 @@ def _payment_waiting_html(navbar: str, footer: str, amount: float, phone: str, p
 
 @router.get("/api/payment-status/{reference}")
 def check_payment_status(reference: str):
+    from fastpai import LipaPolepoleInstallment
     with Session(engine) as session:
+        if reference.startswith("LPP-PAY-"):
+            inst = session.exec(select(LipaPolepoleInstallment).where(LipaPolepoleInstallment.reference == reference)).first()
+            if not inst:
+                return JSONResponse({"status": "not_found"}, status_code=404)
+            return JSONResponse({"status": inst.status})
+
         purchase = session.exec(select(Purchase).where(Purchase.reference == reference)).first()
         if not purchase:
             return JSONResponse({"status": "not_found"}, status_code=404)
         return JSONResponse({"status": purchase.status})
-
 
 @router.post("/pay-product/{product_id}")
 def process_payment_product(
@@ -278,6 +284,7 @@ def process_payment_product(
                 content=f"{get_navbar(request)}<div style='text-align:center; padding:50px;'><h2>Payment Request Rejected</h2><p>{response.text}</p><a href='/checkout-product/{product_id}'>Try Again</a></div>{FOOTER}",
                 status_code=400,
             )
+
         except Exception as e:
             purchase.status = "failed"
             session.add(purchase)
@@ -516,3 +523,157 @@ async def snippe_webhook(request: Request):
             session.commit()
 
     return JSONResponse({"status": "success"}, status_code=200)
+@router.post("/payments/lipapolepole-checkout", response_class=HTMLResponse)
+def lipapolepole_checkout(
+    request: Request,
+    plan_code: str = Form(...),
+    amount: float = Form(...),
+):
+    get_navbar, FOOTER = _shared_ui()
+    from fastpai import LipaPolepoleEvent, LipaPolepoleInstallment, LipaPolepolePlan
+
+    with Session(engine) as session:
+        plan = session.exec(
+            select(LipaPolepolePlan).where(LipaPolepolePlan.plan_code == plan_code.strip().upper())
+        ).first()
+        if not plan:
+            return HTMLResponse(
+                f"{get_navbar(request)}<h2 style='text-align:center; padding:50px;'>Mpango wa LipaPolepole haukupatikana.</h2>{FOOTER}",
+                status_code=404,
+            )
+
+        event = session.get(LipaPolepoleEvent, plan.event_id)
+        balance = max(0.0, float(plan.target_amount) - float(plan.amount_paid))
+        if balance <= 0:
+            return RedirectResponse(url=f"/lipapolepole/plan/{plan.plan_code}", status_code=303)
+
+        pay_amount = round(min(float(amount), balance), 2)
+        if pay_amount < 1000:
+            return HTMLResponse(
+                f"{get_navbar(request)}<h2 style='text-align:center; padding:50px;'>Kiwango cha chini cha awamu ni TZS 1,000.</h2>{FOOTER}",
+                status_code=400,
+            )
+
+        organizer_share, gophigo_fee = calculate_zero_custody_split("Ticket", pay_amount)
+        installment_ref = f"LPP-PAY-{uuid.uuid4().hex[:12].upper()}"
+
+        inst = LipaPolepoleInstallment(
+            plan_id=plan.id,
+            reference=installment_ref,
+            amount=pay_amount,
+            gophigo_fee=gophigo_fee,
+            organizer_share=organizer_share,
+            channel="WEB",
+            status="pending",
+        )
+        session.add(inst)
+        session.commit()
+
+        api_key = os.environ.get("SNIPPE_API_KEY")
+        if not api_key:
+            return HTMLResponse(
+                f"{get_navbar(request)}<h2 style='text-align:center; padding:50px;'>Payment gateway configuration missing.</h2>{FOOTER}",
+                status_code=500,
+            )
+
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        name_parts = (plan.customer_name or "Gophigo Customer").strip().split(" ", 1)
+        first_name = name_parts[0]
+        last_name = name_parts[1] if len(name_parts) > 1 else "Customer"
+        clean_phone = _normalize_tz_phone(plan.phone_number)
+        event_title = event.title if event else "LipaPolepole Plan"
+
+        payload = {
+            "phone_number": clean_phone,
+            "webhook_url": "https://www.gophigo.co.tz/snippe-webhook",
+            "customer": {
+                "firstname": first_name,
+                "lastname": last_name,
+                "email": "lipapolepole@gophigo.co.tz",
+            },
+            "business_name": "Gophigo Store",
+            "details": {
+                "amount": int(round(pay_amount)),
+                "currency": "TZS",
+                "description": f"LipaPolepole ({plan.plan_code}): {event_title}",
+            },
+            "metadata": {
+                "purchase_reference": installment_ref,
+                "plan_code": plan.plan_code,
+                "partner_share": organizer_share,
+                "gophigo_fee": gophigo_fee,
+            },
+        }
+
+        try:
+            response = requests.post("https://api.snippe.sh/v1/payments", json=payload, headers=headers, timeout=15)
+            if response.status_code in [200, 201]:
+                data = response.json()
+                payment_url = data.get("data", {}).get("checkout_url") or data.get("data", {}).get("payment_url")
+                if payment_url:
+                    return RedirectResponse(url=payment_url, status_code=303)
+
+                return HTMLResponse(
+                    content=f"""
+                    <html>
+                    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>LipaPolepole Payment</title></head>
+                    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
+                        {get_navbar(request)}
+                        <div style="padding:45px 15px;">
+                            <div style="background:white; max-width:440px; margin:auto; padding:32px 24px; border-radius:12px; text-align:center; box-shadow:0 4px 16px rgba(0,0,0,0.08);">
+                                <div style="font-size:44px; margin-bottom:10px;">📲</div>
+                                <h2 style="color:#2ecc71; margin:0 0 10px;">Ombi la Malipo Limetumwa!</h2>
+                                <p style="color:#2c3e50; font-size:15px;">Tumetuma ombi la <strong>TZS {pay_amount:,.0f}</strong> kwenye namba <strong>{plan.phone_number}</strong> kwa ajili ya mpango <strong>{plan.plan_code}</strong>.</p>
+                                <div id="statusBanner" style="background:#fff8e1; color:#7f6000; padding:10px; border-radius:6px; font-size:13px; font-weight:bold; margin:16px 0;">
+                                    ⏳ Inasubiri uthibitisho wa malipo kwenye simu yako...
+                                </div>
+                                <a href="/lipapolepole/plan/{plan.plan_code}" style="display:inline-block; margin-top:12px; background:#3498db; color:white; padding:12px 24px; text-decoration:none; border-radius:6px; font-weight:bold;">
+                                    Rudi Kwenye Mpango Wangu
+                                </a>
+                            </div>
+                        </div>
+                        <script>
+                            const ref = "{installment_ref}";
+                            const timer = setInterval(async () => {{
+                                try {{
+                                    const res = await fetch("/api/payment-status/" + ref);
+                                    const data = await res.json();
+                                    if (data.status === "paid") {{
+                                        clearInterval(timer);
+                                        const banner = document.getElementById("statusBanner");
+                                        banner.style.background = "#d4edda";
+                                        banner.style.color = "#155724";
+                                        banner.innerText = "✅ Awamu Imepokelewa! Inafungua maendeleo yako...";
+                                        setTimeout(() => {{ window.location.href = "/lipapolepole/plan/{plan.plan_code}"; }}, 1200);
+                                    }} else if (data.status === "failed") {{
+                                        clearInterval(timer);
+                                        const banner = document.getElementById("statusBanner");
+                                        banner.style.background = "#f8d7da";
+                                        banner.style.color = "#721c24";
+                                        banner.innerText = "❌ Malipo yamesitishwa au kushindikana.";
+                                    }}
+                                }} catch (err) {{}}
+                            }}, 3000);
+                        </script>
+                        {FOOTER}
+                    </body>
+                    </html>
+                    """,
+                    status_code=200,
+                )
+
+            inst.status = "failed"
+            session.add(inst)
+            session.commit()
+            return HTMLResponse(
+                f"{get_navbar(request)}<div style='text-align:center; padding:50px;'><h2>Ombi Limekataliwa</h2><p>{response.text}</p><a href='/lipapolepole/plan/{plan.plan_code}'>Jaribu Tena</a></div>{FOOTER}",
+                status_code=400,
+            )
+        except Exception as e:
+            inst.status = "failed"
+            session.add(inst)
+            session.commit()
+            return HTMLResponse(
+                f"{get_navbar(request)}<div style='text-align:center; padding:50px;'><h2>Hitilafu ya Mtandao</h2><p>{str(e)}</p><a href='/lipapolepole/plan/{plan.plan_code}'>Jaribu Tena</a></div>{FOOTER}",
+                status_code=500,
+            )
