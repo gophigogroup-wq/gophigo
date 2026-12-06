@@ -103,7 +103,7 @@ class LipaPolepoleEvent(SQLModel, table=True):
     cover_image: Optional[str] = None
     description: Optional[str] = None
     is_active: bool = Field(default=True)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Fielddefault_factory=lambda: datetime.now(timezone.utc)
 
 class LipaPolepoleCohort(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -129,8 +129,8 @@ class LipaPolepolePlan(SQLModel, table=True):
     status: str = Field(default="active")       # active, completed, rolled_over, redeemed
     rollover_count: int = Field(default=0)
     ticket_code: Optional[str] = None           # Inafunguka akifika 100%
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Fielddefault_factory=lambda: datetime.now(timezone.utc)
+    updated_at: datetime = Fielddefault_factory=lambda: datetime.now(timezone.utc)
 
 class LipaPolepoleInstallment(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -141,7 +141,7 @@ class LipaPolepoleInstallment(SQLModel, table=True):
     organizer_share: float = Field(default=0.0) # 95% ya Mwandaaji
     channel: str = Field(default="WEB")         # WEB au USSD
     status: str = Field(default="pending")      # pending, paid
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Fielddefault_factory=lambda: datetime.now(timezone.utc)
 
 SQLModel.metadata.create_all(engine)
 with engine.begin() as conn:
