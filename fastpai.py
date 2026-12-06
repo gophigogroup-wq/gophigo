@@ -655,6 +655,7 @@ def privacy_policy(request: Request):
 def generate_plan_code() -> str:
     return f"LPP-{random.randint(1000, 9999)}"
 
+
 def process_auto_rollovers(session: Session) -> int:
     """Inahamisha wateja ambao hawajamaliza 100% kabla ya cutoff_days kwenda cohort inayofuata."""
     today = date.today()
@@ -698,20 +699,84 @@ def process_auto_rollovers(session: Session) -> int:
         session.commit()
     return moved
 
+
 @app.get("/lipapolepole", response_class=HTMLResponse)
-def lipapolepole_home(request: Request, session: Session = Depends(get_session)):
-    process_auto_rollovers(session)
-    events = session.exec(
-        select(LipaPolepoleEvent).where(LipaPolepoleEvent.is_active == True)
-    ).all()
-    cohorts = session.exec(
-        select(LipaPolepoleCohort).where(LipaPolepoleCohort.is_open == True)
-        .order_by(LipaPolepoleCohort.event_date.asc())
-    ).all()
-    return templates.TemplateResponse(
-        "lipapolepole.html",
-        {"request": request, "events": events, "cohorts": cohorts},
-    )
+def lipapolepole_home(request: Request):
+    with Session(engine) as session:
+        process_auto_rollovers(session)
+        events = session.exec(
+            select(LipaPolepoleEvent).where(LipaPolepoleEvent.is_active == True)
+        ).all()
+        cohorts = session.exec(
+            select(LipaPolepoleCohort)
+            .where(LipaPolepoleCohort.is_open == True)
+            .order_by(LipaPolepoleCohort.event_date.asc())
+        ).all()
+
+        event_cards = ""
+        for ev in events:
+            ev_cohorts = [c for c in cohorts if c.event_id == ev.id]
+            cohort_options = "".join(
+                f'<option value="{c.id}">{c.cohort_name} ({c.event_date})</option>'
+                for c in ev_cohorts
+            ) or '<option value="0">Msimu Ujao (Inapangwa)</option>'
+            min_dep = ev.total_price * (ev.min_deposit_pct / 100.0)
+            cover = ev.cover_image or "https://via.placeholder.com/400x200?text=Gophigo+LipaPolepole"
+            event_cards += f"""
+            <div style="background:white; border-radius:12px; overflow:hidden; box-shadow:0 3px 12px rgba(0,0,0,0.08); margin-bottom:24px;">
+                <img src="{cover}" style="width:100%; height:190px; object-fit:cover;">
+                <div style="padding:20px;">
+                    <span style="background:#f39c12; color:white; padding:4px 10px; border-radius:20px; font-size:12px; font-weight:bold;">{ev.category} • {ev.location}</span>
+                    <h2 style="margin:10px 0 6px;">{ev.title}</h2>
+                    <p style="color:#555; font-size:14px;">{ev.description or 'Lipa kidogo kidogo bila hofu ya kupoteza pesa—ukichelewa unahamishiwa msimu unaofuata kiotomatiki.'}</p>
+                    <p style="font-size:16px; font-weight:bold; color:#2c3e50;">Bei Kamili: TZS {ev.total_price:,.0f} <span style="font-size:13px; color:#27ae60;">(Anza na TZS {min_dep:,.0f})</span></p>
+                    <form method="post" action="/lipapolepole/start" style="display:grid; gap:10px; margin-top:14px;">
+                        <input type="hidden" name="event_id" value="{ev.id}">
+                        <input type="text" name="customer_name" placeholder="Jina lako kamili" required style="padding:10px; border:1px solid #ddd; border-radius:8px;">
+                        <input type="tel" name="phone_number" placeholder="Namba ya simu (mfano 0712345678)" required style="padding:10px; border:1px solid #ddd; border-radius:8px;">
+                        <select name="cohort_id" required style="padding:10px; border:1px solid #ddd; border-radius:8px;">{cohort_options}</select>
+                        <input type="number" name="initial_amount" min="{int(ev.min_installment)}" value="{int(min_dep)}" required style="padding:10px; border:1px solid #ddd; border-radius:8px;">
+                        <button type="submit" style="background:#27ae60; color:white; border:none; padding:12px; border-radius:8px; font-weight:bold; cursor:pointer;">Anza Mpango wa LipaPolepole</button>
+                    </form>
+                </div>
+            </div>
+            """
+
+        if not event_cards:
+            event_cards = '<div style="background:white; padding:30px; border-radius:12px; text-align:center;"><h3>Matukio ya LipaPolepole yanapakiwa hivi punde!</h3><p>Cruises, Likizo, Mechi Kubwa na Matamasha yataonekana hapa.</p></div>'
+
+    return f"""
+    <html>
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Gophigo LipaPolepole & Auto-Rollover</title>
+    </head>
+    <body style="font-family: Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
+        {get_navbar(request)}
+        <div style="max-width:850px; margin:25px auto; padding:0 15px;">
+            <div style="background:linear-gradient(135deg, #1a252f, #2c3e50); color:white; padding:26px; border-radius:14px; margin-bottom:24px;">
+                <h1 style="margin:0 0 8px;">🎯 Gophigo LipaPolepole & Auto-Rollover</h1>
+                <p style="margin:0 0 14px; opacity:0.9;">Weka lengo miezi 6 kabla, lipa kidogo kidogo kwa Web au Kitochi (*USSD*). Ukikwama msimu wa Machi, mfumo unakuhamishia Juni, Julai au Desemba bila kupoteza salio lako!</p>
+                <form method="get" action="/lipapolepole/lookup" style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <input type="text" name="code" placeholder="Ingiza Namba ya Mpango (mfano LPP-8924)" required style="flex:1; min-width:200px; padding:10px; border-radius:8px; border:none;">
+                    <button type="submit" style="background:#f39c12; color:white; border:none; padding:10px 18px; border-radius:8px; font-weight:bold; cursor:pointer;">Fuatilia / Lipa Awamu</button>
+                </form>
+            </div>
+            {event_cards}
+        </div>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@app.get("/lipapolepole/lookup")
+def lookup_lipapolepole_plan(code: str):
+    clean_code = code.strip().upper()
+    if not clean_code.startswith("LPP-"):
+        clean_code = f"LPP-{clean_code}"
+    return RedirectResponse(f"/lipapolepole/plan/{clean_code}", status_code=303)
+
 
 @app.post("/lipapolepole/start")
 def start_lipapolepole_plan(
@@ -720,24 +785,78 @@ def start_lipapolepole_plan(
     event_id: int = Form(...),
     cohort_id: int = Form(...),
     initial_amount: float = Form(...),
-    session: Session = Depends(get_session),
 ):
-    event = session.get(LipaPolepoleEvent, event_id)
-    if not event:
-        return RedirectResponse("/lipapolepole?error=event_not_found", status_code=303)
+    with Session(engine) as session:
+        event = session.get(LipaPolepoleEvent, event_id)
+        if not event:
+            return RedirectResponse("/lipapolepole?error=event_not_found", status_code=303)
 
-    code = generate_plan_code()
-    plan = LipaPolepolePlan(
-        plan_code=code,
-        customer_name=customer_name.strip(),
-        phone_number=phone_number.strip(),
-        event_id=event.id,
-        cohort_id=cohort_id,
-        target_amount=event.total_price,
-        amount_paid=0.0,
-    )
-    session.add(plan)
-    session.commit()
-    session.refresh(plan)
-    # Hapa itaunganishwa na Snippe STK Push kwa malipo ya awali (initial_amount)
-    return RedirectResponse(f"/lipapolepole/plan/{plan.plan_code}?pay={initial_amount}", status_code=303)
+        code = generate_plan_code()
+        plan = LipaPolepolePlan(
+            plan_code=code,
+            customer_name=customer_name.strip(),
+            phone_number=phone_number.strip(),
+            event_id=event.id,
+            cohort_id=cohort_id,
+            target_amount=event.total_price,
+            amount_paid=0.0,
+        )
+        session.add(plan)
+        session.commit()
+        session.refresh(plan)
+        return RedirectResponse(f"/lipapolepole/plan/{plan.plan_code}?pay={initial_amount}", status_code=303)
+
+
+@app.get("/lipapolepole/plan/{plan_code}", response_class=HTMLResponse)
+def view_lipapolepole_plan(request: Request, plan_code: str, pay: float = 0):
+    with Session(engine) as session:
+        process_auto_rollovers(session)
+        plan = session.exec(
+            select(LipaPolepolePlan).where(LipaPolepolePlan.plan_code == plan_code.upper())
+        ).first()
+        if not plan:
+            return HTMLResponse(
+                f"{get_navbar(request)}<div style='text-align:center; padding:60px 15px;'><h2>Mpango ({plan_code}) haukupatikana.</h2><a href='/lipapolepole'>Rudi LipaPolepole</a></div>{FOOTER}",
+                status_code=404,
+            )
+
+        event = session.get(LipaPolepoleEvent, plan.event_id)
+        cohort = session.get(LipaPolepoleCohort, plan.cohort_id)
+        balance = max(0.0, plan.target_amount - plan.amount_paid)
+        pct = min(100.0, (plan.amount_paid / plan.target_amount * 100.0) if plan.target_amount > 0 else 0)
+        suggested_pay = int(pay) if pay > 0 else int(min(balance, event.min_installment if event else 20000))
+
+        ticket_banner = ""
+        if plan.status == "completed" and plan.ticket_code:
+            ticket_banner = f'<div style="background:#d4edda; color:#155724; padding:16px; border-radius:10px; margin:16px 0; font-weight:bold;">🎉 Hongera! Umekamilisha 100%. Namba yako ya Tiketi: {plan.ticket_code}</div>'
+
+        return f"""
+        <html>
+        <head>
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <title>Mpango {plan.plan_code} — Gophigo LipaPolepole</title>
+        </head>
+        <body style="font-family: Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
+            {get_navbar(request)}
+            <div style="max-width:650px; margin:30px auto; background:white; padding:26px; border-radius:14px; box-shadow:0 3px 12px rgba(0,0,0,0.08);">
+                <span style="background:#2c3e50; color:#f1c40f; padding:5px 12px; border-radius:20px; font-weight:bold; font-size:13px;">Namba ya Mpango: {plan.plan_code}</span>
+                <h2 style="margin:12px 0 4px;">{event.title if event else 'Tukio la Gophigo'}</h2>
+                <p style="margin:0 0 14px; color:#555;">Mteja: <strong>{plan.customer_name}</strong> ({plan.phone_number})<br>
+                Msimu wa Sasa: <strong>{cohort.cohort_name if cohort else 'Inapangwa'}</strong> (Auto-Rollovers: {plan.rollover_count})</p>
+                {ticket_banner}
+                <div style="background:#ecf0f1; border-radius:10px; height:18px; overflow:hidden; margin:14px 0;">
+                    <div style="background:#27ae60; width:{pct:.1f}%; height:100%;"></div>
+                </div>
+                <p style="font-size:15px;">Umelipa: <strong>TZS {plan.amount_paid:,.0f}</strong> / TZS {plan.target_amount:,.0f} ({pct:.1f}%)<br>
+                Salio Lililobaki: <strong style="color:#e74c3c;">TZS {balance:,.0f}</strong></p>
+                <form method="post" action="/payments/lipapolepole-checkout" style="margin-top:18px; display:grid; gap:10px;">
+                    <input type="hidden" name="plan_code" value="{plan.plan_code}">
+                    <label style="font-weight:bold; font-size:14px;">Kiasi unacholipa sasa (TZS):</label>
+                    <input type="number" name="amount" min="1000" max="{int(balance) if balance > 0 else 10000000}" value="{suggested_pay}" required style="padding:12px; border:1px solid #ccc; border-radius:8px; font-size:16px;">
+                    <button type="submit" style="background:#27ae60; color:white; border:none; padding:14px; border-radius:8px; font-weight:bold; font-size:16px; cursor:pointer;">Lipa kwa Simu (M-Pesa / Mixx / Airtel)</button>
+                </form>
+            </div>
+            {FOOTER}
+        </body>
+        </html>
+        """
