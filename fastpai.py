@@ -27,7 +27,7 @@ from sqlalchemy import text
 from routers.payouts import router as payouts_router
 from routers.analytics import router as analytics_router
 from routers.promotions import router as promotions_router
-from datetime import datetime, date
+from datetime import datetime, date, timezone
 from typing import Optional
 from sqlmodel import SQLModel, Field
 import random
