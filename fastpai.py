@@ -692,7 +692,7 @@ def process_auto_rollovers(session: Session) -> int:
             if next_cohort:
                 plan.cohort_id = next_cohort.id
                 plan.rollover_count += 1
-                plan.updated_at = datetime.utcnow()
+                plan.updated_at = datetime.now(timezone.utc)
                 session.add(plan)
                 moved += 1
 
