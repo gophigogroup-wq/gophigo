@@ -1173,7 +1173,7 @@ seasons = [
             ("Msimu wa 4", date_4, 4),
         ]
         for label, d_str, seq in seasons:
-        if not d_str or not d_str.strip():
+            if not d_str or not d_str.strip():
                 continue
             parsed_d = None
             for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y"):
@@ -1182,17 +1182,16 @@ seasons = [
                     break
                 except ValueError:
                     continue
-        if parsed_d:
-           session.add(
-                   LipaPolepoleCohort(
-                   event_id=ev.id,
-                   ohort_name=f"{label} ({parsed_d.strftime('%b %Y')})",
+            if parsed_d:
+                session.add(
+                    LipaPolepoleCohort(
+                        event_id=ev.id,
+                        cohort_name=f"{label} ({parsed_d.strftime('%b %Y')})",
                         event_date=parsed_d,
                         sequence_order=seq,
                     )
                 )
-        session.commit()
-       
+        session.commit()       
     return RedirectResponse("/author/lipapolepole?submitted=1", status_code=303)
 
 @app.get("/lipapolepole/lookup")
