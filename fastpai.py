@@ -1060,7 +1060,7 @@ def admin_lipapolepole_page(request: Request):
         return RedirectResponse("/admin-login?next=/admin/lipapolepole", status_code=303)
 
     with Session(engine) as session:
-        events = session.exec(select(LipaPolepoleEvent)).all()
+        events = session.exec(select(LipaPolepoleEvent).order_by(LipaPolepoleEvent.id.desc())).all()
         cohorts = session.exec(select(LipaPolepoleCohort)).all()
         plans = session.exec(select(LipaPolepolePlan)).all()
 
@@ -1071,8 +1071,16 @@ def admin_lipapolepole_page(request: Request):
             )
             ev_plans = [p for p in plans if p.event_id == ev.id]
             collected = sum(p.amount_paid for p in ev_plans)
+            thumb = ev.cover_image or "https://via.placeholder.com/80x55?text=No+Img"
             rows += f"""
             <tr style="border-bottom:1px solid #eee;">
+                <td style="padding:10px;">
+                    <img src="{thumb}" style="width:76px; height:52px; object-fit:cover; border-radius:6px; border:1px solid #ddd; display:block; margin-bottom:6px;">
+                    <form method="post" action="/admin/lipapolepole/update-image/{ev.id}" enctype="multipart/form-data" style="display:flex; flex-direction:column; gap:4px;">
+                        <input type="file" name="cover_file" accept="image/*" required style="font-size:11px; max-width:150px;">
+                        <button type="submit" style="background:#3498db; color:white; border:none; padding:4px 8px; border-radius:4px; font-size:11px; font-weight:bold; cursor:pointer; width:fit-content;">📷 Badili Picha</button>
+                    </form>
+                </td>
                 <td style="padding:10px;"><strong>{ev.title}</strong><br><small>{ev.category} • {ev.location}</small></td>
                 <td style="padding:10px;">TZS {ev.total_price:,.0f}<br><small style="color:#27ae60;">Kianzio: {ev.min_deposit_pct:.0f}% • Awamu: TZS {ev.min_installment:,.0f}</small></td>
                 <td style="padding:10px;"><small>{ev_cohorts or 'Hakuna msimu'}</small></td>
@@ -1088,10 +1096,10 @@ def admin_lipapolepole_page(request: Request):
     </head>
     <body style="font-family: Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
         {get_navbar(request)}
-        <div style="max-width:900px; margin:25px auto; padding:0 15px;">
+        <div style="max-width:960px; margin:25px auto; padding:0 15px;">
             <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:24px;">
                 <h2 style="margin-top:0;">➕ Ongeza Tukio la LipaPolepole & Misimu Yake</h2>
-                <form method="post" action="/admin/lipapolepole/create" style="display:grid; gap:14px;">
+                <form method="post" action="/admin/lipapolepole/create" enctype="multipart/form-data" style="display:grid; gap:14px;">
                     <div>
                         <label style="display:block; font-weight:bold; font-size:13px; margin-bottom:4px;">Jina la Tukio / Kifurushi</label>
                         <input type="text" name="title" placeholder="Mfano: Zanzibar VIP Yacht Cruise 2027" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:8px;">
@@ -1128,9 +1136,17 @@ def admin_lipapolepole_page(request: Request):
                             <small style="color:#64748b; font-size:11.5px;">Kiasi kidogo zaidi kwa kila rejesho linalofuata.</small>
                         </div>
                     </div>
-                    <div>
-                        <label style="display:block; font-weight:bold; font-size:13px; margin-bottom:4px;">Link ya Picha ya Tangazo (Hiari)</label>
-                        <input type="url" name="cover_image" placeholder="https://res.cloudinary.com/..." style="width:100%; padding:10px; border:1px solid #ccc; border-radius:8px;">
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; background:#f0fdf4; padding:14px; border-radius:10px; border:1px solid #bbf7d0;">
+                        <div>
+                            <label style="display:block; font-weight:bold; font-size:13px; margin-bottom:4px;">📸 Pakia Picha ya Tangazo (Kutoka Kifaa Chako)</label>
+                            <input type="file" name="cover_file" accept="image/*" style="width:100%; padding:8px; background:white; border:1px solid #ccc; border-radius:8px;">
+                            <small style="color:#15803d; font-size:11.5px;">Chagua picha ya JPG/PNG/WEBP (inapakiwa moja kwa moja).</small>
+                        </div>
+                        <div>
+                            <label style="display:block; font-weight:bold; font-size:13px; margin-bottom:4px;">Au Weka Link ya Picha (Hiari)</label>
+                            <input type="url" name="cover_image" placeholder="https://res.cloudinary.com/..." style="width:100%; padding:10px; border:1px solid #ccc; border-radius:8px;">
+                            <small style="color:#64748b; font-size:11.5px;">Tumia hii tu kama hujapakia faili upande wa kushoto.</small>
+                        </div>
                     </div>
                     <div>
                         <label style="display:block; font-weight:bold; font-size:13px; margin-bottom:4px;">Maelezo Mafupi ya Kifurushi</label>
@@ -1147,13 +1163,13 @@ def admin_lipapolepole_page(request: Request):
                 </form>
             </div>
             <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
-            <form method="post" action="/admin/lipapolepole/confirm-all-pending" style="margin-bottom:14px;">
-               <button type="submit" style="background:#e67e22; color:white; border:none; padding:9px 14px; border-radius:6px; font-weight:bold; cursor:pointer;">✅ Thibitisha Miamala ya LipaPolepole Iliyolipwa (Pending)</button>
-             </form>   
+                <form method="post" action="/admin/lipapolepole/confirm-all-pending" style="margin-bottom:14px;">
+                    <button type="submit" style="background:#e67e22; color:white; border:none; padding:9px 14px; border-radius:6px; font-weight:bold; cursor:pointer;">✅ Thibitisha Miamala ya LipaPolepole Iliyolipwa (Pending)</button>
+                </form>
                 <h3 style="margin-top:0;">Matukio Yaliyopo</h3>
                 <table style="width:100%; border-collapse:collapse; text-align:left;">
-                    <thead><tr style="background:#f8f9fa;"><th style="padding:10px;">Tukio</th><th style="padding:10px;">Bei & Masharti</th><th style="padding:10px;">Misimu</th><th style="padding:10px;">Makusanyo</th></tr></thead>
-                    <tbody>{rows or '<tr><td colspan="4" style="padding:15px; text-align:center;">Bado hakuna tukio.</td></tr>'}</tbody>
+                    <thead><tr style="background:#f8f9fa;"><th style="padding:10px;">Picha</th><th style="padding:10px;">Tukio</th><th style="padding:10px;">Bei & Masharti</th><th style="padding:10px;">Misimu</th><th style="padding:10px;">Makusanyo</th></tr></thead>
+                    <tbody>{rows or '<tr><td colspan="5" style="padding:15px; text-align:center;">Bado hakuna tukio.</td></tr>'}</tbody>
                 </table>
             </div>
         </div>
@@ -1161,19 +1177,6 @@ def admin_lipapolepole_page(request: Request):
     </body>
     </html>
     """
-
-
-def _parse_any_date(d_str: str) -> Optional[date]:
-    clean = (d_str or "").strip()
-    if not clean:
-        return None
-    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y"):
-        try:
-            return datetime.strptime(clean, fmt).date()
-        except ValueError:
-            continue
-    return None
-
 
 @app.post("/admin/lipapolepole/create")
 def admin_lipapolepole_create(
