@@ -245,7 +245,7 @@ def process_payment_product(
             "phone_number": clean_phone,
             "webhook_url": "https://www.gophigo.co.tz/snippe-webhook",
             "customer": {"firstname": first_name, "lastname": last_name, "email": c.email},
-            "business_name": "Gophigo Store",
+            "business_name": "GOPHIGO STORE",
             "details": {
                 "amount": int(final_amount),
                 "currency": "TZS",
@@ -655,7 +655,7 @@ def lipapolepole_checkout(
                 "lastname": last_name,
                 "email": "lipapolepole@gophigo.co.tz",
             },
-            "business_name": "Gophigo Store",
+            "business_name": "GOPHIGO STORE",
             "details": {
                 "amount": int(round(pay_amount)),
                 "currency": "TZS",
