@@ -215,6 +215,7 @@ def get_navbar(request: Request) -> str:
         links += f'<a href="/admin/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Payouts</a>'
         links += f'<a href="/admin/analytics" style="color: #00cec9; font-weight: bold; {link_style}">📈 Reports</a>'
         links += f'<a href="/admin-logout" style="color: #e74c3c; {link_style}">Logout</a>'
+        links += f'<a href="/admin/lipapolepole" style="color: #f39c12; font-weight: bold; {link_style}">🎯 LipaPolepole</a>'
     else:
         links += f'<a href="/author-portal" style="color: white; {link_style}">Author Portal</a>'
         links += f'<a href="/customer-login" style="color: white; {link_style}">Customer Login</a>'
