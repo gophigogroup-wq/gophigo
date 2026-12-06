@@ -113,106 +113,110 @@ def admin_dashboard(request: Request):
                 "status": inst.status or "pending",
             })
 
-@router.get("/admin-decision/{entity}/{item_id}/{action}")
-def admin_governance_decision(request: Request, entity: str, item_id: int, action: str):
+@router.get("/admin", response_class=HTMLResponse)
+def admin_dashboard(request: Request):
     if not _is_admin(request):
         return RedirectResponse(url="/admin-login", status_code=303)
 
-    with Session(engine) as session:
-        if entity == "author":
-            au = session.get(Author, item_id)
-            if au:
-                if action == "approve":
-                    au.kyc_status = "Verified"
-                    if not au.author_reg_no:
-                        au.author_reg_no = f"GOP-AUTH-{datetime.now().year}-{au.id:04d}"
-                    session.add(au)
-                    for prod in session.exec(select(Product).where(Product.author_id == au.id)).all():
-                        if prod.status in ["Pending KYC", "Suspended"]:
-                            prod.status = "Approved"
-                            prod.is_hidden = False
-                            session.add(prod)
-                elif action == "suspend":
-                    au.kyc_status = "Suspended"
-                    session.add(au)
-                    for prod in session.exec(select(Product).where(Product.author_id == au.id)).all():
-                        prod.status = "Suspended"
-                        prod.is_hidden = True
-                        session.add(prod)
-                elif action == "delete":
-                    for prod in session.exec(select(Product).where(Product.author_id == au.id)).all():
-                        session.delete(prod)
-                    session.delete(au)
-                session.commit()
-
-        elif entity == "product":
-            prod = session.get(Product, item_id)
-            if prod:
-                if action == "approve":
-                    prod.status = "Approved"
-                    prod.is_hidden = False
-                    session.add(prod)
-                elif action == "suspend":
-                    prod.status = "Suspended"
-                    prod.is_hidden = True
-                    session.add(prod)
-                elif action == "delete":
-                    session.delete(prod)
-                session.commit()
-
-        elif entity == "purchase":
-            pur = session.get(Purchase, item_id)
-            if pur and action == "cancel":
-                pur.status = "cancelled"
-                if pur.room_id:
-                    rm = session.get(HotelRoom, pur.room_id)
-                    if rm:
-                        rm.available_rooms = min(rm.total_rooms, rm.available_rooms + (pur.rooms_booked or 1))
-                        session.add(rm)
-                session.add(pur)
-                session.commit()
-
-    return RedirectResponse(url="/admin", status_code=303)
-
-
-@router.get("/admin-toggle-product/{product_id}")
-def admin_toggle_product(request: Request, product_id: int, action: str):
-    if not _is_admin(request):
-        return RedirectResponse(url="/admin-login", status_code=303)
+    get_navbar, FOOTER = _shared_ui()
+    from fastpai import LipaPolepoleEvent, LipaPolepoleInstallment, LipaPolepolePlan
 
     with Session(engine) as session:
-        p = session.get(Product, product_id)
-        if p:
-            p.is_hidden = action == "hide"
-            session.add(p)
-            session.commit()
-    return RedirectResponse(url="/admin", status_code=303)
+        authors = session.exec(select(Author)).all()
+        products = session.exec(select(Product)).all()
+        purchases = session.exec(select(Purchase)).all()
+        customers = session.exec(select(Customer)).all()
+        employees = session.exec(select(Employee)).all()
+        lpp_installments = session.exec(select(LipaPolepoleInstallment)).all()
+        lpp_plans = {p.id: p for p in session.exec(select(LipaPolepolePlan)).all()}
+        lpp_events = {e.id: e for e in session.exec(select(LipaPolepoleEvent)).all()}
 
+        author_map = {a.id: a for a in authors}
+        customer_map = {c.id: c for c in customers}
 
-@router.get("/admin-verify-author/{author_id}")
-def admin_verify_author(request: Request, author_id: int):
-    return RedirectResponse(url=f"/admin-decision/author/{author_id}/approve", status_code=303)
+        paid_purchases = [
+            p for p in purchases
+            if str(getattr(p, "status", "")).lower() in ["paid", "completed", "success"]
+        ]
+        paid_lpp = [
+            inst for inst in lpp_installments
+            if str(getattr(inst, "status", "")).lower() in ["paid", "completed", "success"]
+        ]
 
+        total_sales_count = len(paid_purchases) + len(paid_lpp)
+        gophigo_revenue = 0.0
+        author_payouts = 0.0
+        affiliate_payouts = 0.0
 
-@router.get("/admin-delete-book/{author_id}")
-def admin_delete_book(request: Request, author_id: int, action: str):
-    if not _is_admin(request):
-        return RedirectResponse(url="/admin-login", status_code=303)
+        for p in paid_purchases:
+            amt = float(getattr(p, "amount_paid", 0) or 0)
+            if amt <= 0:
+                au = author_map.get(getattr(p, "author_id", None))
+                if au:
+                    fmt = getattr(p, "format_bought", "Ebook")
+                    amt = (
+                        float(getattr(au, "ebook_price", 0) or 0)
+                        if fmt == "Ebook"
+                        else float(getattr(au, "paperback_price", 0) or 0)
+                    )
+            ref_comm = float(getattr(p, "referral_commission", 0) or 0)
+            affiliate_payouts += ref_comm
+            net_after_ref = max(0.0, amt - ref_comm)
+            cat = (getattr(p, "format_bought", "") or "").lower()
+            if cat in ["hotel", "ticket", "busticket", "bus"]:
+                gophigo_revenue += net_after_ref * 0.05
+                author_payouts += net_after_ref * 0.95
+            else:
+                gophigo_revenue += net_after_ref * 0.5
+                author_payouts += net_after_ref * 0.5
 
-    with Session(engine) as session:
-        a = session.get(Author, author_id)
-        if a:
-            if action == "hide":
-                a.is_hidden = True
-            elif action == "unhide":
-                a.is_hidden = False
-            elif action == "delete":
-                a.book_status = "Flagged & Removed"
-                a.is_hidden = True
-            session.add(a)
-            session.commit()
-    return RedirectResponse(url="/admin", status_code=303)
+        for inst in paid_lpp:
+            gophigo_revenue += float(getattr(inst, "gophigo_fee", 0) or (float(inst.amount or 0) * 0.05))
+            author_payouts += float(getattr(inst, "organizer_share", 0) or (float(inst.amount or 0) * 0.95))
 
+        purchases_list = []
+        for inst in reversed(lpp_installments[-15:]):
+            pl = lpp_plans.get(inst.plan_id)
+            ev = lpp_events.get(pl.event_id) if pl else None
+            ev_name = ev.title if ev else "LipaPolepole"
+            plan_code = pl.plan_code if pl else "-"
+            buyer_label = f"{pl.customer_name} ({pl.phone_number})" if pl else "LipaPolepole Customer"
+            purchases_list.append({
+                "id": f"LPP-{inst.id}",
+                "item_title": f"🎯 {ev_name} ({plan_code})",
+                "buyer": buyer_label,
+                "amount": float(inst.amount or 0),
+                "status": inst.status or "pending",
+            })
+
+        for p in reversed(purchases[-25:]):
+            cust = customer_map.get(getattr(p, "customer_id", None))
+            buyer_name = cust.fullname if (cust and cust.fullname) else (getattr(p, "phone_number", None) or "Customer")
+            purchases_list.append({
+                "id": p.id,
+                "item_title": p.book_title,
+                "buyer": buyer_name,
+                "amount": float(getattr(p, "amount_paid", 0) or 0),
+                "status": p.status or "pending",
+            })
+
+        return templates.TemplateResponse(
+            request=request,
+            name="dashboards/admin_dashboard.html",
+            context={
+                "navbar": get_navbar(request),
+                "footer": FOOTER,
+                "authors": authors,
+                "products": products,
+                "customers": customers,
+                "employees": employees,
+                "purchases": purchases_list,
+                "total_sales": total_sales_count,
+                "gophigo_revenue": gophigo_revenue,
+                "author_payouts": author_payouts,
+                "affiliate_payouts": affiliate_payouts,
+            },
+        )
 
 @router.post("/admin-create-employee", response_class=HTMLResponse)
 def admin_create_employee(request: Request, fullname: str = Form(...), email: str = Form(...), role: str = Form(...)):
