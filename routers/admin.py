@@ -51,12 +51,16 @@ def admin_dashboard(request: Request):
         return RedirectResponse(url="/admin-login", status_code=303)
 
     get_navbar, FOOTER = _shared_ui()
+    from fastpai import LipaPolepoleEvent, LipaPolepoleInstallment, LipaPolepolePlan
 
     with Session(engine) as session:
         authors = session.exec(select(Author)).all()
         products = session.exec(select(Product)).all()
         purchases = session.exec(select(Purchase)).all()
         customers = session.exec(select(Customer)).all()
+        lpp_installments = session.exec(select(LipaPolepoleInstallment)).all()
+        lpp_plans = {p.id: p for p in session.exec(select(LipaPolepolePlan)).all()}
+        lpp_events = {e.id: e for e in session.exec(select(LipaPolepoleEvent)).all()}
 
         author_map = {a.id: a for a in authors}
         customer_map = {c.id: c for c in customers}
@@ -65,8 +69,12 @@ def admin_dashboard(request: Request):
             p for p in purchases
             if str(getattr(p, "status", "")).lower() in ["paid", "completed", "success"]
         ]
+        paid_lpp = [
+            inst for inst in lpp_installments
+            if str(getattr(inst, "status", "")).lower() in ["paid", "completed", "success"]
+        ]
 
-        total_sales_count = len(paid_purchases)
+        total_sales_count = len(paid_purchases) + len(paid_lpp)
         gophigo_revenue = 0.0
         author_payouts = 0.0
         affiliate_payouts = 0.0
@@ -88,83 +96,9 @@ def admin_dashboard(request: Request):
             gophigo_revenue += net_after_ref * 0.5
             author_payouts += net_after_ref * 0.5
 
-        pending_kyc_count = sum(1 for a in authors if "pending" in str(getattr(a, "kyc_status", "")).lower())
-        active_listings_count = sum(1 for pr in products if str(getattr(pr, "status", "")).lower() == "approved")
-
-        authors_list = []
-        for a in authors:
-            k_status = getattr(a, "kyc_status", "Pending Verification")
-            badge_bg = (
-                "#2ecc71"
-                if str(k_status).lower() == "verified"
-                else ("#e74c3c" if str(k_status).lower() == "suspended" else "#f39c12")
-            )
-            authors_list.append({
-                "id": a.id,
-                "name": getattr(a, "fullname", None) or "N/A",
-                "email": getattr(a, "email", "N/A"),
-                "phone": getattr(a, "phone_number", None) or "N/A",
-                "nida": getattr(a, "nida_number", None) or "Not Provided",
-                "reg_no": getattr(a, "author_reg_no", None) or "Unassigned",
-                "nida_doc_url": getattr(a, "nida_doc_url", None),
-                "tin_number": getattr(a, "tin_number", None),
-                "tin_doc_url": getattr(a, "tin_doc_url", None),
-                "kyc_status": k_status,
-                "badge_bg": badge_bg,
-            })
-
-        products_list = []
-        for pr in products:
-            owner = author_map.get(getattr(pr, "author_id", None))
-            cat = getattr(pr, "category", "Book")
-            loc_info = f" ({pr.region} - {pr.district})" if cat == "Hotel" and getattr(pr, "region", None) else ""
-            p_status = getattr(pr, "status", "Pending KYC")
-            p_bg = (
-                "#2ecc71"
-                if str(p_status).lower() == "approved"
-                else ("#e74c3c" if str(p_status).lower() == "suspended" else "#f39c12")
-            )
-            products_list.append({
-                "id": pr.id,
-                "title": pr.title,
-                "category": cat,
-                "loc_info": loc_info,
-                "owner_name": owner.fullname if owner else "Unknown",
-                "price": float(pr.price or 0),
-                "status": p_status,
-                "badge_bg": p_bg,
-            })
-
-        purchases_list = []
-        for pur in reversed(purchases[-30:]):
-            cust = customer_map.get(getattr(pur, "customer_id", None))
-            buyer_label = f"{cust.fullname} ({pur.phone_number or cust.email})" if cust else (pur.phone_number or "Guest")
-            purchases_list.append({
-                "id": pur.id,
-                "item_title": getattr(pur, "book_title", None) or f"Item #{pur.id}",
-                "buyer": buyer_label,
-                "amount": float(getattr(pur, "amount_paid", 0) or 0),
-                "status": getattr(pur, "status", "pending"),
-            })
-
-        return templates.TemplateResponse(
-            request=request,
-            name="dashboards/admin_dashboard.html",
-            context={
-                "navbar": get_navbar(request),
-                "footer": FOOTER,
-                "total_sales_count": total_sales_count,
-                "gophigo_revenue": gophigo_revenue,
-                "author_payouts": author_payouts,
-                "affiliate_payouts": affiliate_payouts,
-                "pending_kyc_count": pending_kyc_count,
-                "active_listings_count": active_listings_count,
-                "authors_list": authors_list,
-                "products_list": products_list,
-                "purchases_list": purchases_list,
-            },
-        )
-
+        for inst in paid_lpp:
+            gophigo_revenue += float(getattr(inst, "gophigo_fee", 0) or (float(inst.amount or 0) * 0.05))
+            author_payouts += float(getattr(inst, "organizer_share", 0) or (float(inst.amount or 0) * 0.95))
 
 @router.get("/admin-decision/{entity}/{item_id}/{action}")
 def admin_governance_decision(request: Request, entity: str, item_id: int, action: str):
