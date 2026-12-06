@@ -624,7 +624,7 @@ def android_asset_links():
                 },
             }
         ],
-        media_type="application/json",
+        media_type="application/json", 
     )
 @app.get("/privacy", response_class=HTMLResponse)
 def privacy_policy(request: Request):
