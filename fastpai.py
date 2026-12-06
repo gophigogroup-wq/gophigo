@@ -1182,11 +1182,11 @@ seasons = [
                     break
                 except ValueError:
                     continue
-            if parsed_d:
-                session.add(
-                    LipaPolepoleCohort(
-                        event_id=ev.id,
-                        cohort_name=f"{label} ({parsed_d.strftime('%b %Y')})",
+        if parsed_d:
+           session.add(
+                   LipaPolepoleCohort(
+                   event_id=ev.id,
+                   ohort_name=f"{label} ({parsed_d.strftime('%b %Y')})",
                         event_date=parsed_d,
                         sequence_order=seq,
                     )
