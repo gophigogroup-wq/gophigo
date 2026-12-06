@@ -430,7 +430,7 @@ async def snippe_webhook(request: Request):
         # 1. Kagua kwanza kama ni malipo ya awamu ya LipaPolepole (LPP-PAY-...)
         if purchase_ref and str(purchase_ref).startswith("LPP-PAY-"):
             import random
-            from datetime import datetime
+            from datetime import datetime, timezone
             from fastpai import LipaPolepoleEvent, LipaPolepoleInstallment, LipaPolepolePlan
 
             inst = session.exec(
