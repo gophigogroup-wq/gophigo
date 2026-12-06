@@ -1166,7 +1166,7 @@ def author_lipapolepole_create(
         session.commit()
         session.refresh(ev)
 
-         seasons = [
+        seasons = [
             ("Msimu wa 1", date_1, 1),
             ("Msimu wa 2", date_2, 2),
             ("Msimu wa 3", date_3, 3),
