@@ -201,9 +201,16 @@ def admin_analytics_page(request: Request):
     if get_signed_cookie(request, "admin_session") != "true":
         return RedirectResponse(url="/admin-login", status_code=303)
 
+    from fastpai import LipaPolepoleInstallment
+
     with Session(engine) as session:
         purchases = session.exec(select(Purchase).order_by(Purchase.id.desc())).all()
         paid_orders = [p for p in purchases if _is_paid(p)]
+        lpp_installments = session.exec(select(LipaPolepoleInstallment).order_by(LipaPolepoleInstallment.id.desc())).all()
+        paid_lpp = [
+            inst for inst in lpp_installments
+            if str(getattr(inst, "status", "") or "").lower() in ["paid", "completed", "success"]
+        ]
         payouts = session.exec(select(PayoutRequest)).all()
 
         gross_gmv = 0.0
@@ -216,18 +223,39 @@ def admin_analytics_page(request: Request):
             amt = float(p.amount_paid or 0.0)
             ref_comm = float(p.referral_commission or 0.0)
             rem = max(0.0, amt - ref_comm)
-            c_share = rem * 0.50
-            p_share = rem * 0.50
+            cat = p.format_bought or "Book"
+
+            if getattr(p, "partner_share", None) and float(p.partner_share) > 0:
+                c_share = float(p.partner_share)
+                p_share = float(getattr(p, "gophigo_fee", 0.0) or max(0.0, rem - c_share))
+            elif cat.lower() in ["hotel", "ticket", "busticket", "bus"]:
+                p_share = round(rem * 0.05, 2)
+                c_share = round(rem - p_share, 2)
+            else:
+                c_share = rem * 0.50
+                p_share = rem * 0.50
 
             gross_gmv += amt
             affiliate_total += ref_comm
             creator_total += c_share
             platform_net += p_share
 
-            cat = p.format_bought or "Book"
             by_vertical[cat]["count"] += 1
             by_vertical[cat]["gmv"] += amt
             by_vertical[cat]["platform"] += p_share
+
+        for inst in paid_lpp:
+            amt = float(inst.amount or 0.0)
+            p_share = float(getattr(inst, "gophigo_fee", 0.0) or round(amt * 0.05, 2))
+            c_share = float(getattr(inst, "organizer_share", 0.0) or round(amt - p_share, 2))
+
+            gross_gmv += amt
+            creator_total += c_share
+            platform_net += p_share
+
+            by_vertical["LipaPolepole"]["count"] += 1
+            by_vertical["LipaPolepole"]["gmv"] += amt
+            by_vertical["LipaPolepole"]["platform"] += p_share
 
         settled_payouts = sum(r.amount for r in payouts if r.status == "Paid")
 
@@ -304,18 +332,46 @@ def export_admin_ledger_csv(request: Request):
     if get_signed_cookie(request, "admin_session") != "true":
         return RedirectResponse(url="/admin-login", status_code=303)
 
+    from fastpai import LipaPolepoleEvent, LipaPolepoleInstallment, LipaPolepolePlan
+
     with Session(engine) as session:
         purchases = session.exec(select(Purchase).order_by(Purchase.id.desc())).all()
+        lpp_installments = session.exec(select(LipaPolepoleInstallment).order_by(LipaPolepoleInstallment.id.desc())).all()
+        lpp_plans = {p.id: p for p in session.exec(select(LipaPolepolePlan)).all()}
+        lpp_events = {e.id: e for e in session.exec(select(LipaPolepoleEvent)).all()}
+
         buf = io.StringIO()
         writer = csv.writer(buf)
-        writer.writerow(["ID", "Date (UTC)", "Reference", "Snippe Ref", "Author ID", "Customer ID", "Item Title", "Vertical", "Status", "Gross TZS", "Affiliate TZS", "Creator 50% TZS", "Gophigo 50% TZS"])
+        writer.writerow(["ID", "Date (UTC)", "Reference", "Snippe Ref", "Author ID", "Customer ID", "Item Title", "Vertical", "Status", "Gross TZS", "Affiliate TZS", "Partner Share TZS", "Gophigo Margin TZS"])
 
         for p in purchases:
             amt = float(p.amount_paid or 0.0)
             ref_comm = float(p.referral_commission or 0.0)
             rem = max(0.0, amt - ref_comm)
+            cat = p.format_bought or "Book"
+            if getattr(p, "partner_share", None) and float(p.partner_share) > 0:
+                c_share = float(p.partner_share)
+                p_share = float(getattr(p, "gophigo_fee", 0.0) or max(0.0, rem - c_share))
+            elif cat.lower() in ["hotel", "ticket", "busticket", "bus"]:
+                p_share = round(rem * 0.05, 2)
+                c_share = round(rem - p_share, 2)
+            else:
+                c_share = rem * 0.50
+                p_share = rem * 0.50
+
             dt = p.created_at.strftime("%Y-%m-%d %H:%M") if p.created_at else ""
-            writer.writerow([p.id, dt, p.reference or "", p.snippe_ref or "", p.author_id, p.customer_id, p.book_title, p.format_bought, p.status, f"{amt:.2f}", f"{ref_comm:.2f}", f"{rem*0.5:.2f}", f"{rem*0.5:.2f}"])
+            writer.writerow([p.id, dt, p.reference or "", p.snippe_ref or "", p.author_id, p.customer_id, p.book_title, cat, p.status, f"{amt:.2f}", f"{ref_comm:.2f}", f"{c_share:.2f}", f"{p_share:.2f}"])
+
+        for inst in lpp_installments:
+            amt = float(inst.amount or 0.0)
+            p_share = float(getattr(inst, "gophigo_fee", 0.0) or round(amt * 0.05, 2))
+            c_share = float(getattr(inst, "organizer_share", 0.0) or round(amt - p_share, 2))
+            pl = lpp_plans.get(inst.plan_id)
+            ev = lpp_events.get(pl.event_id) if pl else None
+            title = f"{ev.title if ev else 'LipaPolepole'} ({pl.plan_code if pl else '-'})"
+            org_id = ev.organizer_id if ev else 1
+            dt = inst.created_at.strftime("%Y-%m-%d %H:%M") if inst.created_at else ""
+            writer.writerow([f"LPP-{inst.id}", dt, inst.reference or "", "", org_id, pl.user_id or "", title, "LipaPolepole", inst.status, f"{amt:.2f}", "0.00", f"{c_share:.2f}", f"{p_share:.2f}"])
 
         buf.seek(0)
         filename = f"gophigo_master_ledger_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv"
