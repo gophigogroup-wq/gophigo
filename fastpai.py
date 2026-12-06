@@ -860,3 +860,137 @@ def view_lipapolepole_plan(request: Request, plan_code: str, pay: float = 0):
         </body>
         </html>
         """
+@app.get("/admin/lipapolepole", response_class=HTMLResponse)
+def admin_lipapolepole_page(request: Request):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse("/admin-login?next=/admin/lipapolepole", status_code=303)
+
+    with Session(engine) as session:
+        events = session.exec(select(LipaPolepoleEvent)).all()
+        cohorts = session.exec(select(LipaPolepoleCohort)).all()
+        plans = session.exec(select(LipaPolepolePlan)).all()
+
+        rows = ""
+        for ev in events:
+            ev_cohorts = ", ".join(
+                f"{c.cohort_name} ({c.event_date})" for c in cohorts if c.event_id == ev.id
+            )
+            ev_plans = [p for p in plans if p.event_id == ev.id]
+            collected = sum(p.amount_paid for p in ev_plans)
+            rows += f"""
+            <tr style="border-bottom:1px solid #eee;">
+                <td style="padding:10px;"><strong>{ev.title}</strong><br><small>{ev.category} • {ev.location}</small></td>
+                <td style="padding:10px;">TZS {ev.total_price:,.0f}</td>
+                <td style="padding:10px;"><small>{ev_cohorts or 'Hakuna msimu'}</small></td>
+                <td style="padding:10px;">Wateja: {len(ev_plans)}<br><strong>TZS {collected:,.0f}</strong></td>
+            </tr>
+            """
+
+    return f"""
+    <html>
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Admin — Gophigo LipaPolepole</title>
+    </head>
+    <body style="font-family: Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
+        {get_navbar(request)}
+        <div style="max-width:900px; margin:25px auto; padding:0 15px;">
+            <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:24px;">
+                <h2 style="margin-top:0;">➕ Ongeza Tukio la LipaPolepole & Misimu Yake</h2>
+                <form method="post" action="/admin/lipapolepole/create" style="display:grid; gap:12px;">
+                    <input type="text" name="title" placeholder="Jina la Tukio (mfano: Zanzibar VIP Yacht Cruise 2027)" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <select name="category" style="padding:10px; border:1px solid #ccc; border-radius:8px;">
+                            <option value="Cruise">Cruise</option>
+                            <option value="Vacation">Vacation / Safari</option>
+                            <option value="Concert">Big Concert</option>
+                            <option value="Football">Football VIP Package</option>
+                        </select>
+                        <input type="text" name="location" placeholder="Eneo (mfano: Zanzibar / Serengeti / Dar)" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
+                    </div>
+                    <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;">
+                        <input type="number" name="total_price" placeholder="Bei Kamili (mfano 600000)" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
+                        <input type="number" name="min_deposit_pct" value="20" placeholder="Kianzio (%)" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
+                        <input type="number" name="min_installment" value="20000" placeholder="Kiwango cha chini (TZS)" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
+                    </div>
+                    <input type="url" name="cover_image" placeholder="Link ya picha (Cloudinary URL — hiari)" style="padding:10px; border:1px solid #ccc; border-radius:8px;">
+                    <textarea name="description" rows="2" placeholder="Maelezo mafupi ya kifurushi..." style="padding:10px; border:1px solid #ccc; border-radius:8px;"></textarea>
+                    <h4 style="margin:6px 0 0;">📅 Weka Tarehe za Misimu 4 (Auto-Rollover Timetables)</h4>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div><label><small>Msimu 1 (Machi):</small></label><input type="date" name="date_1" required style="width:100%; padding:8px; border:1px solid #ccc; border-radius:6px;"></div>
+                        <div><label><small>Msimu 2 (Juni):</small></label><input type="date" name="date_2" required style="width:100%; padding:8px; border:1px solid #ccc; border-radius:6px;"></div>
+                        <div><label><small>Msimu 3 (Julai):</small></label><input type="date" name="date_3" required style="width:100%; padding:8px; border:1px solid #ccc; border-radius:6px;"></div>
+                        <div><label><small>Msimu 4 (Desemba):</small></label><input type="date" name="date_4" required style="width:100%; padding:8px; border:1px solid #ccc; border-radius:6px;"></div>
+                    </div>
+                    <button type="submit" style="background:#27ae60; color:white; border:none; padding:12px; border-radius:8px; font-weight:bold; cursor:pointer;">Hifadhi Tukio & Misimu Yake</button>
+                </form>
+            </div>
+            <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
+                <h3 style="margin-top:0;">Matukio Yaliyopo</h3>
+                <table style="width:100%; border-collapse:collapse; text-align:left;">
+                    <thead><tr style="background:#f8f9fa;"><th style="padding:10px;">Tukio</th><th style="padding:10px;">Bei</th><th style="padding:10px;">Misimu</th><th style="padding:10px;">Makusanyo</th></tr></thead>
+                    <tbody>{rows or '<tr><td colspan="4" style="padding:15px; text-align:center;">Bado hakuna tukio.</td></tr>'}</tbody>
+                </table>
+            </div>
+        </div>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@app.post("/admin/lipapolepole/create")
+def admin_lipapolepole_create(
+    request: Request,
+    title: str = Form(...),
+    category: str = Form(...),
+    location: str = Form(...),
+    total_price: float = Form(...),
+    min_deposit_pct: float = Form(20.0),
+    min_installment: float = Form(20000.0),
+    cover_image: str = Form(""),
+    description: str = Form(""),
+    date_1: str = Form(...),
+    date_2: str = Form(...),
+    date_3: str = Form(...),
+    date_4: str = Form(...),
+):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse("/admin-login", status_code=303)
+
+    with Session(engine) as session:
+        ev = LipaPolepoleEvent(
+            organizer_id=1,
+            title=title.strip(),
+            category=category,
+            location=location.strip(),
+            total_price=total_price,
+            min_deposit_pct=min_deposit_pct,
+            min_installment=min_installment,
+            cover_image=cover_image.strip() or None,
+            description=description.strip() or None,
+        )
+        session.add(ev)
+        session.commit()
+        session.refresh(ev)
+
+        seasons = [
+            ("Msimu wa Machi", date_1, 1),
+            ("Msimu wa Juni", date_2, 2),
+            ("Msimu wa Julai", date_3, 3),
+            ("Msimu wa Desemba", date_4, 4),
+        ]
+        for label, d_str, seq in seasons:
+            if d_str:
+                y, m, d = map(int, d_str.split("-"))
+                session.add(
+                    LipaPolepoleCohort(
+                        event_id=ev.id,
+                        cohort_name=f"{label} {y}",
+                        event_date=date(y, m, d),
+                        sequence_order=seq,
+                    )
+                )
+        session.commit()
+
+    return RedirectResponse("/admin/lipapolepole", status_code=303)
