@@ -346,6 +346,37 @@ def admin_reports(request: Request, period: str = "all"):
                 f"</tr>"
             )
 
+        return HTMLResponse(
+            content=f"""
+            <html><head><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+            <body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
+                {get_navbar(request)}
+                <div style="max-width:1050px; margin:30px auto; padding:0 15px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:20px;">
+                        <h1 style="margin:0; color:#2c3e50;">📊 GOPHIGO Financial Reports</h1>
+                        <div style="display:flex; gap:8px;">
+                            <a href="/admin-reports?period=all" style="padding:8px 14px; background:#2c3e50; color:white; text-decoration:none; border-radius:6px;">All Time</a>
+                            <a href="/admin-reports?period=today" style="padding:8px 14px; background:#3498db; color:white; text-decoration:none; border-radius:6px;">Today</a>
+                            <a href="/admin-reports?period=week" style="padding:8px 14px; background:#3498db; color:white; text-decoration:none; border-radius:6px;">7 Days</a>
+                            <a href="/admin-reports?period=month" style="padding:8px 14px; background:#3498db; color:white; text-decoration:none; border-radius:6px;">30 Days</a>
+                        </div>
+                    </div>
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:15px; margin-bottom:24px;">
+                        <div style="background:white; padding:18px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.06);"><small>Paid Transactions</small><h2 style="margin:6px 0 0;">{total_sales}</h2></div>
+                        <div style="background:white; padding:18px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.06);"><small>Gross Volume</small><h2 style="margin:6px 0 0; color:#2ecc71;">{gross_volume:,.0f} TZS</h2></div>
+                        <div style="background:white; padding:18px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.06);"><small>GOPHIGO Net Revenue</small><h2 style="margin:6px 0 0; color:#f39c12;">{total_revenue:,.0f} TZS</h2></div>
+                    </div>
+                    <div style="background:white; padding:20px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.06); overflow-x:auto;">
+                        <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
+                            <tr style="background:#2c3e50; color:white;"><th style="padding:10px;">Date</th><th style="padding:10px;">Ref</th><th style="padding:10px;">Item</th><th style="padding:10px;">Category</th><th style="padding:10px;">Amount</th><th style="padding:10px;">Status</th></tr>
+                            {rows or "<tr><td colspan='6' style='padding:15px; text-align:center;'>No transactions found.</td></tr>"}
+                        </table>
+                    </div>
+                </div>
+                {FOOTER}
+            </body></html>
+            """
+        )
 
 @router.get("/admin-logout")
 def admin_logout():
