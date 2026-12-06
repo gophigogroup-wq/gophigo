@@ -35,7 +35,7 @@ from fastapi import Request, Form, Depends
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlmodel import Session, select
 
-app = FastAPI(title="Gophigo Platform")
+app = FastAPI(title="GOPHIGO PLATFORM")
 templates = Jinja2Templates(directory="templates")
 app.include_router(payouts_router)
 app.include_router(seo_router)
@@ -177,7 +177,7 @@ with Session(engine) as session:
             )
         session.commit()
     
-FOOTER = '<footer style="background-color: #2c3e50; color: white; text-align: center; padding: 20px; margin-top: 50px; font-family: Poppins, Arial, sans-serif;"><p>&copy; 2026 Gophigo Store. All rights reserved.</p></footer>'
+FOOTER = '<footer style="background-color: #2c3e50; color: white; text-align: center; padding: 20px; margin-top: 50px; font-family: Poppins, Arial, sans-serif;"><p>&copy; 2026 GOPHIGO STORE. All rights reserved.</p></footer>'
 
 
 def get_navbar(request: Request) -> str:
@@ -223,7 +223,7 @@ def get_navbar(request: Request) -> str:
 
     return (
         '<nav style="background-color: #2c3e50; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; font-family: Poppins, sans-serif;">'
-        '<div style="font-size: 21px; font-weight: bold;"><a href="/" style="color: white; text-decoration: none;">🛍️ Gophigo Store</a></div>'
+        '<div style="font-size: 21px; font-weight: bold;"><a href="/" style="color: white; text-decoration: none;">🛍️ GOPHIGO STORE</a></div>'
         f'<div style="display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; overflow-x: auto;">{links}</div></nav>'
     )
 
@@ -749,13 +749,13 @@ def lipapolepole_home(request: Request):
     <html>
     <head>
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Gophigo LipaPolepole & Auto-Rollover</title>
+        <title>GOPHIGO LipaPolepole & Auto-Rollover</title>
     </head>
     <body style="font-family: Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
         {get_navbar(request)}
         <div style="max-width:850px; margin:25px auto; padding:0 15px;">
             <div style="background:linear-gradient(135deg, #1a252f, #2c3e50); color:white; padding:26px; border-radius:14px; margin-bottom:24px;">
-                <h1 style="margin:0 0 8px;">🎯 Gophigo LipaPolepole & Auto-Rollover</h1>
+                <h1 style="margin:0 0 8px;">🎯 GOPHIGO LipaPolepole & Auto-Rollover</h1>
                 <p style="margin:0 0 14px; opacity:0.9;">Weka lengo miezi 6 kabla, lipa kidogo kidogo kwa Web au Kitochi (*USSD*). Ukikwama msimu wa Machi, mfumo unakuhamishia Juni, Julai au Desemba bila kupoteza salio lako!</p>
                 <form method="get" action="/lipapolepole/lookup" style="display:flex; gap:8px; flex-wrap:wrap;">
                     <input type="text" name="code" placeholder="Ingiza Namba ya Mpango (mfano LPP-8924)" required style="flex:1; min-width:200px; padding:10px; border-radius:8px; border:none;">
@@ -834,7 +834,7 @@ def view_lipapolepole_plan(request: Request, plan_code: str, pay: float = 0):
         <html>
         <head>
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <title>Mpango {plan.plan_code} — Gophigo LipaPolepole</title>
+            <title>Mpango {plan.plan_code} — GOPHIGO LipaPolepole</title>
         </head>
         <body style="font-family: Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
             {get_navbar(request)}
@@ -892,7 +892,7 @@ def admin_lipapolepole_page(request: Request):
     <html>
     <head>
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Admin — Gophigo LipaPolepole</title>
+        <title>Admin — GOPHIGO LipaPolepole</title>
     </head>
     <body style="font-family: Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
         {get_navbar(request)}
