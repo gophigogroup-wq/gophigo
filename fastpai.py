@@ -1187,6 +1187,7 @@ def admin_lipapolepole_create(
     total_price: float = Form(...),
     min_deposit_pct: float = Form(20.0),
     min_installment: float = Form(20000.0),
+    cover_file: Optional[UploadFile] = File(None),
     cover_image: str = Form(""),
     description: str = Form(""),
     date_1: str = Form(""),
@@ -1198,6 +1199,16 @@ def admin_lipapolepole_create(
         return RedirectResponse("/admin-login", status_code=303)
 
     try:
+        final_cover_url = cover_image.strip() or None
+        if cover_file and cover_file.filename:
+            up = cloudinary.uploader.upload(
+                cover_file.file,
+                folder="gophigo_lipapolepole",
+                resource_type="image",
+            )
+            if up.get("secure_url"):
+                final_cover_url = up["secure_url"]
+
         with Session(engine) as session:
             ev = LipaPolepoleEvent(
                 organizer_id=1,
@@ -1207,7 +1218,7 @@ def admin_lipapolepole_create(
                 total_price=float(total_price),
                 min_deposit_pct=float(min_deposit_pct),
                 min_installment=float(min_installment),
-                cover_image=cover_image.strip() or None,
+                cover_image=final_cover_url,
                 description=description.strip() or None,
             )
             session.add(ev)
@@ -1236,6 +1247,37 @@ def admin_lipapolepole_create(
         return RedirectResponse("/admin/lipapolepole", status_code=303)
     except Exception as e:
         print("LipaPolepole Create Error:", e)
+        return HTMLResponse(
+            f"{get_navbar(request)}<div style='max-width:600px; margin:50px auto; background:white; padding:25px; border-radius:10px;'><h2>Hitilafu Wakati wa Kuhifadhi</h2><p style='color:#e74c3c;'>{e}</p><a href='/admin/lipapolepole'>Rudi Nyuma</a></div>{FOOTER}",
+            status_code=500,
+        )
+
+
+@app.post("/admin/lipapolepole/update-image/{event_id}")
+def admin_lipapolepole_update_image(
+    request: Request,
+    event_id: int,
+    cover_file: UploadFile = File(...),
+):
+    if get_signed_cookie(request, "admin_session") != "true":
+        return RedirectResponse("/admin-login", status_code=303)
+
+    if cover_file and cover_file.filename:
+        up = cloudinary.uploader.upload(
+            cover_file.file,
+            folder="gophigo_lipapolepole",
+            resource_type="image",
+        )
+        secure_url = up.get("secure_url")
+        if secure_url:
+            with Session(engine) as session:
+                ev = session.get(LipaPolepoleEvent, event_id)
+                if ev:
+                    ev.cover_image = secure_url
+                    session.add(ev)
+                    session.commit()
+
+    return RedirectResponse("/admin/lipapolepole", status_code=303)
         
 @app.post("/admin/lipapolepole/create")
 def admin_lipapolepole_create(
