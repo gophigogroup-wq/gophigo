@@ -388,7 +388,6 @@ def confirm_paperback(
 
     return f"<html><body style='font-family:Arial; background:#f4f4f4;'>{get_navbar(request)}<div style='text-align:center; padding:100px;'><h1 style='color:#2ecc71;'>Order Successful!</h1><p>Your paperback is being prepared for printing.</p><p>We will deliver it to: {address}, {region}.</p><a href='/' style='background:#3498db; color:white; padding:12px 25px; text-decoration:none; border-radius:5px;'>Continue Shopping</a></div>{FOOTER}</body></html>"
 
-
 @router.post("/snippe-webhook")
 async def snippe_webhook(request: Request):
     raw_body = await request.body()
@@ -428,6 +427,66 @@ async def snippe_webhook(request: Request):
     )
 
     with Session(engine) as session:
+        # 1. Kagua kwanza kama ni malipo ya awamu ya LipaPolepole (LPP-PAY-...)
+        if purchase_ref and str(purchase_ref).startswith("LPP-PAY-"):
+            import random
+            from datetime import datetime
+            from fastpai import LipaPolepoleEvent, LipaPolepoleInstallment, LipaPolepolePlan
+
+            inst = session.exec(
+                select(LipaPolepoleInstallment).where(LipaPolepoleInstallment.reference == purchase_ref)
+            ).first()
+            if not inst:
+                return JSONResponse({"status": "not_found"}, status_code=200)
+
+            if is_success and inst.status != "paid":
+                inst.status = "paid"
+                session.add(inst)
+
+                plan = session.get(LipaPolepolePlan, inst.plan_id)
+                if plan:
+                    plan.amount_paid = round(float(plan.amount_paid) + float(inst.amount), 2)
+                    plan.updated_at = datetime.utcnow()
+                    if plan.amount_paid >= plan.target_amount:
+                        plan.status = "completed"
+                        if not plan.ticket_code:
+                            plan.ticket_code = f"VIP-{random.randint(100000, 999999)}"
+                    session.add(plan)
+
+                    lpp_event = session.get(LipaPolepoleEvent, plan.event_id)
+                    organizer = session.get(Author, lpp_event.organizer_id) if lpp_event else None
+                    if organizer and organizer.phone and float(inst.organizer_share or 0) > 0:
+                        _disburse_partner_share_via_snippe(
+                            partner_phone=organizer.phone,
+                            partner_name=organizer.fullname,
+                            amount=float(inst.organizer_share),
+                            reference=inst.reference,
+                        )
+
+                    session.commit()
+
+                    if plan.phone_number:
+                        rem = max(0.0, plan.target_amount - plan.amount_paid)
+                        status_note = f"TIKETI: {plan.ticket_code}" if plan.ticket_code else f"Baki: TZS {rem:,.0f}"
+                        try:
+                            send_purchase_sms(
+                                phone_number=plan.phone_number,
+                                customer_name=plan.customer_name,
+                                item_title=f"{lpp_event.title if lpp_event else 'LipaPolepole'} ({plan.plan_code} | {status_note})",
+                                category="LipaPolepole",
+                                amount_paid=float(inst.amount),
+                                reference=inst.reference[-10:],
+                            )
+                        except Exception:
+                            pass
+            elif is_failed and inst.status == "pending":
+                inst.status = "failed"
+                session.add(inst)
+                session.commit()
+
+            return JSONResponse({"status": "success"}, status_code=200)
+
+        # 2. Vinginevyo, ni manunuzi ya kawaida (Book, Media, Hotel, Ticket)
         purchase = session.exec(
             select(Purchase).where(
                 (Purchase.reference == purchase_ref) | (Purchase.snippe_ref == snippe_ref_from_payload)
@@ -440,7 +499,6 @@ async def snippe_webhook(request: Request):
         if is_success and purchase.status != "paid":
             purchase.status = "paid"
 
-            # Zero-Custody Instant Settlement: compute split if not set and trigger partner disbursement
             if not getattr(purchase, "partner_share", 0):
                 p_share, g_fee = calculate_zero_custody_split(purchase.format_bought, float(purchase.amount_paid or 0))
                 purchase.partner_share = p_share
@@ -523,6 +581,7 @@ async def snippe_webhook(request: Request):
             session.commit()
 
     return JSONResponse({"status": "success"}, status_code=200)
+
 @router.post("/payments/lipapolepole-checkout", response_class=HTMLResponse)
 def lipapolepole_checkout(
     request: Request,
