@@ -1601,7 +1601,7 @@ def admin_confirm_pending_lpp(request: Request):
 
     return RedirectResponse("/admin/lipapolepole", status_code=303)
 
-    @app.post("/admin/lipapolepole/toggle-status/{event_id}")
+@app.post("/admin/lipapolepole/toggle-status/{event_id}")
 def admin_lipapolepole_toggle_status(request: Request, event_id: int):
     if get_signed_cookie(request, "admin_session") != "true":
         return RedirectResponse("/admin-login", status_code=303)
