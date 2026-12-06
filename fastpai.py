@@ -1166,14 +1166,22 @@ def author_lipapolepole_create(
         session.commit()
         session.refresh(ev)
 
-        seasons = [
+seasons = [
             ("Msimu wa 1", date_1, 1),
             ("Msimu wa 2", date_2, 2),
             ("Msimu wa 3", date_3, 3),
             ("Msimu wa 4", date_4, 4),
         ]
         for label, d_str, seq in seasons:
-            parsed_d = _parse_any_date(d_str)
+            if not d_str or not d_str.strip():
+                continue
+            parsed_d = None
+            for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y"):
+                try:
+                    parsed_d = datetime.strptime(d_str.strip(), fmt).date()
+                    break
+                except ValueError:
+                    continue
             if parsed_d:
                 session.add(
                     LipaPolepoleCohort(
@@ -1184,7 +1192,7 @@ def author_lipapolepole_create(
                     )
                 )
         session.commit()
-
+       
     return RedirectResponse("/author/lipapolepole?submitted=1", status_code=303)
 
 @app.get("/lipapolepole/lookup")
