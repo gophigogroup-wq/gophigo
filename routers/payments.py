@@ -446,7 +446,7 @@ async def snippe_webhook(request: Request):
                 plan = session.get(LipaPolepolePlan, inst.plan_id)
                 if plan:
                     plan.amount_paid = round(float(plan.amount_paid) + float(inst.amount), 2)
-                    plan.updated_at = datetime.utcnow()
+                    plan.updated_at = datetime.now(timezone.utc)
                     if plan.amount_paid >= plan.target_amount:
                         plan.status = "completed"
                         if not plan.ticket_code:
