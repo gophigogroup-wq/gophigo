@@ -195,6 +195,7 @@ def get_navbar(request: Request) -> str:
             author_name = author.fullname.split()[0] if (author and author.fullname) else "Author"
         links += f'<a href="/author-dashboard" style="color: #f39c12; font-weight: bold; {link_style}">{author_name} Dashboard</a>'
         links += f'<a href="/register" style="color: #3498db; font-weight: bold; {link_style}">Upload</a>'
+        links += f'<a href="/author/lipapolepole" style="color: #f1c40f; font-weight: bold; {link_style}">🎯 Matukio Makubwa</a>'
         links += f'<a href="/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Wallet</a>'
         links += f'<a href="/promotions" style="color: #9b59b6; font-weight: bold; {link_style}">🎟️ Promos</a>'
         links += f'<a href="/analytics" style="color: #00cec9; font-weight: bold; {link_style}">📊 Analytics</a>'
@@ -961,6 +962,230 @@ def lipapolepole_home(request: Request, page: int = 1, category: str = "ALL"):
     </body>
     </html>
     """
+@app.get("/author/lipapolepole", response_class=HTMLResponse)
+def author_lipapolepole_page(request: Request, submitted: int = 0):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/lipapolepole", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login?next=/author/lipapolepole", status_code=303)
+
+        my_events = session.exec(
+            select(LipaPolepoleEvent)
+            .where(LipaPolepoleEvent.organizer_id == author.id)
+            .order_by(LipaPolepoleEvent.id.desc())
+        ).all()
+        cohorts = session.exec(select(LipaPolepoleCohort)).all()
+        plans = session.exec(select(LipaPolepolePlan)).all()
+
+        success_banner = ""
+        if submitted == 1:
+            success_banner = """
+            <div style="background:#dcfce7; border:1px solid #86efac; color:#166534; padding:14px 18px; border-radius:10px; margin-bottom:20px; font-weight:600;">
+                ✅ Tukio lako limepokelewa! Timu ya GOPHIGO italihakiki na kuliweka hewani hivi punde ili wateja waanze kulipa polepole.
+            </div>
+            """
+
+        rows = ""
+        for ev in my_events:
+            ev_cohorts = ", ".join(
+                f"{c.cohort_name} ({c.event_date})" for c in cohorts if c.event_id == ev.id
+            )
+            ev_plans = [p for p in plans if p.event_id == ev.id]
+            collected = sum(p.amount_paid for p in ev_plans)
+            partner_earnings = collected * 0.95
+            status_badge = (
+                '<span style="background:#dcfce7; color:#166534; padding:4px 10px; border-radius:999px; font-size:11.5px; font-weight:700;">✅ Hewani (Approved)</span>'
+                if ev.is_active
+                else '<span style="background:#fef3c7; color:#92400e; padding:4px 10px; border-radius:999px; font-size:11.5px; font-weight:700;">⏳ Inasubiri Uhakiki</span>'
+            )
+            thumb = ev.cover_image or "https://via.placeholder.com/75x50?text=Event"
+            rows += f"""
+            <tr style="border-bottom:1px solid #eee;">
+                <td style="padding:10px;"><img src="{thumb}" style="width:72px; height:48px; object-fit:cover; border-radius:6px;"></td>
+                <td style="padding:10px;"><strong>{ev.title}</strong><br><small style="color:#64748b;">{ev.category} • {ev.location}</small></td>
+                <td style="padding:10px;">TZS {ev.total_price:,.0f}<br><small style="color:#16a34a;">Kianzio: {ev.min_deposit_pct:.0f}%</small></td>
+                <td style="padding:10px;"><small>{ev_cohorts or 'Hakuna msimu'}</small></td>
+                <td style="padding:10px;">{status_badge}</td>
+                <td style="padding:10px;">Wateja: {len(ev_plans)}<br><strong style="color:#16a34a;">TZS {partner_earnings:,.0f}</strong><br><small style="color:#64748b;">(95% Mgao Wako)</small></td>
+            </tr>
+            """
+
+    return f"""
+    <html>
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Matukio Makubwa (LipaPolepole) — GOPHIGO Partner</title>
+    </head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f1f5f9; margin:0; color:#0f172a;">
+        {get_navbar(request)}
+        <div style="max-width:960px; margin:25px auto; padding:0 15px;">
+            {success_banner}
+            <div style="background:white; padding:26px; border-radius:16px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-bottom:24px;">
+                <span style="background:#fef3c7; color:#92400e; padding:4px 12px; border-radius:999px; font-size:12px; font-weight:800;">🎯 PARTNER EVENT LAUNCHPAD</span>
+                <h2 style="margin:10px 0 6px;">Weka Tukio Kubwa Kwenye LipaPolepole</h2>
+                <p style="margin:0 0 18px; color:#64748b; font-size:14px;">
+                    Chagua aina ya tukio lako, pakia picha yenye mvuto, na weka gharama. Tukishahakiki, litaingia hewani moja kwa moja na utapokea <strong>95% ya kila malipo ya mteja</strong>.
+                </p>
+
+                <form method="post" action="/author/lipapolepole/create" enctype="multipart/form-data" style="display:grid; gap:14px;">
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+                        <div>
+                            <label style="display:block; font-weight:700; font-size:13px; margin-bottom:5px;">1. Chagua Aina ya Tukio Kubwa</label>
+                            <select name="category" required style="width:100%; padding:11px; border:1px solid #cbd5e1; border-radius:9px; background:white; font-size:14px;">
+                                <option value="Cruise">🛳️ Cruise / Yacht Party</option>
+                                <option value="Vacation">🏝️ Vacation / Safari / Tour</option>
+                                <option value="Concert">🎤 Tamasha Kubwa / Festival</option>
+                                <option value="Football">⚽ Mechi Kubwa / Sports &amp; Marathon</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="display:block; font-weight:700; font-size:13px; margin-bottom:5px;">2. Jina la Tukio</label>
+                            <input type="text" name="title" placeholder="Mfano: Kilimanjaro Marathon VIP Package" required style="width:100%; padding:11px; border:1px solid #cbd5e1; border-radius:9px; font-size:14px; box-sizing:border-box;">
+                        </div>
+                    </div>
+
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+                        <div>
+                            <label style="display:block; font-weight:700; font-size:13px; margin-bottom:5px;">3. Eneo / Mkoa wa Tukio</label>
+                            <input type="text" name="location" placeholder="Mfano: Moshi, Kilimanjaro / Zanzibar" required style="width:100%; padding:11px; border:1px solid #cbd5e1; border-radius:9px; font-size:14px; box-sizing:border-box;">
+                        </div>
+                        <div>
+                            <label style="display:block; font-weight:700; font-size:13px; margin-bottom:5px;">4. Pakia Picha ya Tangazo (Cover)</label>
+                            <input type="file" name="cover_file" accept="image/*" required style="width:100%; padding:9px; border:1px solid #cbd5e1; border-radius:9px; background:#f8fafc; font-size:13px; box-sizing:border-box;">
+                        </div>
+                    </div>
+
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:12px; background:#f8fafc; padding:14px; border-radius:12px; border:1px solid #e2e8f0;">
+                        <div>
+                            <label style="display:block; font-weight:700; font-size:13px; margin-bottom:4px;">Gharama Kamili (TZS)</label>
+                            <input type="number" name="total_price" placeholder="Mfano: 350000" min="5000" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box;">
+                        </div>
+                        <div>
+                            <label style="display:block; font-weight:700; font-size:13px; margin-bottom:4px;">Kianzio cha Kwanza (%)</label>
+                            <input type="number" name="min_deposit_pct" value="20" min="5" max="100" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box;">
+                        </div>
+                        <div>
+                            <label style="display:block; font-weight:700; font-size:13px; margin-bottom:4px;">Kiwango cha Chini cha Awamu (TZS)</label>
+                            <input type="number" name="min_installment" value="10000" min="1000" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box;">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label style="display:block; font-weight:700; font-size:13px; margin-bottom:4px;">Maelezo ya Kifurushi (Kinachojumuishwa)</label>
+                        <textarea name="description" rows="2" placeholder="Elezea huduma, usafiri, malazi, au zawadi zilizopo kwenye kifurushi hiki..." required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:9px; box-sizing:border-box;"></textarea>
+                    </div>
+
+                    <h4 style="margin:4px 0 0;">📅 Tarehe ya Tukio &amp; Misimu ya Auto-Rollover (Weka angalau tarehe 1)</h4>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div><label><small><strong>Tarehe Kuu / Msimu 1:</strong></small></label><input type="date" name="date_1" required style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;"></div>
+                        <div><label><small><strong>Msimu 2 (Hiari):</strong></small></label><input type="date" name="date_2" style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;"></div>
+                        <div><label><small><strong>Msimu 3 (Hiari):</strong></small></label><input type="date" name="date_3" style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;"></div>
+                        <div><label><small><strong>Msimu 4 (Hiari):</strong></small></label><input type="date" name="date_4" style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;"></div>
+                    </div>
+
+                    <button type="submit" style="background:linear-gradient(135deg, #16a34a, #15803d); color:white; border:none; padding:13px; border-radius:10px; font-weight:800; font-size:15px; cursor:pointer;">
+                        🚀 Wasilisha Tukio Kwa Uhakiki
+                    </button>
+                </form>
+            </div>
+
+            <div style="background:white; padding:22px; border-radius:16px; box-shadow:0 4px 16px rgba(15,23,42,0.06); overflow-x:auto;">
+                <h3 style="margin-top:0;">Matukio Yako ya LipaPolepole</h3>
+                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
+                    <thead>
+                        <tr style="background:#f8fafc;">
+                            <th style="padding:10px;">Picha</th>
+                            <th style="padding:10px;">Tukio</th>
+                            <th style="padding:10px;">Gharama</th>
+                            <th style="padding:10px;">Misimu</th>
+                            <th style="padding:10px;">Hali</th>
+                            <th style="padding:10px;">Mapato Yako</th>
+                        </tr>
+                    </thead>
+                    <tbody>{rows or '<tr><td colspan="6" style="padding:18px; text-align:center; color:#64748b;">Bado hujawasilisha tukio lolote la LipaPolepole.</td></tr>'}</tbody>
+                </table>
+            </div>
+        </div>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@app.post("/author/lipapolepole/create")
+def author_lipapolepole_create(
+    request: Request,
+    title: str = Form(...),
+    category: str = Form("Cruise"),
+    location: str = Form(...),
+    total_price: float = Form(...),
+    min_deposit_pct: float = Form(20.0),
+    min_installment: float = Form(10000.0),
+    cover_file: UploadFile = File(...),
+    description: str = Form(""),
+    date_1: str = Form(""),
+    date_2: str = Form(""),
+    date_3: str = Form(""),
+    date_4: str = Form(""),
+):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/lipapolepole", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login", status_code=303)
+
+        final_cover_url = None
+        if cover_file and cover_file.filename:
+            up = cloudinary.uploader.upload(
+                cover_file.file,
+                folder="gophigo_lipapolepole",
+                resource_type="image",
+            )
+            final_cover_url = up.get("secure_url")
+
+        ev = LipaPolepoleEvent(
+            organizer_id=author.id,
+            title=title.strip(),
+            category=category,
+            location=location.strip(),
+            total_price=float(total_price),
+            min_deposit_pct=float(min_deposit_pct),
+            min_installment=float(min_installment),
+            cover_image=final_cover_url,
+            description=description.strip() or None,
+            is_active=False,  # Inasubiri Admin a-approve kabla ya kwenda hewani
+        )
+        session.add(ev)
+        session.commit()
+        session.refresh(ev)
+
+        seasons = [
+            ("Msimu wa 1", date_1, 1),
+            ("Msimu wa 2", date_2, 2),
+            ("Msimu wa 3", date_3, 3),
+            ("Msimu wa 4", date_4, 4),
+        ]
+        for label, d_str, seq in seasons:
+            parsed_d = _parse_any_date(d_str)
+            if parsed_d:
+                session.add(
+                    LipaPolepoleCohort(
+                        event_id=ev.id,
+                        cohort_name=f"{label} ({parsed_d.strftime('%b %Y')})",
+                        event_date=parsed_d,
+                        sequence_order=seq,
+                    )
+                )
+        session.commit()
+
+    return RedirectResponse("/author/lipapolepole?submitted=1", status_code=303)
 
 @app.get("/lipapolepole/lookup")
 def lookup_lipapolepole_plan(code: str):
@@ -1072,6 +1297,15 @@ def admin_lipapolepole_page(request: Request):
             ev_plans = [p for p in plans if p.event_id == ev.id]
             collected = sum(p.amount_paid for p in ev_plans)
             thumb = ev.cover_image or "https://via.placeholder.com/80x55?text=No+Img"
+            toggle_btn = (
+                f'<form method="post" action="/admin/lipapolepole/toggle-status/{ev.id}" style="margin-top:6px;">'
+                f'<button type="submit" style="background:#e74c3c; color:white; border:none; padding:5px 10px; border-radius:5px; font-size:11.5px; font-weight:bold; cursor:pointer;">⏸️ Sitisha (Hewani)</button>'
+                f'</form>'
+                if ev.is_active
+                else f'<form method="post" action="/admin/lipapolepole/toggle-status/{ev.id}" style="margin-top:6px;">'
+                     f'<button type="submit" style="background:#27ae60; color:white; border:none; padding:6px 12px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer;">✅ Approve &amp; Weka Hewani</button>'
+                     f'</form>'
+            )
             rows += f"""
             <tr style="border-bottom:1px solid #eee;">
                 <td style="padding:10px;">
@@ -1084,7 +1318,7 @@ def admin_lipapolepole_page(request: Request):
                 <td style="padding:10px;"><strong>{ev.title}</strong><br><small>{ev.category} • {ev.location}</small></td>
                 <td style="padding:10px;">TZS {ev.total_price:,.0f}<br><small style="color:#27ae60;">Kianzio: {ev.min_deposit_pct:.0f}% • Awamu: TZS {ev.min_installment:,.0f}</small></td>
                 <td style="padding:10px;"><small>{ev_cohorts or 'Hakuna msimu'}</small></td>
-                <td style="padding:10px;">Wateja: {len(ev_plans)}<br><strong>TZS {collected:,.0f}</strong></td>
+                <td style="padding:10px;">Wateja: {len(ev_plans)}<br><strong>TZS {collected:,.0f}</strong>{toggle_btn}</td>
             </tr>
             """
 
@@ -1364,5 +1598,19 @@ def admin_confirm_pending_lpp(request: Request):
                         plan.ticket_code = f"VIP-{random.randint(100000, 999999)}"
                 session.add(plan)
         session.commit()
+
+    return RedirectResponse("/admin/lipapolepole", status_code=303)
+
+    @app.post("/admin/lipapolepole/toggle-status/{event_id}")
+def admin_lipapolepole_toggle_status(request: Request, event_id: int):
+    if get_signed_cookie(request, "admin_session") != "true":
+        return RedirectResponse("/admin-login", status_code=303)
+
+    with Session(engine) as session:
+        ev = session.get(LipaPolepoleEvent, event_id)
+        if ev:
+            ev.is_active = not bool(ev.is_active)
+            session.add(ev)
+            session.commit()
 
     return RedirectResponse("/admin/lipapolepole", status_code=303)
