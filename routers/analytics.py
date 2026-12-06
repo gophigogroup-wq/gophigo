@@ -211,7 +211,10 @@ def admin_analytics_page(request: Request):
             inst for inst in lpp_installments
             if str(getattr(inst, "status", "") or "").lower() in ["paid", "completed", "success"]
         ]
-        payouts = session.exec(select(PayoutRequest)).all()
+        pending_lpp_total = sum(
+            float(inst.amount or 0.0) for inst in lpp_installments
+            if str(getattr(inst, "status", "") or "").lower() == "pending"
+        )        payouts = session.exec(select(PayoutRequest)).all()
 
         gross_gmv = 0.0
         affiliate_total = 0.0
