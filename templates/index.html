@@ -139,8 +139,8 @@
     {% for val, label in tabs %}
     <a href="/?category={{ val }}" class="cat-btn {{ 'active' if category == val else 'inactive' }}">{{ label }}</a>
     {% endfor %}
+    <a href="/lipapolepole" class="cat-btn" style="background: linear-gradient(135deg, #f39c12, #e67e22); color: white; border: none; box-shadow: 0 2px 6px rgba(243,156,18,0.35);">🎯 LipaPolepole</a>
 </div>
-
 {% if category == "Hotel" %}
 <div style="max-width: 720px; margin: 0 auto 20px auto; background: white; padding: 16px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.06);">
     <form action="/" method="GET" style="display: flex; gap: 10px; flex-wrap: wrap; width: 100%;">
