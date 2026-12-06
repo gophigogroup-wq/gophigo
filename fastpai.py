@@ -940,58 +940,77 @@ def admin_lipapolepole_page(request: Request):
     """
 
 
+def _parse_any_date(d_str: str) -> Optional[date]:
+    clean = (d_str or "").strip()
+    if not clean:
+        return None
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y"):
+        try:
+            return datetime.strptime(clean, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
 @app.post("/admin/lipapolepole/create")
 def admin_lipapolepole_create(
     request: Request,
     title: str = Form(...),
-    category: str = Form(...),
+    category: str = Form("Cruise"),
     location: str = Form(...),
     total_price: float = Form(...),
     min_deposit_pct: float = Form(20.0),
     min_installment: float = Form(20000.0),
     cover_image: str = Form(""),
     description: str = Form(""),
-    date_1: str = Form(...),
-    date_2: str = Form(...),
-    date_3: str = Form(...),
-    date_4: str = Form(...),
+    date_1: str = Form(""),
+    date_2: str = Form(""),
+    date_3: str = Form(""),
+    date_4: str = Form(""),
 ):
-    if not get_signed_cookie(request, "admin_session"):
+    if get_signed_cookie(request, "admin_session") != "true":
         return RedirectResponse("/admin-login", status_code=303)
 
-    with Session(engine) as session:
-        ev = LipaPolepoleEvent(
-            organizer_id=1,
-            title=title.strip(),
-            category=category,
-            location=location.strip(),
-            total_price=total_price,
-            min_deposit_pct=min_deposit_pct,
-            min_installment=min_installment,
-            cover_image=cover_image.strip() or None,
-            description=description.strip() or None,
-        )
-        session.add(ev)
-        session.commit()
-        session.refresh(ev)
+    try:
+        with Session(engine) as session:
+            ev = LipaPolepoleEvent(
+                organizer_id=1,
+                title=title.strip(),
+                category=category,
+                location=location.strip(),
+                total_price=float(total_price),
+                min_deposit_pct=float(min_deposit_pct),
+                min_installment=float(min_installment),
+                cover_image=cover_image.strip() or None,
+                description=description.strip() or None,
+            )
+            session.add(ev)
+            session.commit()
+            session.refresh(ev)
 
-        seasons = [
-            ("Msimu wa Machi", date_1, 1),
-            ("Msimu wa Juni", date_2, 2),
-            ("Msimu wa Julai", date_3, 3),
-            ("Msimu wa Desemba", date_4, 4),
-        ]
-        for label, d_str, seq in seasons:
-            if d_str:
-                y, m, d = map(int, d_str.split("-"))
-                session.add(
-                    LipaPolepoleCohort(
-                        event_id=ev.id,
-                        cohort_name=f"{label} {y}",
-                        event_date=date(y, m, d),
-                        sequence_order=seq,
+            seasons = [
+                ("Msimu wa Machi", date_1, 1),
+                ("Msimu wa Juni", date_2, 2),
+                ("Msimu wa Julai", date_3, 3),
+                ("Msimu wa Desemba", date_4, 4),
+            ]
+            for label, d_str, seq in seasons:
+                parsed_d = _parse_any_date(d_str)
+                if parsed_d:
+                    session.add(
+                        LipaPolepoleCohort(
+                            event_id=ev.id,
+                            cohort_name=f"{label} {parsed_d.year}",
+                            event_date=parsed_d,
+                            sequence_order=seq,
+                        )
                     )
-                )
-        session.commit()
+            session.commit()
 
-    return RedirectResponse("/admin/lipapolepole", status_code=303)
+        return RedirectResponse("/admin/lipapolepole", status_code=303)
+    except Exception as e:
+        print("LipaPolepole Create Error:", e)
+        return HTMLResponse(
+            f"{get_navbar(request)}<div style='max-width:600px; margin:50px auto; background:white; padding:25px; border-radius:10px;'><h2>Hitilafu Wakati wa Kuhifadhi</h2><p style='color:#e74c3c;'>{e}</p><a href='/admin/lipapolepole'>Rudi Nyuma</a></div>{FOOTER}",
+            status_code=500,
+        )
