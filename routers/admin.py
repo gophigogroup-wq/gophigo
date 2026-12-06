@@ -99,6 +99,19 @@ def admin_dashboard(request: Request):
         for inst in paid_lpp:
             gophigo_revenue += float(getattr(inst, "gophigo_fee", 0) or (float(inst.amount or 0) * 0.05))
             author_payouts += float(getattr(inst, "organizer_share", 0) or (float(inst.amount or 0) * 0.95))
+            for inst in reversed(lpp_installments[-15:]):
+            pl = lpp_plans.get(inst.plan_id)
+            ev = lpp_events.get(pl.event_id) if pl else None
+            ev_name = ev.title if ev else "LipaPolepole"
+            plan_code = pl.plan_code if pl else "-"
+            buyer_label = f"{pl.customer_name} ({pl.phone_number})" if pl else "LipaPolepole Customer"
+            purchases_list.append({
+                "id": f"LPP-{inst.id}",
+                "item_title": f"🎯 {ev_name} ({plan_code})",
+                "buyer": buyer_label,
+                "amount": float(inst.amount or 0),
+                "status": inst.status or "pending",
+            })
 
 @router.get("/admin-decision/{entity}/{item_id}/{action}")
 def admin_governance_decision(request: Request, entity: str, item_id: int, action: str):
@@ -244,16 +257,20 @@ def admin_create_employee(request: Request, fullname: str = Form(...), email: st
         """
     )
 
-
 @router.get("/admin-reports", response_class=HTMLResponse)
 def admin_reports(request: Request, period: str = "all"):
     if not _is_admin(request):
         return RedirectResponse(url="/admin-login", status_code=303)
 
     get_navbar, FOOTER = _shared_ui()
+    from fastpai import LipaPolepoleEvent, LipaPolepoleInstallment, LipaPolepolePlan
 
     with Session(engine) as session:
         all_purchases = session.exec(select(Purchase)).all()
+        all_lpp = session.exec(select(LipaPolepoleInstallment)).all()
+        lpp_plans = {p.id: p for p in session.exec(select(LipaPolepolePlan)).all()}
+        lpp_events = {e.id: e for e in session.exec(select(LipaPolepoleEvent)).all()}
+
         now = datetime.utcnow()
         purchases = []
         for p in all_purchases:
@@ -268,14 +285,50 @@ def admin_reports(request: Request, period: str = "all"):
                 continue
             purchases.append(p)
 
-        total_sales = len(purchases)
-        gross_volume = sum(float(getattr(p, "amount_paid", 0) or 0) for p in purchases)
+        lpp_paid = []
+        for inst in all_lpp:
+            if str(getattr(inst, "status", "")).lower() not in ["paid", "completed", "success"]:
+                continue
+            created = getattr(inst, "created_at", None)
+            if created and getattr(created, "tzinfo", None):
+                created = created.replace(tzinfo=None)
+            if period == "today" and created and created.date() != now.date():
+                continue
+            elif period == "week" and created and (now - created).days > 7:
+                continue
+            elif period == "month" and created and (now - created).days > 30:
+                continue
+            lpp_paid.append(inst)
+
+        total_sales = len(purchases) + len(lpp_paid)
+        gross_volume = sum(float(getattr(p, "amount_paid", 0) or 0) for p in purchases) + sum(
+            float(getattr(i, "amount", 0) or 0) for i in lpp_paid
+        )
         total_revenue = sum(
             max(0.0, float(getattr(p, "amount_paid", 0) or 0) - float(getattr(p, "referral_commission", 0) or 0)) * 0.5
             for p in purchases
+        ) + sum(
+            float(getattr(i, "gophigo_fee", 0) or (float(i.amount or 0) * 0.05))
+            for i in lpp_paid
         )
 
         rows = ""
+        for inst in reversed(lpp_paid):
+            dt = inst.created_at.strftime("%Y-%m-%d %H:%M") if getattr(inst, "created_at", None) else "-"
+            pl = lpp_plans.get(inst.plan_id)
+            ev = lpp_events.get(pl.event_id) if pl else None
+            title = f"🎯 {ev.title if ev else 'LipaPolepole'} ({pl.plan_code if pl else '-'})"
+            rows += (
+                f"<tr>"
+                f"<td style='padding:9px; border-bottom:1px solid #eee;'>{dt}</td>"
+                f"<td style='padding:9px; border-bottom:1px solid #eee;'>{(inst.reference or '-')[:16]}</td>"
+                f"<td style='padding:9px; border-bottom:1px solid #eee;'>{title}</td>"
+                f"<td style='padding:9px; border-bottom:1px solid #eee;'>LipaPolepole</td>"
+                f"<td style='padding:9px; border-bottom:1px solid #eee;'>{float(inst.amount or 0):,.0f} TZS</td>"
+                f"<td style='padding:9px; border-bottom:1px solid #eee;'>{inst.status}</td>"
+                f"</tr>"
+            )
+
         for p in reversed(purchases):
             dt = p.created_at.strftime("%Y-%m-%d %H:%M") if getattr(p, "created_at", None) else "-"
             rows += (
@@ -288,49 +341,6 @@ def admin_reports(request: Request, period: str = "all"):
                 f"<td style='padding:9px; border-bottom:1px solid #eee;'>{p.status}</td>"
                 f"</tr>"
             )
-
-        return HTMLResponse(
-            content=f"""
-            <html><body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
-                {get_navbar(request)}
-                <div style="padding:35px 15px; max-width:1100px; margin:auto;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; flex-wrap:wrap; gap:10px;">
-                        <h1 style="color:#2c3e50; margin:0;">Financial &amp; Sales Reports</h1>
-                        <a href="/admin" style="background:#2c3e50; color:white; padding:10px 18px; text-decoration:none; border-radius:6px; font-weight:bold;">Back to Admin</a>
-                    </div>
-
-                    <div style="margin-bottom:20px; display:flex; gap:10px; flex-wrap:wrap;">
-                        <a href="/admin-reports?period=today" style="background:{'#3498db' if period == 'today' else '#95a5a6'}; color:white; padding:8px 16px; text-decoration:none; border-radius:5px;">Today</a>
-                        <a href="/admin-reports?period=week" style="background:{'#3498db' if period == 'week' else '#95a5a6'}; color:white; padding:8px 16px; text-decoration:none; border-radius:5px;">This Week</a>
-                        <a href="/admin-reports?period=month" style="background:{'#3498db' if period == 'month' else '#95a5a6'}; color:white; padding:8px 16px; text-decoration:none; border-radius:5px;">This Month</a>
-                        <a href="/admin-reports?period=all" style="background:{'#3498db' if period == 'all' else '#95a5a6'}; color:white; padding:8px 16px; text-decoration:none; border-radius:5px;">All Time</a>
-                    </div>
-
-                    <div style="background:white; padding:20px; border-radius:8px; box-shadow:0 4px 8px rgba(0,0,0,0.06); margin-bottom:20px;">
-                        <h3 style="margin-top:0; color:#2c3e50;">Summary</h3>
-                        <p style="font-size:16px;"><strong>Paid Transactions:</strong> {total_sales}</p>
-                        <p style="font-size:16px;"><strong>Gross Volume:</strong> {gross_volume:,.0f} TZS</p>
-                        <p style="font-size:16px; color:#2ecc71;"><strong>Gophigo Net Revenue (50%):</strong> {total_revenue:,.0f} TZS</p>
-                    </div>
-
-                    <div style="background:white; padding:15px; border-radius:8px; overflow-x:auto;">
-                        <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
-                            <tr style="background:#34495e; color:white;">
-                                <th style="padding:10px;">Date</th>
-                                <th style="padding:10px;">Reference</th>
-                                <th style="padding:10px;">Item</th>
-                                <th style="padding:10px;">Category</th>
-                                <th style="padding:10px;">Amount</th>
-                                <th style="padding:10px;">Status</th>
-                            </tr>
-                            {rows or "<tr><td colspan='6' style='padding:15px; color:#777;'>No transactions for this period.</td></tr>"}
-                        </table>
-                    </div>
-                </div>
-                {FOOTER}
-            </body></html>
-            """
-        )
 
 
 @router.get("/admin-logout")
