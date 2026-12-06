@@ -429,24 +429,29 @@ async def snippe_webhook(request: Request):
 
     with Session(engine) as session:
         # 1. Kagua kwanza kama ni malipo ya awamu ya LipaPolepole (LPP-PAY-...)
-        if purchase_ref and str(purchase_ref).startswith("LPP-PAY-"):
-            import random
-            from datetime import datetime, timezone
-            from fastpai import LipaPolepoleEvent, LipaPolepoleInstallment, LipaPolepolePlan
+        from fastpai import LipaPolepoleEvent, LipaPolepoleInstallment, LipaPolepolePlan
 
-            inst = session.exec(
+        lpp_inst = None
+        if purchase_ref and str(purchase_ref).startswith("LPP-PAY-"):
+            lpp_inst = session.exec(
                 select(LipaPolepoleInstallment).where(LipaPolepoleInstallment.reference == purchase_ref)
             ).first()
-            if not inst:
-                return JSONResponse({"status": "not_found"}, status_code=200)
+        if not lpp_inst and snippe_ref_from_payload:
+            lpp_inst = session.exec(
+                select(LipaPolepoleInstallment).where(LipaPolepoleInstallment.reference == snippe_ref_from_payload)
+            ).first()
 
-            if is_success and inst.status != "paid":
-                inst.status = "paid"
-                session.add(inst)
+        if lpp_inst:
+            import random
+            from datetime import datetime, timezone
 
-                plan = session.get(LipaPolepolePlan, inst.plan_id)
+            if is_success and lpp_inst.status != "paid":
+                lpp_inst.status = "paid"
+                session.add(lpp_inst)
+
+                plan = session.get(LipaPolepolePlan, lpp_inst.plan_id)
                 if plan:
-                    plan.amount_paid = round(float(plan.amount_paid) + float(inst.amount), 2)
+                    plan.amount_paid = round(float(plan.amount_paid) + float(lpp_inst.amount), 2)
                     plan.updated_at = datetime.now(timezone.utc)
                     if plan.amount_paid >= plan.target_amount:
                         plan.status = "completed"
@@ -456,12 +461,12 @@ async def snippe_webhook(request: Request):
 
                     lpp_event = session.get(LipaPolepoleEvent, plan.event_id)
                     organizer = session.get(Author, lpp_event.organizer_id) if lpp_event else None
-                    if organizer and organizer.phone and float(inst.organizer_share or 0) > 0:
+                    if organizer and organizer.phone and float(lpp_inst.organizer_share or 0) > 0:
                         _disburse_partner_share_via_snippe(
                             partner_phone=organizer.phone,
                             partner_name=organizer.fullname,
-                            amount=float(inst.organizer_share),
-                            reference=inst.reference,
+                            amount=float(lpp_inst.organizer_share),
+                            reference=lpp_inst.reference,
                         )
 
                     session.commit()
@@ -475,18 +480,17 @@ async def snippe_webhook(request: Request):
                                 customer_name=plan.customer_name,
                                 item_title=f"{lpp_event.title if lpp_event else 'LipaPolepole'} ({plan.plan_code} | {status_note})",
                                 category="LipaPolepole",
-                                amount_paid=float(inst.amount),
-                                reference=inst.reference[-10:],
+                                amount_paid=float(lpp_inst.amount),
+                                reference=lpp_inst.reference[-10:],
                             )
                         except Exception:
                             pass
-            elif is_failed and inst.status == "pending":
-                inst.status = "failed"
-                session.add(inst)
+            elif is_failed and lpp_inst.status == "pending":
+                lpp_inst.status = "failed"
+                session.add(lpp_inst)
                 session.commit()
 
             return JSONResponse({"status": "success"}, status_code=200)
-
         # 2. Vinginevyo, ni manunuzi ya kawaida (Book, Media, Hotel, Ticket)
         purchase = session.exec(
             select(Purchase).where(
