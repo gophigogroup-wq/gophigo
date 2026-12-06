@@ -955,6 +955,9 @@ def admin_lipapolepole_page(request: Request):
                 </form>
             </div>
             <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
+            <form method="post" action="/admin/lipapolepole/confirm-all-pending" style="margin-bottom:14px;">
+               <button type="submit" style="background:#e67e22; color:white; border:none; padding:9px 14px; border-radius:6px; font-weight:bold; cursor:pointer;">✅ Thibitisha Miamala ya LipaPolepole Iliyolipwa (Pending)</button>
+             </form>   
                 <h3 style="margin-top:0;">Matukio Yaliyopo</h3>
                 <table style="width:100%; border-collapse:collapse; text-align:left;">
                     <thead><tr style="background:#f8f9fa;"><th style="padding:10px;">Tukio</th><th style="padding:10px;">Bei & Masharti</th><th style="padding:10px;">Misimu</th><th style="padding:10px;">Makusanyo</th></tr></thead>
