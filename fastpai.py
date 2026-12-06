@@ -701,12 +701,32 @@ def process_auto_rollovers(session: Session) -> int:
     return moved
 
 @app.get("/lipapolepole", response_class=HTMLResponse)
-def lipapolepole_home(request: Request):
+def lipapolepole_home(request: Request, page: int = 1, category: str = "ALL"):
+    per_page = 10
+    page = max(1, page)
+
     with Session(engine) as session:
         process_auto_rollovers(session)
-        events = session.exec(
-            select(LipaPolepoleEvent).where(LipaPolepoleEvent.is_active == True)
+        all_events = session.exec(
+            select(LipaPolepoleEvent)
+            .where(LipaPolepoleEvent.is_active == True)
+            .order_by(LipaPolepoleEvent.id.desc())
         ).all()
+
+        if category and category.upper() != "ALL":
+            filtered_events = [
+                e for e in all_events
+                if (e.category or "").strip().lower() == category.strip().lower()
+            ]
+        else:
+            filtered_events = all_events
+
+        total_events = len(filtered_events)
+        total_pages = max(1, (total_events + per_page - 1) // per_page)
+        page = min(page, total_pages)
+        start_idx = (page - 1) * per_page
+        events = filtered_events[start_idx : start_idx + per_page]
+
         cohorts = session.exec(
             select(LipaPolepoleCohort)
             .where(LipaPolepoleCohort.is_open == True)
@@ -714,61 +734,233 @@ def lipapolepole_home(request: Request):
         ).all()
 
         event_cards = ""
-        for ev in events:
+        events_js_data = {}
+
+        for idx, ev in enumerate(events, start=start_idx + 1):
             ev_cohorts = [c for c in cohorts if c.event_id == ev.id]
-            cohort_options = "".join(
-                f'<option value="{c.id}">{c.cohort_name} ({c.event_date})</option>'
+            cohort_list = [
+                {"id": c.id, "label": f"{c.cohort_name} ({c.event_date})"}
                 for c in ev_cohorts
-            ) or '<option value="0">Msimu Ujao (Inapangwa)</option>'
-            min_dep = ev.total_price * (ev.min_deposit_pct / 100.0)
-            cover = ev.cover_image or "https://via.placeholder.com/400x200?text=Gophigo+LipaPolepole"
+            ] or [{"id": 0, "label": "Msimu Ujao (Inapangwa)"}]
+
+            min_dep = int(round(ev.total_price * (ev.min_deposit_pct / 100.0)))
+            cover = ev.cover_image or "https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=800&q=80"
+            desc = ev.description or "Lipa kidogo kidogo bila hofu ya kupoteza pesa—ukichelewa unahamishiwa msimu unaofuata kiotomatiki."
+
+            events_js_data[ev.id] = {
+                "id": ev.id,
+                "number": idx,
+                "title": ev.title,
+                "category": ev.category,
+                "location": ev.location,
+                "total_price": f"TZS {ev.total_price:,.0f}",
+                "min_dep": min_dep,
+                "min_installment": int(ev.min_installment),
+                "description": desc,
+                "cohorts": cohort_list,
+            }
+
             event_cards += f"""
-            <div style="background:white; border-radius:12px; overflow:hidden; box-shadow:0 3px 12px rgba(0,0,0,0.08); margin-bottom:24px;">
-                <img src="{cover}" style="width:100%; height:190px; object-fit:cover;">
-                <div style="padding:20px;">
-                    <span style="background:#f39c12; color:white; padding:4px 10px; border-radius:20px; font-size:12px; font-weight:bold;">{ev.category} • {ev.location}</span>
-                    <h2 style="margin:10px 0 6px;">{ev.title}</h2>
-                    <p style="color:#555; font-size:14px;">{ev.description or 'Lipa kidogo kidogo bila hofu ya kupoteza pesa—ukichelewa unahamishiwa msimu unaofuata kiotomatiki.'}</p>
-                    <p style="font-size:16px; font-weight:bold; color:#2c3e50;">Bei Kamili: TZS {ev.total_price:,.0f} <span style="font-size:13px; color:#27ae60;">(Anza na TZS {min_dep:,.0f})</span></p>
-                    <form method="post" action="/lipapolepole/start" style="display:grid; gap:10px; margin-top:14px;">
-                        <input type="hidden" name="event_id" value="{ev.id}">
-                        <input type="text" name="customer_name" placeholder="Jina lako kamili" required style="padding:10px; border:1px solid #ddd; border-radius:8px;">
-                        <input type="tel" name="phone_number" placeholder="Namba ya simu (mfano 0712345678)" required style="padding:10px; border:1px solid #ddd; border-radius:8px;">
-                        <select name="cohort_id" required style="padding:10px; border:1px solid #ddd; border-radius:8px;">{cohort_options}</select>
-                        <input type="number" name="initial_amount" min="{int(ev.min_installment)}" value="{int(min_dep)}" required style="padding:10px; border:1px solid #ddd; border-radius:8px;">
-                        <button type="submit" style="background:#27ae60; color:white; border:none; padding:12px; border-radius:8px; font-weight:bold; cursor:pointer;">Anza Mpango wa LipaPolepole</button>
-                    </form>
+            <div onclick="openLppModal({ev.id})" style="background:white; border-radius:16px; overflow:hidden; box-shadow:0 6px 20px rgba(15,23,42,0.07); border:1px solid #e2e8f0; cursor:pointer; transition:transform 0.2s, box-shadow 0.2s; display:flex; flex-direction:column; justify-content:space-between;" onmouseover="this.style.transform='translateY(-4px)'; this.style.boxShadow='0 12px 28px rgba(15,23,42,0.13)';" onmouseout="this.style.transform='translateY(0)'; this.style.boxShadow='0 6px 20px rgba(15,23,42,0.07)';">
+                <div>
+                    <div style="position:relative; height:185px; overflow:hidden;">
+                        <img src="{cover}" style="width:100%; height:100%; object-fit:cover;">
+                        <div style="position:absolute; top:12px; left:12px; background:rgba(15,23,42,0.88); color:#f1c40f; padding:5px 12px; border-radius:999px; font-size:12px; font-weight:800; letter-spacing:0.5px;">
+                            #{idx} • {ev.category.upper()}
+                        </div>
+                        <div style="position:absolute; bottom:10px; right:12px; background:rgba(39,174,96,0.95); color:white; padding:4px 10px; border-radius:8px; font-size:11.5px; font-weight:700;">
+                            📍 {ev.location}
+                        </div>
+                    </div>
+                    <div style="padding:18px 20px 10px;">
+                        <h3 style="margin:0 0 8px; font-size:18px; color:#0f172a; line-height:1.3;">{idx}. {ev.title}</h3>
+                        <p style="margin:0; color:#64748b; font-size:13.5px; line-height:1.5; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">
+                            {desc}
+                        </p>
+                    </div>
+                </div>
+                <div style="padding:14px 20px 18px; border-top:1px solid #f1f5f9; margin-top:10px; display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                    <div>
+                        <small style="display:block; color:#94a3b8; font-size:11px; text-transform:uppercase; font-weight:700;">Bei Kamili</small>
+                        <span style="font-size:16px; font-weight:800; color:#0f172a;">TZS {ev.total_price:,.0f}</span>
+                        <small style="display:block; color:#16a34a; font-size:12px; font-weight:600;">Anza na TZS {min_dep:,.0f}</small>
+                    </div>
+                    <button type="button" style="background:linear-gradient(135deg, #16a34a, #15803d); color:white; border:none; padding:10px 16px; border-radius:10px; font-weight:700; font-size:13px; cursor:pointer; white-space:nowrap;">
+                        Chagua Tukio →
+                    </button>
                 </div>
             </div>
             """
 
         if not event_cards:
-            event_cards = '<div style="background:white; padding:30px; border-radius:12px; text-align:center;"><h3>Matukio ya LipaPolepole yanapakiwa hivi punde!</h3><p>Cruises, Likizo, Mechi Kubwa na Matamasha yataonekana hapa.</p></div>'
+            event_cards = """
+            <div style="grid-column:1 / -1; background:white; padding:45px 20px; border-radius:16px; text-align:center; border:1px dashed #cbd5e1;">
+                <div style="font-size:42px; margin-bottom:10px;">🛳️</div>
+                <h3 style="margin:0 0 8px; color:#0f172a;">Hakuna matukio kwenye kundi hili kwa sasa</h3>
+                <p style="margin:0; color:#64748b; font-size:14px;">Cruises, Marathons, Likizo, Mechi Kubwa na Matamasha yataonekana hapa hivi punde.</p>
+            </div>
+            """
+
+        import json
+        events_json = json.dumps(events_js_data)
+
+        cats = [
+            ("ALL", "Yote (Top 10)"),
+            ("Cruise", "🛳️ Cruises"),
+            ("Vacation", "🏝️ Likizo & Safari"),
+            ("Concert", "🎤 Matamasha"),
+            ("Football", "⚽ Soka VIP"),
+        ]
+        cat_pills = ""
+        for c_val, c_label in cats:
+            active = (category or "ALL").upper() == c_val.upper()
+            bg = "#f1c40f" if active else "rgba(255,255,255,0.12)"
+            fg = "#0f172a" if active else "#ffffff"
+            cat_pills += f'<a href="/lipapolepole?category={c_val}" style="background:{bg}; color:{fg}; padding:8px 15px; border-radius:999px; text-decoration:none; font-size:13px; font-weight:700; white-space:nowrap;">{c_label}</a>'
+
+        pagination_html = ""
+        if total_pages > 1:
+            prev_link = f'<a href="/lipapolepole?category={category}&page={page-1}" style="padding:9px 16px; background:white; border:1px solid #cbd5e1; border-radius:8px; text-decoration:none; color:#0f172a; font-weight:700;">← Nyuma</a>' if page > 1 else ""
+            next_link = f'<a href="/lipapolepole?category={category}&page={page+1}" style="padding:9px 16px; background:#0f172a; border-radius:8px; text-decoration:none; color:white; font-weight:700;">Inayofuata →</a>' if page < total_pages else ""
+            pagination_html = f'<div style="display:flex; justify-content:center; align-items:center; gap:14px; margin-top:28px;">{prev_link}<span style="font-size:13.5px; font-weight:700; color:#475569;">Ukurasa {page} kati ya {total_pages}</span>{next_link}</div>'
 
     return f"""
     <html>
     <head>
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>GOPHIGO LipaPolepole & Auto-Rollover</title>
+        <title>GOPHIGO LIPAPOLEPOLE — Matukio Makubwa & Auto-Rollover</title>
     </head>
-    <body style="font-family: Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f1f5f9; margin:0; color:#0f172a;">
         {get_navbar(request)}
-        <div style="max-width:850px; margin:25px auto; padding:0 15px;">
-            <div style="background:linear-gradient(135deg, #1a252f, #2c3e50); color:white; padding:26px; border-radius:14px; margin-bottom:24px;">
-                <h1 style="margin:0 0 8px;">🎯 GOPHIGO LipaPolepole & Auto-Rollover</h1>
-                <p style="margin:0 0 14px; opacity:0.9;">Weka lengo miezi 6 kabla, lipa kidogo kidogo kwa Web au Kitochi (*USSD*). Ukikwama msimu wa Machi, mfumo unakuhamishia Juni, Julai au Desemba bila kupoteza salio lako!</p>
-                <form method="get" action="/lipapolepole/lookup" style="display:flex; gap:8px; flex-wrap:wrap;">
-                    <input type="text" name="code" placeholder="Ingiza Namba ya Mpango (mfano LPP-8924)" required style="flex:1; min-width:200px; padding:10px; border-radius:8px; border:none;">
-                    <button type="submit" style="background:#f39c12; color:white; border:none; padding:10px 18px; border-radius:8px; font-weight:bold; cursor:pointer;">Fuatilia / Lipa Awamu</button>
+        <div style="max-width:1040px; margin:25px auto; padding:0 16px;">
+            
+            <!-- HERO SECTION ILIYOBORESHWA -->
+            <div style="background:linear-gradient(135deg, #0f172a 0%, #1e293b 60%, #064e3b 100%); color:white; padding:32px 26px; border-radius:20px; margin-bottom:26px; box-shadow:0 12px 30px rgba(15,23,42,0.18); position:relative; overflow:hidden;">
+                <div style="display:inline-block; background:rgba(241,196,15,0.18); border:1px solid rgba(241,196,15,0.45); color:#facc15; padding:5px 14px; border-radius:999px; font-size:12px; font-weight:800; letter-spacing:1px; margin-bottom:12px;">
+                    ✨ SMART FLEXIBLE BOOKING • ZERO LOSS GUARANTEE
+                </div>
+                <h1 style="margin:0 0 10px; font-size:clamp(26px, 4.5vw, 38px); font-weight:900; letter-spacing:-0.5px; line-height:1.15;">
+                    GOPHIGO <span style="background:linear-gradient(90deg, #facc15, #4ade80); -webkit-background-clip:text; -webkit-text-fill-color:transparent;">LIPAPOLEPOLE</span>
+                </h1>
+                <p style="margin:0 0 20px; color:#cbd5e1; font-size:15px; max-width:720px; line-height:1.6;">
+                    Chagua tukio kubwa unalolipenda, weka kianzio kidogo, na umalizie kwa awamu kupitia Web au Kitochi (<strong>*USSD*</strong>). Ukikwama msimu wa sasa, mfumo unakuhamishia msimu unaofuata <strong>kiotomatiki bila kupoteza salio lako!</strong>
+                </p>
+
+                <!-- SEARCH PLAN BAR -->
+                <form method="get" action="/lipapolepole/lookup" style="display:flex; gap:10px; flex-wrap:wrap; max-width:560px; margin-bottom:20px;">
+                    <input type="text" name="code" placeholder="Una mpango tayari? Ingiza kodi (mfano LPP-8924)" required style="flex:1; min-width:220px; padding:12px 16px; border-radius:10px; border:none; font-size:14px; outline:none;">
+                    <button type="submit" style="background:#facc15; color:#0f172a; border:none; padding:12px 20px; border-radius:10px; font-weight:800; font-size:14px; cursor:pointer;">
+                        Fuatilia / Lipa Awamu
+                    </button>
                 </form>
+
+                <!-- CATEGORY PILLS -->
+                <div style="display:flex; gap:8px; flex-wrap:wrap; padding-top:8px; border-top:1px solid rgba(255,255,255,0.12);">
+                    {cat_pills}
+                </div>
             </div>
-            {event_cards}
+
+            <!-- HEADER YA ORODHA YA MATUKIO 10 -->
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:16px;">
+                <h2 style="margin:0; font-size:20px; color:#0f172a;">🔥 Orodha ya Matukio Makubwa ({total_events})</h2>
+                <span style="font-size:13px; color:#64748b; font-weight:600;">Bonyeza jina la tukio kufungua fomu ya LipaPolepole</span>
+            </div>
+
+            <!-- GRID YA MATUKIO 10 -->
+            <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:20px;">
+                {event_cards}
+            </div>
+
+            {pagination_html}
         </div>
+
+        <!-- POPUP MODAL YA FOMU YA LIPAPOLEPOLE -->
+        <div id="lppModal" onclick="if(event.target===this) closeLppModal();" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.72); backdrop-filter:blur(4px); z-index:9999; align-items:center; justify-content:center; padding:16px;">
+            <div style="background:white; width:100%; max-width:480px; border-radius:18px; overflow:hidden; box-shadow:0 20px 50px rgba(0,0,0,0.3); animation:popIn 0.2s ease-out;">
+                <div style="background:#0f172a; color:white; padding:18px 22px; display:flex; justify-content:space-between; align-items:center;">
+                    <div>
+                        <span id="modalBadge" style="color:#facc15; font-size:11.5px; font-weight:800; letter-spacing:0.6px;">TUKIO #1</span>
+                        <h3 id="modalTitle" style="margin:3px 0 0; font-size:18px;">Jina la Tukio</h3>
+                    </div>
+                    <button type="button" onclick="closeLppModal()" style="background:rgba(255,255,255,0.15); color:white; border:none; width:34px; height:34px; border-radius:50%; font-size:18px; cursor:pointer;">✕</button>
+                </div>
+                <div style="padding:22px;">
+                    <p id="modalDesc" style="margin:0 0 14px; font-size:13.5px; color:#475569; line-height:1.5;"></p>
+                    <div style="background:#f8fafc; border:1px solid #e2e8f0; padding:12px 14px; border-radius:10px; margin-bottom:16px; display:flex; justify-content:space-between; align-items:center;">
+                        <div>
+                            <small style="color:#64748b; display:block; font-size:11px; font-weight:700;">BEI KAMILI</small>
+                            <strong id="modalPrice" style="font-size:16px; color:#0f172a;">TZS 0</strong>
+                        </div>
+                        <div style="text-align:right;">
+                            <small style="color:#64748b; display:block; font-size:11px; font-weight:700;">KIANZIO CHA CHINI</small>
+                            <strong id="modalMinDep" style="font-size:15px; color:#16a34a;">TZS 0</strong>
+                        </div>
+                    </div>
+
+                    <form method="post" action="/lipapolepole/start" style="display:grid; gap:12px;">
+                        <input type="hidden" name="event_id" id="modalEventId" value="">
+                        <div>
+                            <label style="display:block; font-size:12.5px; font-weight:700; margin-bottom:4px; color:#334155;">Jina Lako Kamili</label>
+                            <input type="text" name="customer_name" placeholder="Mfano: Juma Kassim" required style="width:100%; padding:11px; border:1px solid #cbd5e1; border-radius:9px; font-size:14px; box-sizing:border-box;">
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:12.5px; font-weight:700; margin-bottom:4px; color:#334155;">Namba ya Simu (M-Pesa / Mixx / Airtel)</label>
+                            <input type="tel" name="phone_number" placeholder="Mfano: 0712345678" required style="width:100%; padding:11px; border:1px solid #cbd5e1; border-radius:9px; font-size:14px; box-sizing:border-box;">
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:12.5px; font-weight:700; margin-bottom:4px; color:#334155;">Chagua Msimu wa Tukio (Auto-Rollover)</label>
+                            <select name="cohort_id" id="modalCohortSelect" required style="width:100%; padding:11px; border:1px solid #cbd5e1; border-radius:9px; font-size:14px; box-sizing:border-box; background:white;"></select>
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:12.5px; font-weight:700; margin-bottom:4px; color:#334155;">Kiasi Unachoanza Nacho Leo (TZS)</label>
+                            <input type="number" name="initial_amount" id="modalAmountInput" min="1000" required style="width:100%; padding:11px; border:1px solid #cbd5e1; border-radius:9px; font-size:15px; font-weight:700; box-sizing:border-box;">
+                        </div>
+                        <button type="submit" style="background:linear-gradient(135deg, #16a34a, #15803d); color:white; border:none; padding:13px; border-radius:10px; font-weight:800; font-size:15px; cursor:pointer; margin-top:4px;">
+                            🚀 Anza Mpango &amp; Lipa Kianzio
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <script>
+            const LPP_EVENTS = {events_json};
+
+            function openLppModal(eventId) {{
+                const ev = LPP_EVENTS[eventId];
+                if (!ev) return;
+
+                document.getElementById("modalBadge").innerText = "TUKIO #" + ev.number + " • " + ev.category.toUpperCase() + " (" + ev.location + ")";
+                document.getElementById("modalTitle").innerText = ev.number + ". " + ev.title;
+                document.getElementById("modalDesc").innerText = ev.description;
+                document.getElementById("modalPrice").innerText = ev.total_price;
+                document.getElementById("modalMinDep").innerText = "TZS " + ev.min_dep.toLocaleString();
+                document.getElementById("modalEventId").value = ev.id;
+
+                const amtInput = document.getElementById("modalAmountInput");
+                amtInput.min = ev.min_installment;
+                amtInput.value = ev.min_dep;
+
+                const sel = document.getElementById("modalCohortSelect");
+                sel.innerHTML = "";
+                ev.cohorts.forEach(c => {{
+                    const opt = document.createElement("option");
+                    opt.value = c.id;
+                    opt.text = c.label;
+                    sel.appendChild(opt);
+                }});
+
+                document.getElementById("lppModal").style.display = "flex";
+            }}
+
+            function closeLppModal() {{
+                document.getElementById("lppModal").style.display = "none";
+            }}
+        </script>
         {FOOTER}
     </body>
     </html>
     """
-
 
 @app.get("/lipapolepole/lookup")
 def lookup_lipapolepole_plan(code: str):
