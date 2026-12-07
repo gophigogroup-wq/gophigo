@@ -764,10 +764,17 @@ def _get_logged_gophigo_member(request: Request, session: Session) -> Optional[G
     ).first()
 
 
+def _hash_member_password(raw_password: str) -> str:
+    import hashlib
+    salt = os.getenv("SECRET_KEY", "gophigo_member_salt_2026")
+    return hashlib.sha256(f"{salt}:{raw_password.strip()}".encode("utf-8")).hexdigest()
+
+
 @app.post("/lipapolepole/auth")
 def lipapolepole_member_auth(
     mode: str = Form(...),  # signin | register
     account_or_phone: str = Form(""),
+    password: str = Form(...),
     full_name: str = Form(""),
     account_type: str = Form("Male"),
     phone_number: str = Form(""),
@@ -775,77 +782,96 @@ def lipapolepole_member_auth(
 ):
     from urllib.parse import quote
 
+    clean_pwd = (password or "").strip()
+    if len(clean_pwd) < 4:
+        return RedirectResponse(
+            f"/lipapolepole?err={quote('Password lazima iwe na angalau herufi au tarakimu 4.')}",
+            status_code=303,
+        )
+    pwd_hashed = _hash_member_password(clean_pwd)
+
     with Session(engine) as session:
         if mode == "signin":
-            raw_q = account_or_phone.strip()
-            q_upper = raw_q.upper()
-            q_lower = raw_q.lower()
+            q_raw = (account_or_phone or "").strip()
+            q_upper = q_raw.upper()
+            q_lower = q_raw.lower()
+            norm_q = _normalize_tz_phone(q_raw)
 
             member = session.exec(
                 select(GophigoMemberAccount).where(GophigoMemberAccount.account_number == q_upper)
             ).first()
+            if not member and norm_q:
+                member = session.exec(
+                    select(GophigoMemberAccount).where(GophigoMemberAccount.phone_number == norm_q)
+                ).first()
             if not member and "@" in q_lower:
                 member = session.exec(
                     select(GophigoMemberAccount).where(GophigoMemberAccount.email == q_lower)
                 ).first()
-            if not member:
-                norm_q = _normalize_tz_phone(raw_q)
-                member = session.exec(
-                    select(GophigoMemberAccount).where(GophigoMemberAccount.phone_number == norm_q)
-                ).first()
+
             if not member:
                 return RedirectResponse(
-                    f"/lipapolepole?err={quote('Akaunti haijapatikana. Tafadhali jisajili kama New Customer hapa chini.')}",
+                    f"/lipapolepole?err={quote('Akaunti haijapatikana. Hakikisha namba yako ya GPH-XXXX, simu, au email, au jisajili upya.')}",
                     status_code=303,
                 )
+
+            # Ikiwa akaunti ilifunguliwa awali kabla ya mfumo wa password, ihifadhi password hii mpya
+            if not member.password_hash:
+                member.password_hash = pwd_hashed
+                session.add(member)
+                session.commit()
+            elif member.password_hash != pwd_hashed:
+                return RedirectResponse(
+                    f"/lipapolepole?err={quote('Password uliyoingiza si sahihi. Tafadhali jaribu tena.')}",
+                    status_code=303,
+                )
+
+            welcome_msg = f"Karibu tena {member.full_name} ({member.account_number})!"
+            resp = RedirectResponse(f"/lipapolepole?msg={quote(welcome_msg)}", status_code=303)
+            resp.set_cookie(key="gph_member_acc", value=member.account_number, max_age=60 * 60 * 24 * 30, httponly=True)
+            return resp
+
         else:
-            clean_type = account_type.strip().capitalize()
+            clean_type = (account_type or "Male").strip().capitalize()
             if clean_type not in ("Male", "Female", "Company"):
                 clean_type = "Male"
             norm_phone = _normalize_tz_phone(phone_number)
-            clean_email = email.strip().lower() or None
+            clean_email = (email or "").strip().lower() or None
 
-            member = None
-            if clean_email:
-                member = session.exec(
-                    select(GophigoMemberAccount).where(
-                        GophigoMemberAccount.email == clean_email,
-                        GophigoMemberAccount.account_type == clean_type,
-                    )
-                ).first()
-            if not member:
-                member = session.exec(
-                    select(GophigoMemberAccount).where(
-                        GophigoMemberAccount.phone_number == norm_phone,
-                        GophigoMemberAccount.account_type == clean_type,
-                    )
-                ).first()
-
-            if not member:
-                last_m = session.exec(
-                    select(GophigoMemberAccount).order_by(GophigoMemberAccount.id.desc())
-                ).first()
-                next_num = 1001 + (last_m.id if last_m and last_m.id else 0)
-                member = GophigoMemberAccount(
-                    account_number=f"GPH-{next_num}",
-                    full_name=full_name.strip(),
-                    account_type=clean_type,
-                    phone_number=norm_phone,
-                    email=clean_email,
+            existing = session.exec(
+                select(GophigoMemberAccount).where(
+                    GophigoMemberAccount.phone_number == norm_phone,
+                    GophigoMemberAccount.account_type == clean_type,
                 )
-                session.add(member)
-                session.commit()
-                session.refresh(member)
-            elif clean_email and not member.email:
-                member.email = clean_email
-                session.add(member)
-                session.commit()
+            ).first()
+            if existing:
+                return RedirectResponse(
+                    f"/lipapolepole?err={quote(f'Namba hii tayari imesajiliwa na akaunti {existing.account_number}. Tumia sehemu ya Sign In upande wa kushoto.')}",
+                    status_code=303,
+                )
 
-        resp = RedirectResponse("/lipapolepole", status_code=303)
-        resp.set_cookie(key="gph_member_acc", value=member.account_number, max_age=60 * 60 * 24 * 30, httponly=True)
-        return resp
+            last_m = session.exec(
+                select(GophigoMemberAccount).order_by(GophigoMemberAccount.id.desc())
+            ).first()
+            next_num = 1001 + (last_m.id if last_m and last_m.id else 0)
+            new_acc_code = f"GPH-{next_num}"
 
-@app.get("/lipapolepole/logout")
+            member = GophigoMemberAccount(
+                account_number=new_acc_code,
+                full_name=full_name.strip(),
+                account_type=clean_type,
+                phone_number=norm_phone,
+                email=clean_email,
+                password_hash=pwd_hashed,
+            )
+            session.add(member)
+            session.commit()
+            session.refresh(member)
+
+            reg_msg = f"Hongera {member.full_name}! Akaunti yako imetengenezwa: {member.account_number}. Itumie kuingia wakati mwingine."
+            resp = RedirectResponse(f"/lipapolepole?msg={quote(reg_msg)}", status_code=303)
+            resp.set_cookie(key="gph_member_acc", value=member.account_number, max_age=60 * 60 * 24 * 30, httponly=True)
+            return resp@app.get("/lipapolepole/logout")
 def lipapolepole_member_logout():
     resp = RedirectResponse("/lipapolepole", status_code=303)
     resp.delete_cookie("gph_member_acc")
@@ -856,6 +882,7 @@ def lipapolepole_member_logout():
 def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
     import json
     import uuid
+
 
     with Session(engine) as session:
         member = _get_logged_gophigo_member(request, session)
@@ -872,44 +899,69 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
             <html>
             <head>
                 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                <title>GOPHIGO — Ingia au Jisajili Kuendelea</title>
+                <title>GOPHIGO — Sign In or Register</title>
             </head>
             <body style="font-family:Poppins, Arial, sans-serif; background:#f1f5f9; margin:0; color:#0f172a;">
                 {get_navbar(request)}
-                <div style="max-width:880px; margin:30px auto; padding:0 16px;">
+                <div style="max-width:920px; margin:30px auto; padding:0 16px;">
                     {alert_html}
                     <div style="background:linear-gradient(135deg, #0f172a, #1e293b); color:white; padding:26px; border-radius:18px; margin-bottom:22px; text-align:center;">
                         <h1 style="margin:0 0 8px; font-size:26px;">Karibu <span style="color:#4ade80;">GOPHIGO</span></h1>
-                        <p style="margin:0; color:#cbd5e1; font-size:14.5px;">Ingia kwenye akaunti yako au fungua akaunti mpya (<strong>GPH-XXXX</strong>) ili kuona orodha ya matukio na kufanya malipo kwa urahisi.</p>
+                        <p style="margin:0; color:#cbd5e1; font-size:14.5px;">Ingia kwenye akaunti yako au fungua akaunti mpya (<strong>GPH-XXXX</strong>) ili kuona matukio na kufanya malipo kwa usalama.</p>
                     </div>
 
-                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(290px, 1fr)); gap:18px;">
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:18px; align-items:start;">
+                        <!-- LEFT BOX: ALREADY A CUSTOMER (SIGN IN) -->
                         <div style="background:white; padding:24px; border-radius:16px; border:2px solid #16a34a; box-shadow:0 8px 22px rgba(0,0,0,0.05);">
                             <span style="background:#dcfce7; color:#166534; padding:4px 12px; border-radius:999px; font-size:11.5px; font-weight:800;">ALREADY A CUSTOMER?</span>
                             <h2 style="margin:10px 0 6px; font-size:20px;">🔑 Sign In</h2>
-                            <p style="margin:0 0 14px; font-size:13px; color:#64748b;">Ingiza Namba yako ya Akaunti (mfano <strong>GPH-1001</strong>) au Namba ya Simu uliyosajili.</p>
+                            <p style="margin:0 0 14px; font-size:13px; color:#64748b;">Ingiza <strong>Namba ya Akaunti (GPH-XXXX)</strong>, <strong>Namba ya Simu</strong>, au <strong>Email</strong> kisha weka <strong>Password</strong> yako.</p>
                             <form method="post" action="/lipapolepole/auth" style="display:grid; gap:12px;">
-                                <input type="email" name="email" placeholder="Barua Pepe / Email (mfano: juma@gmail.com)" required style="padding:11px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px;">
                                 <input type="hidden" name="mode" value="signin">
-                                <input type="text" name="account_or_phone" placeholder="Ingiza GPH-1001, Email, au Namba ya Simu" required style="padding:12px; border:1px solid #cbd5e1; border-radius:10px; font-size:14.5px; font-weight:700;">
+                                <div>
+                                    <label style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Account Number (GPH-XXXX) / Phone / Email</label>
+                                    <input type="text" name="account_or_phone" placeholder="Mfano: GPH-1001 au 0712345678" required style="width:100%; padding:11px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px; font-weight:700; box-sizing:border-box;">
+                                </div>
+                                <div>
+                                    <label style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Password</label>
+                                    <input type="password" name="password" placeholder="Ingiza Password yako" required style="width:100%; padding:11px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px; box-sizing:border-box;">
+                                </div>
                                 <button type="submit" style="background:#16a34a; color:white; border:none; padding:13px; border-radius:10px; font-weight:800; font-size:15px; cursor:pointer;">🔓 Sign In &amp; Tazama Matukio</button>
                             </form>
                         </div>
 
+                        <!-- RIGHT BOX: NEW CUSTOMER (REGISTER ACCOUNT) -->
                         <div style="background:white; padding:24px; border-radius:16px; border:1px solid #cbd5e1; box-shadow:0 8px 22px rgba(0,0,0,0.05);">
                             <span style="background:#fef3c7; color:#92400e; padding:4px 12px; border-radius:999px; font-size:11.5px; font-weight:800;">NEW CUSTOMER?</span>
                             <h2 style="margin:10px 0 6px; font-size:20px;">🆕 Register Account</h2>
-                            <p style="margin:0 0 14px; font-size:13px; color:#64748b;">Jisajili mara moja upate namba yako ya akaunti ya kudumu ya GOPHIGO.</p>
+                            <p style="margin:0 0 14px; font-size:13px; color:#64748b;">Jaza taarifa zako upate namba yako ya kudumu ya <strong>GPH-XXXX</strong> papo hapo.</p>
                             <form method="post" action="/lipapolepole/auth" style="display:grid; gap:10px;">
                                 <input type="hidden" name="mode" value="register">
-                                <input type="text" name="full_name" placeholder="Jina Kamili au Jina la Kampuni" required style="padding:11px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px;">
-                                <select name="account_type" required style="padding:11px; border:1px solid #cbd5e1; border-radius:10px; background:white; font-weight:700; font-size:13.5px;">
-                                    <option value="Male">Mtu Binafsi — Mwanaume</option>
-                                    <option value="Female">Mtu Binafsi — Mwanamke</option>
-                                    <option value="Company">Kampuni / Taasisi</option>
-                                </select>
-                                <input type="tel" name="phone_number" placeholder="Namba ya Simu (07...)" required style="padding:11px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px;">
-                                <button type="submit" style="background:#0f172a; color:#facc15; border:none; padding:13px; border-radius:10px; font-weight:800; font-size:15px; cursor:pointer;">🚀 Register &amp; Endelea</button>
+                                <div>
+                                    <label style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Full Name / Company Name</label>
+                                    <input type="text" name="full_name" placeholder="Mfano: Mwikwabe Gotora" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px; box-sizing:border-box;">
+                                </div>
+                                <div>
+                                    <label style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Sex / Account Type</label>
+                                    <select name="account_type" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:10px; background:white; font-weight:700; font-size:13.5px; box-sizing:border-box;">
+                                        <option value="Male">Male (Mwanaume)</option>
+                                        <option value="Female">Female (Mwanamke)</option>
+                                        <option value="Company">Company / Institution (Kampuni)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Phone Number</label>
+                                    <input type="tel" name="phone_number" placeholder="07..." required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px; box-sizing:border-box;">
+                                </div>
+                                <div>
+                                    <label style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Email Address (Hiari / Optional)</label>
+                                    <input type="email" name="email" placeholder="mfano@email.com" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px; box-sizing:border-box;">
+                                </div>
+                                <div>
+                                    <label style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Create Password</label>
+                                    <input type="password" name="password" placeholder="Weka Password (angalau herufi 4)" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px; box-sizing:border-box;">
+                                </div>
+                                <button type="submit" style="background:#0f172a; color:#facc15; border:none; padding:13px; border-radius:10px; font-weight:800; font-size:15px; cursor:pointer;">🚀 Register &amp; Pata GPH-XXXX</button>
                             </form>
                         </div>
                     </div>
@@ -918,7 +970,6 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
             </body>
             </html>
             """
-
         # 2. AKISHA-SIGN IN: Onyesha Orodha ya Matukio + Modal ya Lipa Kwa Simu / Benki iliyobeba taarifa zake
         events = session.exec(
             select(LipaPolepoleEvent)
