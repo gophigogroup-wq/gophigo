@@ -891,48 +891,13 @@ def lipapolepole_member_logout():
     resp.delete_cookie("gph_member_acc")
     return resp
 
-
 @app.get("/lipapolepole", response_class=HTMLResponse)
 def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
     import json
     import uuid
-    events = session.exec(
-            select(LipaPolepoleEvent)
-            .where(LipaPolepoleEvent.is_active == True)
-            .order_by(LipaPolepoleEvent.id.asc())
-     ).all()
-     all_cohorts = session.exec(select(LipaPolepoleCohort)).all()
 
-     cards_html = ""
-     events_payload = {}
-        for idx, ev in enumerate(events, start=1): 
-            cat_lower = (ev.category or "").lower()
-            is_football = any(w in cat_lower for w in ("football", "soccer", "mpira", "derby", "sport", "match", "ligi"))
-            action_btn_label = "⚽ Lipia Tukio" if is_football else "💳 Lipa Polepole"
-            action_btn_bg = "#16a34a" if is_football else "#0f172a"
-
-            cover = ev.cover_image or "https://images.unsplash.com/photo-1540575467063-178a50c2df87?auto=format&fit=crop&w=900&q=80"
-            ev_cohorts = [c.cohort_name for c in all_cohorts if c.event_id == ev.id]
-            seasons_list = ev_cohorts if ev_cohorts else ["Msimu wa 1"]
-            min_dep_amount = round(float(ev.total_price or 0) * (float(ev.min_deposit_pct or 20.0) / 100.0), 0)
-            if min_dep_amount <= 0:
-                min_dep_amount = float(ev.min_installment or 10000.0)
-            ref_preview = f"GPH-{ev.id}-{member.account_number.replace('GPH-', '')}-{uuid.uuid4().hex[:4].upper()}"
-
-            events_payload[str(ev.id)] = {
-                "id": ev.id,
-                "num": idx,
-                "title": ev.title,
-                "category": ev.category,
-                "location": ev.location,
-                "description": ev.description or "Chagua njia ya malipo hapa chini kukamilisha malipo yako.",
-                "total_price": ev.total_price,
-                "min_deposit": min_dep_amount,
-                "is_football": is_football,
-                "btn_label": action_btn_label,
-                "seasons": seasons_list,
-                "ref_number": ref_preview,
-            }
+    with Session(engine) as session:
+        member = _get_logged_gophigo_member(request, session)
 
         alert_html = ""
         if msg:
@@ -940,7 +905,6 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
         elif err:
             alert_html = f'<div style="background:#fee2e2; border:1px solid #fca5a5; color:#991b1b; padding:14px 18px; border-radius:12px; margin-bottom:20px; font-weight:700;">⚠️ {err}</div>'
 
-        # 1. KAMA HAJA-SIGN IN: Mpe skrini ya Already Customer (Sign In) au New Customer (Register)
         if not member:
             return f"""
             <html>
@@ -958,7 +922,6 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
                     </div>
 
                     <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:18px; align-items:start;">
-                        <!-- LEFT BOX: ALREADY A CUSTOMER (SIGN IN) -->
                         <div style="background:white; padding:24px; border-radius:16px; border:2px solid #16a34a; box-shadow:0 8px 22px rgba(0,0,0,0.05);">
                             <span style="background:#dcfce7; color:#166534; padding:4px 12px; border-radius:999px; font-size:11.5px; font-weight:800;">ALREADY A CUSTOMER?</span>
                             <h2 style="margin:10px 0 6px; font-size:20px;">🔑 Sign In</h2>
@@ -977,7 +940,6 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
                             </form>
                         </div>
 
-                        <!-- RIGHT BOX: NEW CUSTOMER (REGISTER ACCOUNT) -->
                         <div style="background:white; padding:24px; border-radius:16px; border:1px solid #cbd5e1; box-shadow:0 8px 22px rgba(0,0,0,0.05);">
                             <span style="background:#fef3c7; color:#92400e; padding:4px 12px; border-radius:999px; font-size:11.5px; font-weight:800;">NEW CUSTOMER?</span>
                             <h2 style="margin:10px 0 6px; font-size:20px;">🆕 Register Account</h2>
@@ -1017,12 +979,13 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
             </body>
             </html>
             """
-        # 2. AKISHA-SIGN IN: Onyesha Orodha ya Matukio + Modal ya Lipa Kwa Simu / Benki iliyobeba taarifa zake
+
         events = session.exec(
             select(LipaPolepoleEvent)
-            .where(LipaPolepoleEvent.is_approved == True, LipaPolepoleEvent.is_active == True)
+            .where(LipaPolepoleEvent.is_active == True)
             .order_by(LipaPolepoleEvent.id.asc())
         ).all()
+        all_cohorts = session.exec(select(LipaPolepoleCohort)).all()
 
         cards_html = ""
         events_payload = {}
@@ -1033,7 +996,11 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
             action_btn_bg = "#16a34a" if is_football else "#0f172a"
 
             cover = ev.cover_image or "https://images.unsplash.com/photo-1540575467063-178a50c2df87?auto=format&fit=crop&w=900&q=80"
-            seasons_list = [s.strip() for s in (ev.seasons_csv or "Msimu wa 1").split(",") if s.strip()]
+            ev_cohorts = [c.cohort_name for c in all_cohorts if c.event_id == ev.id]
+            seasons_list = ev_cohorts if ev_cohorts else ["Msimu wa 1"]
+            min_dep_amount = round(float(ev.total_price or 0) * (float(ev.min_deposit_pct or 20.0) / 100.0), 0)
+            if min_dep_amount <= 0:
+                min_dep_amount = float(ev.min_installment or 10000.0)
             ref_preview = f"GPH-{ev.id}-{member.account_number.replace('GPH-', '')}-{uuid.uuid4().hex[:4].upper()}"
 
             events_payload[str(ev.id)] = {
@@ -1044,7 +1011,7 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
                 "location": ev.location,
                 "description": ev.description or "Chagua njia ya malipo hapa chini kukamilisha malipo yako.",
                 "total_price": ev.total_price,
-                "min_deposit": ev.min_deposit,
+                "min_deposit": min_dep_amount,
                 "is_football": is_football,
                 "btn_label": action_btn_label,
                 "seasons": seasons_list,
@@ -1075,7 +1042,7 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
                             </div>
                             <div style="text-align:right;">
                                 <small style="display:block; font-size:10.5px; color:#64748b; font-weight:700;">KIANZIO CHA CHINI</small>
-                                <strong style="font-size:14.5px; color:#16a34a;">TZS {min_dep_amount:,.0f}.)</strong>
+                                <strong style="font-size:14.5px; color:#16a34a;">TZS {min_dep_amount:,.0f}</strong>
                             </div>
                         </div>
                         <button type="button" onclick="openPayModal('{ev.id}')" style="width:100%; background:{action_btn_bg}; color:white; border:none; padding:12px; border-radius:10px; font-weight:800; font-size:14.5px; cursor:pointer;">
@@ -1113,7 +1080,6 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
             </div>
         </div>
 
-        <!-- MODAL YA MALIPO (SIMU AU BENKI) ILIYOBEBA TAARIFA ZA AKAUNTI & REFERENCE NUMBER -->
         <div id="payModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.75); z-index:9999; align-items:center; justify-content:center; padding:14px;">
             <div style="background:white; width:100%; max-width:480px; border-radius:20px; overflow:hidden; box-shadow:0 20px 45px rgba(0,0,0,0.35); max-height:92vh; overflow-y:auto;">
                 <div style="background:#0f172a; color:white; padding:18px 20px; display:flex; justify-content:space-between; align-items:center;">
@@ -1125,7 +1091,6 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
                 </div>
 
                 <div style="padding:20px;">
-                    <!-- Taarifa za Akaunti na Reference Number Zilizojazwa Kiotomatiki -->
                     <div style="background:#f0fdf4; border:1px solid #86efac; padding:12px 14px; border-radius:12px; margin-bottom:16px; font-size:13px;">
                         <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
                             <span style="color:#166534;">Mteja / Akaunti:</span>
@@ -1137,7 +1102,6 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
                         </div>
                     </div>
 
-                    <!-- Chaguo la Njia ya Malipo: Lipa Kwa Simu au Benki -->
                     <label style="display:block; font-size:12.5px; font-weight:800; color:#334155; margin-bottom:8px;">Chagua Njia ya Malipo:</label>
                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:16px;">
                         <button type="button" id="tabMobileBtn" onclick="switchPayTab('mobile')" style="padding:11px; border-radius:10px; border:2px solid #16a34a; background:#dcfce7; color:#166534; font-weight:800; cursor:pointer; font-size:13.5px;">
@@ -1148,14 +1112,13 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
                         </button>
                     </div>
 
-                    <!-- FOMU 1: LIPA KWA SIMU (Mteja anajaza namba ya akaunti/simu na Amount tu) -->
                     <form id="mobilePayForm" method="post" action="/lipapolepole/pay" style="display:grid; gap:12px;">
                         <input type="hidden" name="event_id" id="mobEventId">
                         <input type="hidden" name="payment_method" value="Mobile">
                         <input type="hidden" name="payment_ref" id="mobRefInput">
                         <input type="hidden" name="season_label" id="mobSeasonInput">
 
-                       <div>
+                        <div>
                             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
                                 <label style="font-size:12.5px; font-weight:700;">Namba ya Simu ya Kulipia (M-Pesa / Mixx / Airtel)</label>
                                 <button type="button" onclick="var inp=document.getElementById('mobPhoneInput'); inp.value=''; inp.focus();" style="background:#e2e8f0; border:none; padding:3px 9px; border-radius:6px; font-size:11px; font-weight:700; color:#0f172a; cursor:pointer;">✏️ Badili Namba</button>
@@ -1163,7 +1126,7 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
                             <input type="tel" id="mobPhoneInput" name="phone_number" value="{member.phone_number}" placeholder="Weka namba ya simu ya kulipia..." required style="width:100%; padding:11px; border:1px solid #cbd5e1; border-radius:10px; font-size:14.5px; font-weight:700; box-sizing:border-box;">
                             <small style="color:#64748b; font-size:11px;">Unaweza kutumia namba hii au kuandika namba nyingine yoyote — malipo yataingia kwenye akaunti yako <strong>{member.account_number}</strong>.</small>
                         </div>
-                        
+
                         <div>
                             <label style="display:block; font-size:12.5px; font-weight:700; margin-bottom:4px;">Kiasi Unacholipa Sasa — Amount (TZS)</label>
                             <input type="number" name="amount_paid" id="mobAmountInput" min="1000" step="1000" required style="width:100%; padding:12px; border:2px solid #16a34a; border-radius:10px; font-size:16px; font-weight:900; box-sizing:border-box;">
@@ -1174,7 +1137,6 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
                         </button>
                     </form>
 
-                    <!-- FOMU 2: LIPA KWA BENKI -->
                     <form id="bankPayForm" method="post" action="/lipapolepole/pay" enctype="multipart/form-data" style="display:none; gap:12px;">
                         <input type="hidden" name="event_id" id="bnkEventId">
                         <input type="hidden" name="payment_method" value="Bank">
