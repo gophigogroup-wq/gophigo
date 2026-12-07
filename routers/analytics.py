@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from sqlmodel import Session, select
-
+from fastpai import VipBidPayment
 from database import engine
 from models import Author, PayoutRequest, Purchase
 from security import get_signed_cookie
@@ -273,7 +273,7 @@ def admin_analytics_page(request: Request):
                     by_vertical["LipaPolepole"]["platform"] += p_share
 
         settled_payouts = sum(r.amount for r in payouts if r.status == "Paid")
-from fastpai import VipBidPayment
+
         paid_vip_list = [
             p for p in session.exec(select(VipBidPayment)).all()
             if str(getattr(p, "status", "") or "").lower() == "paid"
