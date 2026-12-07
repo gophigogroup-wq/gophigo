@@ -273,6 +273,23 @@ def admin_analytics_page(request: Request):
                     by_vertical["LipaPolepole"]["platform"] += p_share
 
         settled_payouts = sum(r.amount for r in payouts if r.status == "Paid")
+from fastpai import VipBidPayment
+        paid_vip_list = [
+            p for p in session.exec(select(VipBidPayment)).all()
+            if str(getattr(p, "status", "") or "").lower() == "paid"
+        ]
+        for p in paid_vip_list:
+            amt = float(p.amount or 0.0)
+            p_share = float(getattr(p, "partner_share", 0.0) or round(amt * 0.50, 2))
+            g_share = float(getattr(p, "gophigo_fee", 0.0) or round(amt * 0.40, 2))
+
+            gross_gmv += amt
+            creator_total += p_share
+            platform_net += g_share
+
+            by_vertical["VIP King/Queen/Champion (50/40/10)"]["count"] += 1
+            by_vertical["VIP King/Queen/Champion (50/40/10)"]["gmv"] += amt
+            by_vertical["VIP King/Queen/Champion (50/40/10)"]["platform"] += g_share
 
         vert_rows = ""
         for cat, stats in sorted(by_vertical.items(), key=lambda x: x[1]["gmv"], reverse=True):
