@@ -176,6 +176,60 @@ with Session(engine) as session:
                 )
             )
         session.commit()
+class GophigoMemberAccount(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    account_number: str = Field(unique=True, index=True)  # Mfano: GPH-1001
+    full_name: str
+    account_type: str = Field(default="Male")           # Male | Female | Company
+    phone_number: str = Field(index=True)
+    email: Optional[str] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class VipAuctionItem(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    organizer_id: int = Field(default=1)
+    title: str
+    category: str = Field(default="Football Derby")
+    location: str
+    cover_image: Optional[str] = None
+    description: Optional[str] = None
+    starting_price: float = Field(default=100000.0)
+    min_increment: float = Field(default=10000.0)
+    ends_at: Optional[datetime] = None                  # Muda wa kufunga (mfano masaa 24 kabla ya mechi)
+    is_active: bool = Field(default=True)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class VipBidderTotal(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    auction_id: int = Field(index=True)
+    account_number: str = Field(index=True)             # GPH-1001
+    bidder_type: str = Field(default="Male")            # Male -> King | Female -> Queen | Company -> Champion
+    bidder_name: str
+    total_paid: float = Field(default=0.0)              # Jumla ya malipo yote (Simu + Benki)
+    media_code: Optional[str] = None
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class VipBidPayment(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    auction_id: int = Field(index=True)
+    account_number: str = Field(index=True)             # GPH-1001
+    bidder_type: str = Field(default="Male")
+    bidder_name: str
+    phone_number: str
+    payment_method: str = Field(default="Mobile")       # Mobile (Snippe) | Bank
+    amount: float
+    partner_share: float = Field(default=0.0)           # 50% Mwandaaji / TFF
+    gophigo_fee: float = Field(default=0.0)             # 40% GOPHIGO
+    media_share: float = Field(default=0.0)             # 10% Vyombo vya Habari
+    media_code: Optional[str] = None
+    payment_ref: str = Field(index=True)
+    snippe_reference: Optional[str] = None
+    bank_receipt_url: Optional[str] = None
+    status: str = Field(default="Pending")              # Pending | Pending-Bank | Paid | Rejected
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     
 FOOTER = '<footer style="background-color: #2c3e50; color: white; text-align: center; padding: 20px; margin-top: 50px; font-family: Poppins, Arial, sans-serif;"><p>&copy; 2026 GOPHIGO STORE. All rights reserved.</p></footer>'
 
@@ -1193,6 +1247,613 @@ def author_lipapolepole_create(
                 )
         session.commit()       
     return RedirectResponse("/author/lipapolepole?submitted=1", status_code=303)
+def _normalize_tz_phone(raw_phone: str) -> str:
+    digits = "".join(ch for ch in (raw_phone or "") if ch.isdigit())
+    if digits.startswith("0") and len(digits) == 10:
+        return "255" + digits[1:]
+    if digits.startswith("255") and len(digits) == 12:
+        return digits
+    if len(digits) == 9:
+        return "255" + digits
+    return digits
+
+
+def _vip_award_label(account_type: str) -> str:
+    t = (account_type or "Male").strip().lower()
+    if t == "female":
+        return "👸 Queen of the Match"
+    if t == "company":
+        return "🏆 Champion of the Match"
+    return "👑 King of the Match"
+
+
+def _apply_paid_vip_payment(session: Session, pay: VipBidPayment) -> None:
+    if pay.status == "Paid":
+        return
+    pay.status = "Paid"
+    session.add(pay)
+
+    acc_no = pay.account_number.strip().upper()
+    existing_total = session.exec(
+        select(VipBidderTotal).where(
+            VipBidderTotal.auction_id == pay.auction_id,
+            VipBidderTotal.account_number == acc_no,
+        )
+    ).first()
+
+    if existing_total:
+        existing_total.total_paid = round(float(existing_total.total_paid or 0.0) + float(pay.amount), 2)
+        existing_total.bidder_name = pay.bidder_name
+        existing_total.bidder_type = pay.bidder_type
+        if pay.media_code:
+            existing_total.media_code = pay.media_code
+        existing_total.updated_at = datetime.now(timezone.utc)
+        session.add(existing_total)
+    else:
+        session.add(
+            VipBidderTotal(
+                auction_id=pay.auction_id,
+                account_number=acc_no,
+                bidder_type=pay.bidder_type,
+                bidder_name=pay.bidder_name,
+                total_paid=float(pay.amount),
+                media_code=pay.media_code,
+            )
+        )
+
+
+@app.post("/vip-bidding/register-account")
+def register_gophigo_member_account(
+    full_name: str = Form(...),
+    account_type: str = Form("Male"),
+    phone_number: str = Form(...),
+    email: str = Form(""),
+):
+    from urllib.parse import quote
+
+    clean_type = account_type.strip().capitalize()
+    if clean_type not in ("Male", "Female", "Company"):
+        clean_type = "Male"
+    norm_phone = _normalize_tz_phone(phone_number)
+
+    with Session(engine) as session:
+        # Kama namba ya simu tayari ina akaunti ya aina hiyohiyo, irudishe badala ya kurudia
+        existing = session.exec(
+            select(GophigoMemberAccount).where(
+                GophigoMemberAccount.phone_number == norm_phone,
+                GophigoMemberAccount.account_type == clean_type,
+            )
+        ).first()
+        if existing:
+            msg = f"Akaunti yako tayari ipo! Namba yako ni {existing.account_number} ({existing.full_name})."
+            return RedirectResponse(f"/vip-bidding?acc={existing.account_number}&msg={quote(msg)}", status_code=303)
+
+        last_member = session.exec(
+            select(GophigoMemberAccount).order_by(GophigoMemberAccount.id.desc())
+        ).first()
+        next_num = 1001 + (last_member.id if last_member and last_member.id else 0)
+        acc_code = f"GPH-{next_num}"
+
+        member = GophigoMemberAccount(
+            account_number=acc_code,
+            full_name=full_name.strip(),
+            account_type=clean_type,
+            phone_number=norm_phone,
+            email=email.strip() or None,
+        )
+        session.add(member)
+        session.commit()
+
+    ok = f"Hongera {full_name.strip()}! Namba yako ya Akaunti ya GOPHIGO ni {acc_code}. Itumie kulipa kwa Simu au Benki muda wowote!"
+    return RedirectResponse(f"/vip-bidding?acc={acc_code}&msg={quote(ok)}", status_code=303)
+
+
+@app.get("/vip-bidding", response_class=HTMLResponse)
+def vip_bidding_page(request: Request, acc: str = "", msg: str = "", err: str = "", ref: str = ""):
+    now_utc = datetime.now(timezone.utc)
+    clean_acc = (acc or "").strip().upper()
+
+    with Session(engine) as session:
+        member = None
+        if clean_acc:
+            member = session.exec(
+                select(GophigoMemberAccount).where(GophigoMemberAccount.account_number == clean_acc)
+            ).first()
+            if not member:
+                norm_q = _normalize_tz_phone(clean_acc)
+                member = session.exec(
+                    select(GophigoMemberAccount).where(GophigoMemberAccount.phone_number == norm_q)
+                ).first()
+                if member:
+                    clean_acc = member.account_number
+
+        auctions = session.exec(
+            select(VipAuctionItem)
+            .where(VipAuctionItem.is_active == True)
+            .order_by(VipAuctionItem.id.desc())
+        ).all()
+        totals = session.exec(
+            select(VipBidderTotal).order_by(VipBidderTotal.total_paid.desc(), VipBidderTotal.updated_at.asc())
+        ).all()
+
+        alert_html = ""
+        if msg:
+            verify_btn = (
+                f' <a href="/vip-bidding/verify/{ref}?acc={clean_acc}" style="background:#0f172a; color:#facc15; padding:5px 12px; border-radius:6px; text-decoration:none; margin-left:8px; font-size:12.5px;">🔄 Hakiki Malipo Yangu</a>'
+                if ref
+                else ""
+            )
+            alert_html = f'<div style="background:#dcfce7; border:1px solid #86efac; color:#166534; padding:14px 18px; border-radius:12px; margin-bottom:20px; font-weight:700;">✅ {msg}{verify_btn}</div>'
+        elif err:
+            alert_html = f'<div style="background:#fee2e2; border:1px solid #fca5a5; color:#991b1b; padding:14px 18px; border-radius:12px; margin-bottom:20px; font-weight:700;">⚠️ {err}</div>'
+
+        # Kadi ya Utambulisho wa Akaunti (GPH-XXXX)
+        if member:
+            account_banner = f"""
+            <div style="background:white; border:2px solid #f59e0b; border-radius:16px; padding:18px 20px; margin-bottom:24px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; box-shadow:0 6px 20px rgba(245,158,11,0.12);">
+                <div>
+                    <span style="background:#fef3c7; color:#92400e; padding:3px 10px; border-radius:999px; font-size:11.5px; font-weight:800;">🆔 AKAUNTI INAYOTUMIKA SASA</span>
+                    <h3 style="margin:6px 0 2px; font-size:20px; color:#0f172a;">{member.full_name} — <span style="color:#d97706;">{member.account_number}</span></h3>
+                    <small style="color:#475569;">Taji Linaloshindaniwa: <strong>{_vip_award_label(member.account_type)}</strong> • Simu: {member.phone_number}</small>
+                </div>
+                <a href="/vip-bidding" style="background:#f1f5f9; color:#334155; padding:8px 14px; border-radius:8px; text-decoration:none; font-size:12.5px; font-weight:700;">Badili Akaunti</a>
+            </div>
+            """
+        else:
+            account_banner = """
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(290px, 1fr)); gap:16px; margin-bottom:26px;">
+                <div style="background:white; border-radius:16px; padding:20px; border:1px solid #e2e8f0; box-shadow:0 4px 15px rgba(0,0,0,0.04);">
+                    <h3 style="margin:0 0 6px; font-size:17px;">🆕 1. Fungua Akaunti ya GOPHIGO (Bure)</h3>
+                    <p style="margin:0 0 12px; font-size:13px; color:#64748b;">Pata namba yako ya kudumu (mfano <strong>GPH-1001</strong>) ili malipo ya Simu na Benki yote yajumlishwe pamoja.</p>
+                    <form method="post" action="/vip-bidding/register-account" style="display:grid; gap:9px;">
+                        <input type="text" name="full_name" placeholder="Jina Kamili au Jina la Kampuni" required style="padding:10px; border:1px solid #cbd5e1; border-radius:8px; font-size:13.5px;">
+                        <select name="account_type" required style="padding:10px; border:1px solid #cbd5e1; border-radius:8px; background:white; font-weight:700; font-size:13.5px;">
+                            <option value="Male">👑 Mwanaume (King of the Match)</option>
+                            <option value="Female">👸 Mwanamke (Queen of the Match)</option>
+                            <option value="Company">🏆 Kampuni / Taasisi (Champion of the Match)</option>
+                        </select>
+                        <input type="tel" name="phone_number" placeholder="Namba ya Simu (07...)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:8px; font-size:13.5px;">
+                        <button type="submit" style="background:#0f172a; color:#facc15; border:none; padding:11px; border-radius:8px; font-weight:800; cursor:pointer;">🆔 Pata Namba Yangu ya Akaunti</button>
+                    </form>
+                </div>
+
+                <div style="background:white; border-radius:16px; padding:20px; border:1px solid #e2e8f0; box-shadow:0 4px 15px rgba(0,0,0,0.04);">
+                    <h3 style="margin:0 0 6px; font-size:17px;">🔑 2. Tayari Una Akaunti ya GOPHIGO?</h3>
+                    <p style="margin:0 0 12px; font-size:13px; color:#64748b;">Ingiza namba yako ya akaunti (<strong>GPH-XXXX</strong>) au namba ya simu ili kuona dau lako na kuongeza dau.</p>
+                    <form method="get" action="/vip-bidding" style="display:grid; gap:10px;">
+                        <input type="text" name="acc" placeholder="Mfano: GPH-1001 au 0712..." required style="padding:11px; border:2px solid #f59e0b; border-radius:8px; font-size:14px; font-weight:700;">
+                        <button type="submit" style="background:#f59e0b; color:#0f172a; border:none; padding:11px; border-radius:8px; font-weight:900; cursor:pointer;">🔓 Fungua Akaunti Yangu</button>
+                    </form>
+                </div>
+            </div>
+            """
+
+        cards_html = ""
+        for item in auctions:
+            item_totals = [t for t in totals if t.auction_id == item.id and (t.total_paid or 0) > 0]
+            male_list = [t for t in item_totals if (t.bidder_type or "").lower() == "male"]
+            female_list = [t for t in item_totals if (t.bidder_type or "").lower() == "female"]
+            comp_list = [t for t in item_totals if (t.bidder_type or "").lower() == "company"]
+
+            king_top = male_list[0] if male_list else None
+            queen_top = female_list[0] if female_list else None
+            champ_top = comp_list[0] if comp_list else None
+
+            my_total_obj = next((t for t in item_totals if member and t.account_number == member.account_number), None)
+            my_current_paid = my_total_obj.total_paid if my_total_obj else 0.0
+
+            ends_iso = ""
+            is_closed = False
+            if item.ends_at:
+                end_dt = item.ends_at if item.ends_at.tzinfo else item.ends_at.replace(tzinfo=timezone.utc)
+                ends_iso = end_dt.isoformat()
+                if now_utc >= end_dt:
+                    is_closed = True
+
+            cover = item.cover_image or "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=900&q=80"
+
+            def _leader_card(badge_title: str, top_obj, bg: str, border: str):
+                if top_obj:
+                    target_amt = top_obj.total_paid + item.min_increment
+                    status_tag = "Mshindi Rasmi" if is_closed else f"Linalofuata: TZS {target_amt:,.0f}"
+                    return f"""
+                    <div style="background:{bg}; border:1px solid {border}; padding:13px; border-radius:12px;">
+                        <small style="display:block; font-weight:800; font-size:11px; color:#78350f; text-transform:uppercase;">{badge_title}</small>
+                        <strong style="display:block; font-size:15.5px; color:#0f172a; margin:4px 0;">{top_obj.bidder_name} <small style="color:#64748b;">({top_obj.account_number})</small></strong>
+                        <span style="font-size:16px; font-weight:900; color:#15803d;">TZS {top_obj.total_paid:,.0f}</span>
+                        <small style="display:block; color:#475569; font-size:11px; margin-top:3px;">{status_tag}</small>
+                    </div>
+                    """
+                return f"""
+                <div style="background:#f8fafc; border:1px dashed #cbd5e1; padding:13px; border-radius:12px;">
+                    <small style="display:block; font-weight:800; font-size:11px; color:#475569; text-transform:uppercase;">{badge_title}</small>
+                    <strong style="display:block; font-size:14px; color:#64748b; margin:4px 0;">Bado Hakuna Dau</strong>
+                    <span style="font-size:13.5px; font-weight:700; color:#0f172a;">Anza na TZS {item.starting_price:,.0f}</span>
+                </div>
+                """
+
+            crowns_html = (
+                _leader_card("👑 King of the Match (Wanaume)", king_top, "#fefce8", "#fde047")
+                + _leader_card("👸 Queen of the Match (Wanawake)", queen_top, "#fdf2f8", "#f9a8d4")
+                + _leader_card("🏆 Champion of the Match (Makampuni)", champ_top, "#eff6ff", "#93c5fd")
+            )
+
+            board_rows = ""
+            for t in item_totals[:15]:
+                board_rows += f"""
+                <tr style="border-bottom:1px solid #f1f5f9;">
+                    <td style="padding:8px 10px; font-weight:800; font-size:12px;">{_vip_award_label(t.bidder_type)}</td>
+                    <td style="padding:8px 10px; font-weight:700;">{t.bidder_name} <small style="color:#64748b;">({t.account_number})</small></td>
+                    <td style="padding:8px 10px; text-align:right; font-weight:900; color:#16a34a;">TZS {t.total_paid:,.0f}</td>
+                </tr>
+                """
+            if not board_rows:
+                board_rows = "<tr><td colspan='3' style='padding:12px; text-align:center; color:#64748b; font-size:13px;'>Malipo ya kwanza yakithibitishwa, jina na namba ya akaunti vitaonekana hapa papo hapo!</td></tr>"
+
+            timer_badge = (
+                '<span style="background:#dc2626; color:white; padding:5px 12px; border-radius:999px; font-size:12px; font-weight:800;">🔒 MNADA UMEFUNGWA</span>'
+                if is_closed
+                else f'<span class="vip-countdown" data-ends="{ends_iso}" style="background:#0f172a; color:#4ade80; padding:5px 12px; border-radius:999px; font-size:12px; font-weight:800;">⏳ Inapakia muda...</span>'
+            )
+
+            if is_closed:
+                action_area = '<div style="background:#fee2e2; color:#991b1b; padding:14px; border-radius:12px; text-align:center; font-weight:700;">Muda wa ushindani wa mechi hii umefungwa rasmi. Washindi wanaandaliwa kwa itifaki ya VVIP!</div>'
+            elif not member:
+                action_area = '<div style="background:#fef3c7; border:1px solid #f59e0b; color:#92400e; padding:14px; border-radius:12px; text-align:center; font-weight:700;">👆 Tafadhali fungua au ingiza namba yako ya Akaunti ya GOPHIGO (<strong>GPH-XXXX</strong>) hapo juu ili uweke au uongeze dau kwa Simu au Benki.</div>'
+            else:
+                my_status_note = (
+                    f"Dau lako lililokusanywa kwenye mechi hii ni <strong>TZS {my_current_paid:,.0f}</strong>. Kiasi unacholipa sasa kitajumlishwa juu yake!"
+                    if my_current_paid > 0
+                    else "Bado hujaweka dau kwenye mechi hii. Anza dau lako la kwanza sasa!"
+                )
+                action_area = f"""
+                <div style="background:#f8fafc; padding:16px; border-radius:12px; border:1px solid #e2e8f0;">
+                    <div style="background:#e0f2fe; color:#0c4a6e; padding:10px 12px; border-radius:8px; font-size:13px; margin-bottom:12px;">
+                        🆔 Akaunti: <strong>{member.account_number}</strong> ({member.full_name}) • {my_status_note}
+                    </div>
+
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:14px;">
+                        <form method="post" action="/vip-bidding/pay-mobile" style="background:white; padding:14px; border-radius:10px; border:1px solid #cbd5e1; display:grid; gap:9px;">
+                            <h4 style="margin:0; font-size:14px; color:#0f172a;">📲 Lipa Kwa Simu (Snippe Instant Push)</h4>
+                            <input type="hidden" name="auction_id" value="{item.id}">
+                            <input type="hidden" name="account_number" value="{member.account_number}">
+                            <input type="tel" name="pay_phone" value="{member.phone_number}" placeholder="Namba ya Simu ya Kulipia" required style="padding:9px; border:1px solid #cbd5e1; border-radius:7px; font-size:13px;">
+                            <input type="text" name="media_code" placeholder="Kodi ya Mwandishi / Media (Hiari)" style="padding:9px; border:1px solid #cbd5e1; border-radius:7px; font-size:13px;">
+                            <input type="number" name="amount" value="{int(item.starting_price)}" min="1000" step="1000" required style="padding:10px; border:2px solid #f59e0b; border-radius:7px; font-size:15px; font-weight:800;">
+                            <button type="submit" style="background:#f59e0b; color:#0f172a; border:none; padding:11px; border-radius:8px; font-weight:900; cursor:pointer;">⚡ Lipa Kwa Simu Sasa</button>
+                        </form>
+
+                        <form method="post" action="/vip-bidding/pay-bank" enctype="multipart/form-data" style="background:white; padding:14px; border-radius:10px; border:1px solid #cbd5e1; display:grid; gap:9px;">
+                            <h4 style="margin:0; font-size:14px; color:#0f172a;">🏦 Lipa Kwa Benki (CRDB / NMB / NBC)</h4>
+                            <div style="background:#f1f5f9; padding:8px; border-radius:6px; font-size:11.5px; color:#334155;">
+                                Weka Kumbukumbu (Ref): <strong>{member.account_number}</strong><br>
+                                CRDB: <strong>0150000000000</strong> • NMB: <strong>20100000000</strong> (GOPHIGO GROUP LTD)
+                            </div>
+                            <input type="hidden" name="auction_id" value="{item.id}">
+                            <input type="hidden" name="account_number" value="{member.account_number}">
+                            <input type="number" name="amount" placeholder="Kiasi Ulicholipia Benki (TZS)" min="1000" required style="padding:9px; border:1px solid #cbd5e1; border-radius:7px; font-size:13.5px; font-weight:700;">
+                            <input type="text" name="media_code" placeholder="Kodi ya Mwandishi / Media (Hiari)" style="padding:9px; border:1px solid #cbd5e1; border-radius:7px; font-size:13px;">
+                            <div>
+                                <small style="display:block; color:#64748b; margin-bottom:2px;">Pakia Picha/Risiti ya Benki:</small>
+                                <input type="file" name="bank_receipt" accept="image/*,.pdf" required style="font-size:12px; width:100%;">
+                            </div>
+                            <button type="submit" style="background:#0f172a; color:#facc15; border:none; padding:11px; border-radius:8px; font-weight:800; cursor:pointer;">🏦 Wasilisha Muamala wa Benki</button>
+                        </form>
+                    </div>
+                </div>
+                """
+
+            cards_html += f"""
+            <div style="background:white; border-radius:18px; overflow:hidden; box-shadow:0 8px 25px rgba(15,23,42,0.08); border:1px solid #e2e8f0; margin-bottom:28px;">
+                <div style="position:relative; height:225px;">
+                    <img src="{cover}" style="width:100%; height:100%; object-fit:cover; display:block;">
+                    <div style="position:absolute; inset:0; background:linear-gradient(to top, rgba(15,23,42,0.9), rgba(15,23,42,0.15));"></div>
+                    <div style="position:absolute; top:14px; left:14px; right:14px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+                        <span style="background:#facc15; color:#0f172a; padding:5px 14px; border-radius:999px; font-size:12px; font-weight:900;">
+                            🏆 {item.category.upper()} • 📍 {item.location}
+                        </span>
+                        {timer_badge}
+                    </div>
+                    <div style="position:absolute; bottom:16px; left:18px; right:18px; color:white;">
+                        <h2 style="margin:0 0 4px; font-size:23px;">{item.title}</h2>
+                        <p style="margin:0; font-size:13.5px; color:#e2e8f0;">{item.description or 'Shindana kutwaa taji la King, Queen, au Champion of the Match!'}</p>
+                    </div>
+                </div>
+
+                <div style="padding:20px;">
+                    <h4 style="margin:0 0 10px; font-size:12.5px; color:#475569; text-transform:uppercase; letter-spacing:0.6px;">🔥 Mataji Yanayoshindaniwa (Waliolipa Pekee)</h4>
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; margin-bottom:18px;">
+                        {crowns_html}
+                    </div>
+                    {action_area}
+                    <div style="margin-top:16px;">
+                        <h4 style="margin:0 0 8px; font-size:12.5px; color:#475569; text-transform:uppercase;">📊 Msimamo wa Jumla wa Washindani (Simu + Benki)</h4>
+                        <table style="width:100%; border-collapse:collapse; font-size:13px; border:1px solid #e2e8f0;">
+                            {board_rows}
+                        </table>
+                    </div>
+                </div>
+            </div>
+            """
+
+        if not cards_html:
+            cards_html = """
+            <div style="background:white; padding:45px 20px; border-radius:16px; text-align:center; border:1px dashed #cbd5e1;">
+                <div style="font-size:42px; margin-bottom:10px;">👑</div>
+                <h3 style="margin:0 0 8px;">Hakuna Shindano la VIP Lililofunguliwa Kwa Sasa</h3>
+                <p style="margin:0; color:#64748b;">Mechi na matukio ya King, Queen, na Champion of the Match vitawekwa hapa hivi punde.</p>
+            </div>
+            """
+
+    return f"""
+    <html>
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>GOPHIGO VIP — King, Queen &amp; Champion of the Match</title>
+    </head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f1f5f9; margin:0; color:#0f172a;">
+        {get_navbar(request)}
+        <div style="max-width:1040px; margin:25px auto; padding:0 16px;">
+            {alert_html}
+            <div style="background:linear-gradient(135deg, #0f172a 0%, #1e1b4b 60%, #78350f 100%); color:white; padding:30px 26px; border-radius:20px; margin-bottom:24px; box-shadow:0 12px 30px rgba(15,23,42,0.2);">
+                <span style="background:rgba(250,204,21,0.18); border:1px solid rgba(250,204,21,0.45); color:#facc15; padding:5px 14px; border-radius:999px; font-size:12px; font-weight:800; letter-spacing:1px;">
+                    👑 ROYAL MATCH HONORS • SIMU &amp; BENKI
+                </span>
+                <h1 style="margin:12px 0 8px; font-size:clamp(24px, 4.2vw, 35px); font-weight:900;">
+                    KING, QUEEN &amp; <span style="color:#facc15;">CHAMPION OF THE MATCH</span>
+                </h1>
+                <p style="margin:0; color:#cbd5e1; font-size:15px; max-width:760px; line-height:1.6;">
+                    Fungua Akaunti yako ya GOPHIGO (<strong>GPH-XXXX</strong>) na uweke au uongeze dau kupitia <strong>Simu (Snippe)</strong> au <strong>Benki</strong>. Malipo yakisoma tu, dau lako linajumlishwa na kupanda ubaoni!
+                </p>
+            </div>
+            {account_banner}
+            {cards_html}
+        </div>
+        <script>
+        function updateVipCountdowns() {{
+            document.querySelectorAll('.vip-countdown').forEach(function(el) {{
+                var endStr = el.getAttribute('data-ends');
+                if (!endStr) {{
+                    el.textContent = '🟢 MNADA UKO WAZI';
+                    return;
+                }}
+                var diff = new Date(endStr).getTime() - Date.now();
+                if (diff <= 0) {{
+                    el.textContent = '🔒 MNADA UMEFUNGWA';
+                    el.style.background = '#dc2626';
+                    el.style.color = '#ffffff';
+                    return;
+                }}
+                var hrs = Math.floor(diff / 3600000);
+                var mins = Math.floor((diff % 3600000) / 60000);
+                var secs = Math.floor((diff % 60000) / 1000);
+                el.textContent = '⏳ Zimebaki: ' + hrs + 's ' + mins + 'd ' + secs + 'sek';
+            }});
+        }}
+        updateVipCountdowns();
+        setInterval(updateVipCountdowns, 1000);
+        </script>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@app.post("/vip-bidding/pay-mobile")
+def initiate_vip_mobile_payment(
+    request: Request,
+    auction_id: int = Form(...),
+    account_number: str = Form(...),
+    pay_phone: str = Form(...),
+    amount: float = Form(...),
+    media_code: str = Form(""),
+):
+    from urllib.parse import quote
+    import uuid
+    import httpx
+
+    acc_no = account_number.strip().upper()
+    norm_phone = _normalize_tz_phone(pay_phone)
+    pay_amount = float(amount)
+
+    with Session(engine) as session:
+        member = session.exec(
+            select(GophigoMemberAccount).where(GophigoMemberAccount.account_number == acc_no)
+        ).first()
+        item = session.get(VipAuctionItem, auction_id)
+        if not member or not item or not item.is_active:
+            return RedirectResponse(f"/vip-bidding?acc={acc_no}&err={quote('Akaunti au shindano halikupatikana.')}", status_code=303)
+
+        if item.ends_at:
+            end_dt = item.ends_at if item.ends_at.tzinfo else item.ends_at.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) >= end_dt:
+                return RedirectResponse(f"/vip-bidding?acc={acc_no}&err={quote('Muda wa kuweka dau umefungwa!')}", status_code=303)
+
+        cat_totals = session.exec(
+            select(VipBidderTotal)
+            .where(VipBidderTotal.auction_id == item.id, VipBidderTotal.bidder_type == member.account_type)
+            .order_by(VipBidderTotal.total_paid.desc())
+        ).all()
+
+        top_leader_amt = cat_totals[0].total_paid if cat_totals else 0.0
+        my_prev_obj = next((t for t in cat_totals if t.account_number == acc_no), None)
+        my_prev_amt = my_prev_obj.total_paid if my_prev_obj else 0.0
+        my_new_total = my_prev_amt + pay_amount
+
+        required_target = (top_leader_amt + item.min_increment) if top_leader_amt > 0 else item.starting_price
+        if my_new_total < required_target:
+            needed_topup = required_target - my_prev_amt
+            err_msg = f"Dau lako la sasa ni TZS {my_prev_amt:,.0f}. Ili kufikia angalau TZS {required_target:,.0f}, lipa nyongeza ya angalau TZS {needed_topup:,.0f}!"
+            return RedirectResponse(f"/vip-bidding?acc={acc_no}&err={quote(err_msg)}", status_code=303)
+
+        # Mgao wa 50% Partner / 40% GOPHIGO / 10% Media
+        gophigo_cut = round(pay_amount * 0.40, 2)
+        media_cut = round(pay_amount * 0.10, 2)
+        partner_cut = round(pay_amount - gophigo_cut - media_cut, 2)
+        pay_ref = f"VIP-{uuid.uuid4().hex[:10].upper()}"
+
+        pay_rec = VipBidPayment(
+            auction_id=item.id,
+            account_number=acc_no,
+            bidder_type=member.account_type,
+            bidder_name=member.full_name,
+            phone_number=norm_phone,
+            payment_method="Mobile",
+            amount=pay_amount,
+            partner_share=partner_cut,
+            gophigo_fee=gophigo_cut,
+            media_share=media_cut,
+            media_code=media_code.strip().upper() or "MEDIA_POOL",
+            payment_ref=pay_ref,
+            status="Pending",
+        )
+
+        snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
+        webhook_url = f"{str(request.base_url).rstrip('/')}/vip-bidding/webhook"
+        if snippe_key:
+            try:
+                payload = {
+                    "payment_type": "mobile",
+                    "details": {"amount": int(pay_amount), "currency": "TZS"},
+                    "phone_number": norm_phone,
+                    "customer": {
+                        "firstname": member.full_name.split()[0],
+                        "lastname": member.full_name.split()[-1],
+                        "email": member.email or f"{acc_no.lower()}@gophigo.co.tz",
+                    },
+                    "webhook_url": webhook_url,
+                    "metadata": {"payment_ref": pay_ref, "account_number": acc_no},
+                }
+                resp = httpx.post(
+                    "https://api.snippe.sh/v1/payments",
+                    json=payload,
+                    headers={"Authorization": f"Bearer {snippe_key}", "Content-Type": "application/json"},
+                    timeout=15.0,
+                )
+                data = resp.json() if resp.status_code in (200, 201) else {}
+                pay_rec.snippe_reference = (data.get("data") or {}).get("reference") or data.get("reference")
+            except Exception as e:
+                print("Snippe VIP push error:", e)
+
+        session.add(pay_rec)
+        session.commit()
+
+    info_msg = f"Ombi la malipo la TZS {pay_amount:,.0f} (Akaunti {acc_no}) limetumwa kwenye simu {pay_phone}. Weka PIN — yakisoma tu, dau lako linapanda ubaoni!"
+    return RedirectResponse(f"/vip-bidding?acc={acc_no}&msg={quote(info_msg)}&ref={pay_ref}", status_code=303)
+
+
+@app.post("/vip-bidding/pay-bank")
+def submit_vip_bank_payment(
+    auction_id: int = Form(...),
+    account_number: str = Form(...),
+    amount: float = Form(...),
+    media_code: str = Form(""),
+    bank_receipt: UploadFile = File(...),
+):
+    from urllib.parse import quote
+    import uuid
+
+    acc_no = account_number.strip().upper()
+    pay_amount = float(amount)
+
+    with Session(engine) as session:
+        member = session.exec(
+            select(GophigoMemberAccount).where(GophigoMemberAccount.account_number == acc_no)
+        ).first()
+        item = session.get(VipAuctionItem, auction_id)
+        if not member or not item or not item.is_active:
+            return RedirectResponse(f"/vip-bidding?acc={acc_no}&err={quote('Akaunti au shindano halikupatikana.')}", status_code=303)
+
+        receipt_url = None
+        if bank_receipt and bank_receipt.filename:
+            up = cloudinary.uploader.upload(bank_receipt.file, folder="gophigo_bank_receipts", resource_type="auto")
+            receipt_url = up.get("secure_url")
+
+        gophigo_cut = round(pay_amount * 0.40, 2)
+        media_cut = round(pay_amount * 0.10, 2)
+        partner_cut = round(pay_amount - gophigo_cut - media_cut, 2)
+        pay_ref = f"BNK-{uuid.uuid4().hex[:10].upper()}"
+
+        session.add(
+            VipBidPayment(
+                auction_id=item.id,
+                account_number=acc_no,
+                bidder_type=member.account_type,
+                bidder_name=member.full_name,
+                phone_number=member.phone_number,
+                payment_method="Bank",
+                amount=pay_amount,
+                partner_share=partner_cut,
+                gophigo_fee=gophigo_cut,
+                media_share=media_cut,
+                media_code=media_code.strip().upper() or "MEDIA_POOL",
+                payment_ref=pay_ref,
+                bank_receipt_url=receipt_url,
+                status="Pending-Bank",
+            )
+        )
+        session.commit()
+
+    ok_msg = f"Risiti ya benki ya TZS {pay_amount:,.0f} kwa akaunti {acc_no} imepokelewa! Ikithibitishwa tu, kiasi hiki kitajumlishwa kwenye dau lako."
+    return RedirectResponse(f"/vip-bidding?acc={acc_no}&msg={quote(ok_msg)}", status_code=303)
+
+
+@app.post("/vip-bidding/webhook")
+async def vip_bidding_snippe_webhook(request: Request):
+    body = await request.json()
+    data = body.get("data") or body
+    meta = data.get("metadata") or {}
+    pay_ref = meta.get("payment_ref") or data.get("payment_ref")
+    snippe_ref = data.get("reference")
+    status_str = str(data.get("status") or body.get("event") or "").lower()
+
+    if any(k in status_str for k in ("completed", "paid", "success")):
+        with Session(engine) as session:
+            pay = None
+            if pay_ref:
+                pay = session.exec(select(VipBidPayment).where(VipBidPayment.payment_ref == pay_ref)).first()
+            if not pay and snippe_ref:
+                pay = session.exec(select(VipBidPayment).where(VipBidPayment.snippe_reference == snippe_ref)).first()
+            if pay:
+                _apply_paid_vip_payment(session, pay)
+                session.commit()
+
+    return {"ok": True}
+
+
+@app.get("/vip-bidding/verify/{pay_ref}")
+def verify_vip_payment_manual(pay_ref: str, acc: str = ""):
+    from urllib.parse import quote
+    import httpx
+
+    with Session(engine) as session:
+        pay = session.exec(select(VipBidPayment).where(VipBidPayment.payment_ref == pay_ref)).first()
+        if not pay:
+            return RedirectResponse(f"/vip-bidding?acc={acc}&err={quote('Kumbukumbu haikupatikana.')}", status_code=303)
+        if pay.status == "Paid":
+            return RedirectResponse(f"/vip-bidding?acc={pay.account_number}&msg={quote('Malipo yameshasoma na dau lako liko ubaoni!')}", status_code=303)
+
+        snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
+        if snippe_key and pay.snippe_reference:
+            try:
+                r = httpx.get(
+                    f"https://api.snippe.sh/v1/payments/{pay.snippe_reference}",
+                    headers={"Authorization": f"Bearer {snippe_key}"},
+                    timeout=12.0,
+                )
+                if r.status_code == 200:
+                    st = str(((r.json().get("data") or {}).get("status")) or "").lower()
+                    if st in ("completed", "paid", "success"):
+                        _apply_paid_vip_payment(session, pay)
+                        session.commit()
+                        return RedirectResponse(f"/vip-bidding?acc={pay.account_number}&msg={quote('Hongera! Malipo yamesoma na dau limejumlishwa ubaoni!')}", status_code=303)
+            except Exception as e:
+                print("Verify VIP error:", e)
+
+    return RedirectResponse(
+        f"/vip-bidding?acc={acc}&msg={quote('Malipo bado hayajasoma. Subiri sekunde chache kisha bonyeza tena Hakiki Malipo.')}&ref={pay_ref}",
+        status_code=303,
+    )
 
 @app.get("/lipapolepole/lookup")
 def lookup_lipapolepole_plan(code: str):
