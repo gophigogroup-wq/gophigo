@@ -27,7 +27,7 @@ from sqlalchemy import text
 from routers.payouts import router as payouts_router
 from routers.analytics import router as analytics_router
 from routers.promotions import router as promotions_router
-from datetime import datetime, date, timezone
+from datetime import datetime, date, timezone, timedelta
 from typing import Optional
 from sqlmodel import SQLModel, Field
 import random
@@ -143,39 +143,6 @@ class LipaPolepoleInstallment(SQLModel, table=True):
     status: str = Field(default="pending")      # pending, paid
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-SQLModel.metadata.create_all(engine)
-with engine.begin() as conn:
-    alter_statements = [
-        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS gophigo_fee FLOAT DEFAULT 0.0;",
-        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS partner_share FLOAT DEFAULT 0.0;",
-        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS payout_status VARCHAR DEFAULT 'pending';",
-        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS payout_ref VARCHAR;",
-        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS room_id INTEGER;",
-        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS check_in_date VARCHAR;",
-        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS nights INTEGER DEFAULT 1;",
-        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS rooms_booked INTEGER DEFAULT 1;"
-    ]
-    for stmt in alter_statements:
-        try:
-            conn.execute(text(stmt))
-        except Exception as e:
-            print(f"Column migration notice: {e}")
-with Session(engine) as session:
-    if not session.exec(select(Product)).first():
-        for a in session.exec(select(Author)).all():
-            session.add(
-                Product(
-                    author_id=a.id,
-                    title=a.book_title,
-                    category="Book",
-                    price=a.ebook_price,
-                    cover_image=a.cover_image,
-                    file_url=a.pdf_file,
-                    product_code=a.book_id or f"GOP-2026-{a.id:04d}",
-                    status=a.book_status or "Approved",
-                )
-            )
-        session.commit()
 class GophigoMemberAccount(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     account_number: str = Field(unique=True, index=True)  # Mfano: GPH-1001
@@ -230,9 +197,54 @@ class VipBidPayment(SQLModel, table=True):
     bank_receipt_url: Optional[str] = None
     status: str = Field(default="Pending")              # Pending | Pending-Bank | Paid | Rejected
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+SQLModel.metadata.create_all(engine)
+with engine.begin() as conn:
+    alter_statements = [
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS gophigo_fee FLOAT DEFAULT 0.0;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS partner_share FLOAT DEFAULT 0.0;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS payout_status VARCHAR DEFAULT 'pending';",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS payout_ref VARCHAR;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS room_id INTEGER;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS check_in_date VARCHAR;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS nights INTEGER DEFAULT 1;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS rooms_booked INTEGER DEFAULT 1;"
+        "ALTER TABLE gophigomemberaccount ADD COLUMN IF NOT EXISTS password_hash VARCHAR;",
+        "ALTER TABLE lipapolepoleinstallment ADD COLUMN IF NOT EXISTS event_id INTEGER;",
+        "ALTER TABLE lipapolepoleinstallment ADD COLUMN IF NOT EXISTS account_number VARCHAR;",
+        "ALTER TABLE lipapolepoleinstallment ADD COLUMN IF NOT EXISTS customer_name VARCHAR;",
+        "ALTER TABLE lipapolepoleinstallment ADD COLUMN IF NOT EXISTS phone_number VARCHAR;",
+        "ALTER TABLE lipapolepoleinstallment ADD COLUMN IF NOT EXISTS season_label VARCHAR DEFAULT 'Msimu wa 1';",
+        "ALTER TABLE lipapolepoleinstallment ADD COLUMN IF NOT EXISTS payment_method VARCHAR DEFAULT 'Mobile';",
+        "ALTER TABLE lipapolepoleinstallment ADD COLUMN IF NOT EXISTS payment_ref VARCHAR;",
+        "ALTER TABLE lipapolepoleinstallment ADD COLUMN IF NOT EXISTS bank_receipt_url VARCHAR;",
+        "ALTER TABLE lipapolepoleinstallment ADD COLUMN IF NOT EXISTS amount_paid FLOAT DEFAULT 0.0;",
+        "ALTER TABLE lipapolepoleinstallment ADD COLUMN IF NOT EXISTS partner_share FLOAT DEFAULT 0.0;",
+    ]
+    for stmt in alter_statements:
+        try:
+            conn.execute(text(stmt))
+        except Exception as e:
+            print(f"Column migration notice: {e}")
+with Session(engine) as session:
+    if not session.exec(select(Product)).first():
+        for a in session.exec(select(Author)).all():
+            session.add(
+                Product(
+                    author_id=a.id,
+                    title=a.book_title,
+                    category="Book",
+                    price=a.ebook_price,
+                    cover_image=a.cover_image,
+                    file_url=a.pdf_file,
+                    product_code=a.book_id or f"GOP-2026-{a.id:04d}",
+                    status=a.book_status or "Approved",
+                )
+            )
+        session.commit()
     
 FOOTER = '<footer style="background-color: #2c3e50; color: white; text-align: center; padding: 20px; margin-top: 50px; font-family: Poppins, Arial, sans-serif;"><p>&copy; 2026 GOPHIGO STORE. All rights reserved.</p></footer>'
-
 
 def get_navbar(request: Request) -> str:
     a = get_signed_cookie(request, "author_email")
@@ -762,7 +774,7 @@ def _get_logged_gophigo_member(request: Request, session: Session) -> Optional[G
     return session.exec(
         select(GophigoMemberAccount).where(GophigoMemberAccount.account_number == acc_cookie)
     ).first()
-
+    password_hash: Optional[str] = Field(default=None)
 
 def _hash_member_password(raw_password: str) -> str:
     import hashlib
@@ -871,7 +883,9 @@ def lipapolepole_member_auth(
             reg_msg = f"Hongera {member.full_name}! Akaunti yako imetengenezwa: {member.account_number}. Itumie kuingia wakati mwingine."
             resp = RedirectResponse(f"/lipapolepole?msg={quote(reg_msg)}", status_code=303)
             resp.set_cookie(key="gph_member_acc", value=member.account_number, max_age=60 * 60 * 24 * 30, httponly=True)
-            return resp@app.get("/lipapolepole/logout")
+            return resp
+
+@app.get("/lipapolepole/logout")
 def lipapolepole_member_logout():
     resp = RedirectResponse("/lipapolepole", status_code=303)
     resp.delete_cookie("gph_member_acc")
@@ -884,8 +898,43 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
     import uuid
 
 
-    with Session(engine) as session:
-        member = _get_logged_gophigo_member(request, session)
+    events = session.exec(
+            select(LipaPolepoleEvent)
+            .where(LipaPolepoleEvent.is_active == True)
+            .order_by(LipaPolepoleEvent.id.asc())
+        ).all()
+        all_cohorts = session.exec(select(LipaPolepoleCohort)).all()
+
+        cards_html = ""
+        events_payload = {}
+        for idx, ev in enumerate(events, start=1):
+            cat_lower = (ev.category or "").lower()
+            is_football = any(w in cat_lower for w in ("football", "soccer", "mpira", "derby", "sport", "match", "ligi"))
+            action_btn_label = "⚽ Lipia Tukio" if is_football else "💳 Lipa Polepole"
+            action_btn_bg = "#16a34a" if is_football else "#0f172a"
+
+            cover = ev.cover_image or "https://images.unsplash.com/photo-1540575467063-178a50c2df87?auto=format&fit=crop&w=900&q=80"
+            ev_cohorts = [c.cohort_name for c in all_cohorts if c.event_id == ev.id]
+            seasons_list = ev_cohorts if ev_cohorts else ["Msimu wa 1"]
+            min_dep_amount = round(float(ev.total_price or 0) * (float(ev.min_deposit_pct or 20.0) / 100.0), 0)
+            if min_dep_amount <= 0:
+                min_dep_amount = float(ev.min_installment or 10000.0)
+            ref_preview = f"GPH-{ev.id}-{member.account_number.replace('GPH-', '')}-{uuid.uuid4().hex[:4].upper()}"
+
+            events_payload[str(ev.id)] = {
+                "id": ev.id,
+                "num": idx,
+                "title": ev.title,
+                "category": ev.category,
+                "location": ev.location,
+                "description": ev.description or "Chagua njia ya malipo hapa chini kukamilisha malipo yako.",
+                "total_price": ev.total_price,
+                "min_deposit": min_dep_amount,
+                "is_football": is_football,
+                "btn_label": action_btn_label,
+                "seasons": seasons_list,
+                "ref_number": ref_preview,
+            }
 
         alert_html = ""
         if msg:
@@ -1028,7 +1077,7 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
                             </div>
                             <div style="text-align:right;">
                                 <small style="display:block; font-size:10.5px; color:#64748b; font-weight:700;">KIANZIO CHA CHINI</small>
-                                <strong style="font-size:14.5px; color:#16a34a;">TZS {ev.min_deposit:,.0f}</strong>
+                                <strong style="font-size:14.5px; color:#16a34a;">TZS {min_dep_amount:,.0f}.)</strong>
                             </div>
                         </div>
                         <button type="button" onclick="openPayModal('{ev.id}')" style="width:100%; background:{action_btn_bg}; color:white; border:none; padding:12px; border-radius:10px; font-weight:800; font-size:14.5px; cursor:pointer;">
@@ -2370,7 +2419,15 @@ def admin_lipapolepole_page(request: Request):
     </body>
     </html>
     """
-
+def _parse_any_date(d_str: str) -> Optional[date]:
+    if not d_str or not d_str.strip():
+        return None
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y"):
+        try:
+            return datetime.strptime(d_str.strip(), fmt).date()
+        except ValueError:
+            continue
+    return None
 @app.post("/admin/lipapolepole/create")
 def admin_lipapolepole_create(
     request: Request,
@@ -2472,68 +2529,6 @@ def admin_lipapolepole_update_image(
 
     return RedirectResponse("/admin/lipapolepole", status_code=303)
         
-@app.post("/admin/lipapolepole/create")
-def admin_lipapolepole_create(
-    request: Request,
-    title: str = Form(...),
-    category: str = Form("Cruise"),
-    location: str = Form(...),
-    total_price: float = Form(...),
-    min_deposit_pct: float = Form(20.0),
-    min_installment: float = Form(20000.0),
-    cover_image: str = Form(""),
-    description: str = Form(""),
-    date_1: str = Form(""),
-    date_2: str = Form(""),
-    date_3: str = Form(""),
-    date_4: str = Form(""),
-):
-    if get_signed_cookie(request, "admin_session") != "true":
-        return RedirectResponse("/admin-login", status_code=303)
-
-    try:
-        with Session(engine) as session:
-            ev = LipaPolepoleEvent(
-                organizer_id=1,
-                title=title.strip(),
-                category=category,
-                location=location.strip(),
-                total_price=float(total_price),
-                min_deposit_pct=float(min_deposit_pct),
-                min_installment=float(min_installment),
-                cover_image=cover_image.strip() or None,
-                description=description.strip() or None,
-            )
-            session.add(ev)
-            session.commit()
-            session.refresh(ev)
-
-            seasons = [
-                ("Msimu wa Machi", date_1, 1),
-                ("Msimu wa Juni", date_2, 2),
-                ("Msimu wa Julai", date_3, 3),
-                ("Msimu wa Desemba", date_4, 4),
-            ]
-            for label, d_str, seq in seasons:
-                parsed_d = _parse_any_date(d_str)
-                if parsed_d:
-                    session.add(
-                        LipaPolepoleCohort(
-                            event_id=ev.id,
-                            cohort_name=f"{label} {parsed_d.year}",
-                            event_date=parsed_d,
-                            sequence_order=seq,
-                        )
-                    )
-            session.commit()
-
-        return RedirectResponse("/admin/lipapolepole", status_code=303)
-    except Exception as e:
-        print("LipaPolepole Create Error:", e)
-        return HTMLResponse(
-            f"{get_navbar(request)}<div style='max-width:600px; margin:50px auto; background:white; padding:25px; border-radius:10px;'><h2>Hitilafu Wakati wa Kuhifadhi</h2><p style='color:#e74c3c;'>{e}</p><a href='/admin/lipapolepole'>Rudi Nyuma</a></div>{FOOTER}",
-            status_code=500,
-        )
 
 @app.post("/admin/lipapolepole/confirm-all-pending")
 def admin_confirm_pending_lpp(request: Request):
