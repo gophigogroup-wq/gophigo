@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from sqlmodel import Session, select
-from fastpai import VipBidPayment
+
 from database import engine
 from models import Author, PayoutRequest, Purchase
 from security import get_signed_cookie
@@ -197,6 +197,7 @@ def export_creator_csv(request: Request):
 
 @router.get("/admin/analytics", response_class=HTMLResponse)
 def admin_analytics_page(request: Request):
+    from fastpai import VipBidPayment
     get_navbar, FOOTER = _shared_ui()
     if get_signed_cookie(request, "admin_session") != "true":
         return RedirectResponse(url="/admin-login", status_code=303)
