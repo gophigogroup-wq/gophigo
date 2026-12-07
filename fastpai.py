@@ -896,7 +896,7 @@ def lipapolepole_member_logout():
 def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
     import json
     import uuid
-        events = session.exec(
+      events = session.exec(
             select(LipaPolepoleEvent)
             .where(LipaPolepoleEvent.is_active == True)
             .order_by(LipaPolepoleEvent.id.asc())
