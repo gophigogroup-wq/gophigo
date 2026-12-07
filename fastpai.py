@@ -903,7 +903,7 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
             .where(LipaPolepoleEvent.is_active == True)
             .order_by(LipaPolepoleEvent.id.asc())
         ).all()
-        all_cohorts = session.exec(select(LipaPolepoleCohort)).all()
+    all_cohorts = session.exec(select(LipaPolepoleCohort)).all()
 
         cards_html = ""
         events_payload = {}
