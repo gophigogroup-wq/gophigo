@@ -2282,3 +2282,130 @@ def admin_lipapolepole_toggle_status(request: Request, event_id: int):
             session.commit()
 
     return RedirectResponse("/admin/lipapolepole", status_code=303)
+@app.get("/admin/vip-bidding", response_class=HTMLResponse)
+def admin_vip_bidding_page(request: Request):
+    if get_signed_cookie(request, "admin_session") != "true":
+        return RedirectResponse("/admin-login?next=/admin/vip-bidding", status_code=303)
+
+    with Session(engine) as session:
+        payments = session.exec(select(VipBidPayment).order_by(VipBidPayment.id.desc())).all()
+        rows = ""
+        for p in payments[:40]:
+            receipt_link = f'<a href="{p.bank_receipt_url}" target="_blank" style="color:#2563eb; font-size:12px;">📄 Angalia Risiti</a>' if p.bank_receipt_url else ""
+            approve_btn = (
+                f'<form method="post" action="/admin/vip-bidding/approve-bank/{p.id}" style="display:inline;">'
+                f'<button type="submit" style="background:#16a34a; color:white; border:none; padding:5px 10px; border-radius:6px; font-size:11.5px; font-weight:bold; cursor:pointer;">✅ Thibitisha Benki</button>'
+                f'</form>'
+                if p.status == "Pending-Bank"
+                else ""
+            )
+            rows += f"""
+            <tr style="border-bottom:1px solid #eee;">
+                <td style="padding:9px;"><strong>{p.account_number}</strong><br><small>{_vip_award_label(p.bidder_type)}</small></td>
+                <td style="padding:9px;">{p.bidder_name}<br><small>{p.payment_method} • {p.phone_number}</small></td>
+                <td style="padding:9px;"><strong>TZS {p.amount:,.0f}</strong><br><small style="color:#64748b;">50% TFF: {p.partner_share:,.0f} | 40% Gophigo: {p.gophigo_fee:,.0f} | 10% Media: {p.media_share:,.0f} ({p.media_code or 'POOL'})</small></td>
+                <td style="padding:9px;"><strong>{p.status}</strong><br>{receipt_link} {approve_btn}</td>
+            </tr>
+            """
+
+    return f"""
+    <html>
+    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Admin — GOPHIGO VIP Bidding (50/40/10)</title></head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#0f172a;">
+        {get_navbar(request)}
+        <div style="max-width:980px; margin:25px auto; padding:0 15px;">
+            <div style="background:white; padding:24px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:22px;">
+                <h2 style="margin-top:0;">👑 Fungua Shindano la King, Queen &amp; Champion of the Match</h2>
+                <form method="post" action="/admin/vip-bidding/create" enctype="multipart/form-data" style="display:grid; gap:12px;">
+                    <input type="text" name="title" placeholder="Jina la Mechi / Tukio (mfano: Simba vs Yanga — Kariakoo Derby)" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <input type="text" name="category" value="Football Derby" placeholder="Aina ya Tukio" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
+                        <input type="text" name="location" placeholder="Uwanja / Eneo" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
+                    </div>
+                    <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;">
+                        <div><label><small><strong>Dau la Kuanzia (TZS)</strong></small></label><input type="number" name="starting_price" value="100000" min="5000" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:8px; box-sizing:border-box;"></div>
+                        <div><label><small><strong>Ongezeko la Chini (TZS)</strong></small></label><input type="number" name="min_increment" value="10000" min="1000" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:8px; box-sizing:border-box;"></div>
+                        <div><label><small><strong>Muda wa Kufunga (Saa 24 Kabla)</strong></small></label><input type="datetime-local" name="ends_at" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:8px; box-sizing:border-box;"></div>
+                    </div>
+                    <div>
+                        <label><small><strong>Pakia Picha ya Mechi / Tukio</strong></small></label>
+                        <input type="file" name="cover_file" accept="image/*" style="width:100%; padding:8px; border:1px solid #ccc; border-radius:8px; background:#f8fafc;">
+                    </div>
+                    <textarea name="description" rows="2" placeholder="Hadhi na zawadi watakazopata King, Queen na Champion of the Match..." style="padding:10px; border:1px solid #ccc; border-radius:8px;"></textarea>
+                    <button type="submit" style="background:#0f172a; color:#facc15; border:none; padding:12px; border-radius:8px; font-weight:800; cursor:pointer; font-size:15px;">🚀 Weka Shindano Hewani</button>
+                </form>
+            </div>
+
+            <div style="background:white; padding:20px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
+                <h3 style="margin-top:0;">Miamala ya Simu &amp; Benki (50% TFF / 40% GOPHIGO / 10% Media)</h3>
+                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
+                    <thead><tr style="background:#f8f9fa;"><th style="padding:9px;">Akaunti &amp; Taji</th><th style="padding:9px;">Mshindani</th><th style="padding:9px;">Kiasi &amp; Mgao (50/40/10)</th><th style="padding:9px;">Hali</th></tr></thead>
+                    <tbody>{rows or '<tr><td colspan="4" style="padding:15px; text-align:center;">Bado hakuna muamala wa VIP.</td></tr>'}</tbody>
+                </table>
+            </div>
+        </div>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@app.post("/admin/vip-bidding/create")
+def admin_vip_bidding_create(
+    request: Request,
+    title: str = Form(...),
+    category: str = Form("Football Derby"),
+    location: str = Form(...),
+    starting_price: float = Form(100000.0),
+    min_increment: float = Form(10000.0),
+    ends_at: str = Form(""),
+    cover_file: Optional[UploadFile] = File(None),
+    description: str = Form(""),
+):
+    if get_signed_cookie(request, "admin_session") != "true":
+        return RedirectResponse("/admin-login", status_code=303)
+
+    parsed_end = None
+    if ends_at and ends_at.strip():
+        try:
+            local_dt = datetime.strptime(ends_at.strip(), "%Y-%m-%dT%H:%M")
+            parsed_end = local_dt.replace(tzinfo=timezone(timedelta(hours=3))).astimezone(timezone.utc)
+        except ValueError:
+            parsed_end = None
+
+    final_cover = None
+    if cover_file and cover_file.filename:
+        up = cloudinary.uploader.upload(cover_file.file, folder="gophigo_vip", resource_type="image")
+        final_cover = up.get("secure_url")
+
+    with Session(engine) as session:
+        session.add(
+            VipAuctionItem(
+                organizer_id=1,
+                title=title.strip(),
+                category=category.strip(),
+                location=location.strip(),
+                starting_price=float(starting_price),
+                min_increment=float(min_increment),
+                ends_at=parsed_end,
+                cover_image=final_cover,
+                description=description.strip() or None,
+            )
+        )
+        session.commit()
+
+    return RedirectResponse("/admin/vip-bidding", status_code=303)
+
+
+@app.post("/admin/vip-bidding/approve-bank/{payment_id}")
+def admin_approve_vip_bank_payment(request: Request, payment_id: int):
+    if get_signed_cookie(request, "admin_session") != "true":
+        return RedirectResponse("/admin-login", status_code=303)
+
+    with Session(engine) as session:
+        pay = session.get(VipBidPayment, payment_id)
+        if pay and pay.status != "Paid":
+            _apply_paid_vip_payment(session, pay)
+            session.commit()
+
+    return RedirectResponse("/admin/vip-bidding", status_code=303)
