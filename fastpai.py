@@ -903,8 +903,8 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
     ).all()
     all_cohorts = session.exec(select(LipaPolepoleCohort)).all()
 
-        cards_html = ""
-        events_payload = {}
+    cards_html = ""
+    events_payload = {}
         for idx, ev in enumerate(events, start=1): 
             cat_lower = (ev.category or "").lower()
             is_football = any(w in cat_lower for w in ("football", "soccer", "mpira", "derby", "sport", "match", "ligi"))
