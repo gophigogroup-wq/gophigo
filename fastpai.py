@@ -771,17 +771,25 @@ def lipapolepole_member_auth(
     full_name: str = Form(""),
     account_type: str = Form("Male"),
     phone_number: str = Form(""),
+    email: str = Form(""),
 ):
     from urllib.parse import quote
 
     with Session(engine) as session:
         if mode == "signin":
-            q = account_or_phone.strip().upper()
+            raw_q = account_or_phone.strip()
+            q_upper = raw_q.upper()
+            q_lower = raw_q.lower()
+
             member = session.exec(
-                select(GophigoMemberAccount).where(GophigoMemberAccount.account_number == q)
+                select(GophigoMemberAccount).where(GophigoMemberAccount.account_number == q_upper)
             ).first()
+            if not member and "@" in q_lower:
+                member = session.exec(
+                    select(GophigoMemberAccount).where(GophigoMemberAccount.email == q_lower)
+                ).first()
             if not member:
-                norm_q = _normalize_tz_phone(q)
+                norm_q = _normalize_tz_phone(raw_q)
                 member = session.exec(
                     select(GophigoMemberAccount).where(GophigoMemberAccount.phone_number == norm_q)
                 ).first()
@@ -795,12 +803,24 @@ def lipapolepole_member_auth(
             if clean_type not in ("Male", "Female", "Company"):
                 clean_type = "Male"
             norm_phone = _normalize_tz_phone(phone_number)
-            member = session.exec(
-                select(GophigoMemberAccount).where(
-                    GophigoMemberAccount.phone_number == norm_phone,
-                    GophigoMemberAccount.account_type == clean_type,
-                )
-            ).first()
+            clean_email = email.strip().lower() or None
+
+            member = None
+            if clean_email:
+                member = session.exec(
+                    select(GophigoMemberAccount).where(
+                        GophigoMemberAccount.email == clean_email,
+                        GophigoMemberAccount.account_type == clean_type,
+                    )
+                ).first()
+            if not member:
+                member = session.exec(
+                    select(GophigoMemberAccount).where(
+                        GophigoMemberAccount.phone_number == norm_phone,
+                        GophigoMemberAccount.account_type == clean_type,
+                    )
+                ).first()
+
             if not member:
                 last_m = session.exec(
                     select(GophigoMemberAccount).order_by(GophigoMemberAccount.id.desc())
@@ -811,15 +831,19 @@ def lipapolepole_member_auth(
                     full_name=full_name.strip(),
                     account_type=clean_type,
                     phone_number=norm_phone,
+                    email=clean_email,
                 )
                 session.add(member)
                 session.commit()
                 session.refresh(member)
+            elif clean_email and not member.email:
+                member.email = clean_email
+                session.add(member)
+                session.commit()
 
         resp = RedirectResponse("/lipapolepole", status_code=303)
         resp.set_cookie(key="gph_member_acc", value=member.account_number, max_age=60 * 60 * 24 * 30, httponly=True)
         return resp
-
 
 @app.get("/lipapolepole/logout")
 def lipapolepole_member_logout():
@@ -865,8 +889,9 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
                             <h2 style="margin:10px 0 6px; font-size:20px;">🔑 Sign In</h2>
                             <p style="margin:0 0 14px; font-size:13px; color:#64748b;">Ingiza Namba yako ya Akaunti (mfano <strong>GPH-1001</strong>) au Namba ya Simu uliyosajili.</p>
                             <form method="post" action="/lipapolepole/auth" style="display:grid; gap:12px;">
+                                <input type="email" name="email" placeholder="Barua Pepe / Email (mfano: juma@gmail.com)" required style="padding:11px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px;">
                                 <input type="hidden" name="mode" value="signin">
-                                <input type="text" name="account_or_phone" placeholder="Mfano: GPH-1001 au 0712345678" required style="padding:12px; border:1px solid #cbd5e1; border-radius:10px; font-size:14.5px; font-weight:700;">
+                                <input type="text" name="account_or_phone" placeholder="Ingiza GPH-1001, Email, au Namba ya Simu" required style="padding:12px; border:1px solid #cbd5e1; border-radius:10px; font-size:14.5px; font-weight:700;">
                                 <button type="submit" style="background:#16a34a; color:white; border:none; padding:13px; border-radius:10px; font-weight:800; font-size:15px; cursor:pointer;">🔓 Sign In &amp; Tazama Matukio</button>
                             </form>
                         </div>
