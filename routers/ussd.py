@@ -1,3 +1,5 @@
+import asyncio
+import json
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -7,14 +9,10 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from sqlmodel import Session, select
 
 from database import engine
-from models import Author, BusRoute, Customer, CustomerWallet, Purchase
+from models import Author, BusRoute, Customer, CustomerWallet, Purchase, USSDSession
 from security import get_signed_cookie
-from beem_service import send_beem_sms
 
 router = APIRouter()
-
-# In-memory session store for Beem Africa step-by-step USSD sessions
-BEEM_SESSIONS: dict[str, list[str]] = {}
 
 
 def _normalize_tz_phone(phone: str) -> str:
@@ -64,17 +62,30 @@ def _get_or_create_bus_merchant(session: Session) -> Author:
 
 
 def _get_available_seat(session: Session, route: BusRoute, travel_date_iso: str) -> str | None:
-    """Pick the next unbooked seat from this bus route's dedicated GOPHIGO block."""
+    """Pick the next unbooked seat, ignoring abandoned 'pending' checkouts older than 15 mins."""
     all_seats = [s.strip() for s in (route.dedicated_seats or "1A,1B,2A,2B,3A,3B").split(",") if s.strip()]
-    taken = session.exec(
-        select(Purchase.seat_number).where(
+    cutoff_pending = datetime.now(timezone.utc) - timedelta(minutes=15)
+
+    active_bookings = session.exec(
+        select(Purchase).where(
             Purchase.bus_route_id == route.id,
             Purchase.travel_date == travel_date_iso,
-            Purchase.status.in_(["paid", "partially_paid", "pending"]),
             Purchase.seat_number != None,
+            Purchase.status.in_(["paid", "partially_paid", "pending"]),
         )
     ).all()
-    taken_set = set(taken)
+
+    taken_set = set()
+    for b in active_bookings:
+        if b.status in ("paid", "partially_paid"):
+            taken_set.add(b.seat_number)
+        elif b.status == "pending":
+            created = b.created_at
+            if created and created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            if created and created >= cutoff_pending:
+                taken_set.add(b.seat_number)
+
     for seat in all_seats:
         if seat not in taken_set:
             return seat
@@ -88,11 +99,12 @@ def _parse_departure_utc(travel_date_iso: str, departure_time_str: str | None) -
         local_dt = datetime.strptime(f"{travel_date_iso} {time_part}", "%Y-%m-%d %I:%M %p")
     except ValueError:
         local_dt = datetime.strptime(f"{travel_date_iso} 06:00", "%Y-%m-%d %H:%M")
-    # Tanzania is EAT (UTC+3)
     return (local_dt - timedelta(hours=3)).replace(tzinfo=timezone.utc)
 
 
-def _trigger_snippe_ussd_push(phone: str, passenger_name: str, email: str, amount: float, description: str, purchase_ref: str):
+def _trigger_snippe_ussd_push_sync(
+    phone: str, passenger_name: str, email: str, amount: float, description: str, purchase_ref: str
+):
     api_key = os.environ.get("SNIPPE_API_KEY")
     if not api_key:
         return False, "SNIPPE_API_KEY missing"
@@ -118,13 +130,21 @@ def _trigger_snippe_ussd_push(phone: str, passenger_name: str, email: str, amoun
 
     try:
         res = requests.post("https://api.snippe.sh/v1/payments", json=payload, headers=headers, timeout=15)
-        if res.status_code in [200, 201]:
+        if res.status_code in (200, 201):
             data = res.json()
             snippe_ref = data.get("data", {}).get("reference", "")
             return True, snippe_ref
         return False, res.text
     except Exception as e:
         return False, str(e)
+
+
+async def _trigger_snippe_ussd_push(
+    phone: str, passenger_name: str, email: str, amount: float, description: str, purchase_ref: str
+):
+    return await asyncio.to_thread(
+        _trigger_snippe_ussd_push_sync, phone, passenger_name, email, amount, description, purchase_ref
+    )
 
 
 async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[bool, str]:
@@ -155,7 +175,7 @@ async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[
             ).first()
             if latest:
                 seat_txt = f" Siti {latest.seat_number}" if latest.seat_number else ""
-                ticket_info = f"Tiketi: #{latest.reference}{seat_txt} ({latest.status})" 
+                ticket_info = f"Tiketi: #{latest.reference}{seat_txt} ({latest.status})"
             else:
                 ticket_info = "Hakuna tiketi bado."
             return False, f"GOPHIGO Wallet: TZS {bal:,}\n{ticket_info}"
@@ -196,7 +216,7 @@ async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[
 
             pay_now = min(float(amt_str), float(booking.balance_due))
             customer = session.get(Customer, booking.customer_id)
-            ok, info = _trigger_snippe_ussd_push(
+            ok, info = await _trigger_snippe_ussd_push(
                 phone=clean_phone,
                 passenger_name=booking.passenger_name or (customer.fullname if customer else "Abiria"),
                 email=customer.email if customer else f"{clean_phone}@ussd.gophigo.co.tz",
@@ -258,6 +278,9 @@ async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[
             except ValueError:
                 return False, "Tarehe si sahihi. Tumia mfumo DD/MM/YYYY (mfano 25/12/2026)."
 
+        if dt_obj.date() < datetime.now().date():
+            return False, "Tarehe ya safari imeshapita. Tafadhali chagua tarehe ijayo."
+
         travel_date_display = dt_obj.strftime("%d/%m/%Y")
         travel_date_iso = dt_obj.strftime("%Y-%m-%d")
 
@@ -296,7 +319,10 @@ async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[
                     "Andika jina kamili la abiria:"
                 )
 
-            passenger_name = raw_steps[5].title()
+            passenger_name = raw_steps[5].strip().title()
+            if len(passenger_name) < 3:
+                return False, "Jina la abiria ni fupi mno. Tafadhali anza upya."
+
             dep_utc = _parse_departure_utc(travel_date_iso, selected_bus.departure_time)
             can_lipapolepole = (dep_utc - datetime.now(timezone.utc)) > timedelta(hours=48)
 
@@ -317,8 +343,13 @@ async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[
 
             pay_choice = raw_steps[6]
             is_lp = (pay_choice == "2") and can_lipapolepole
-            if pay_choice not in ["1", "2"] or (pay_choice == "2" and not can_lipapolepole):
+            if pay_choice not in ("1", "2") or (pay_choice == "2" and not can_lipapolepole):
                 return False, "Chaguo la malipo si sahihi. Anza upya."
+
+            # Re-verify seat right before creating Purchase to prevent simultaneous double-booking
+            final_seat = _get_available_seat(session, selected_bus, travel_date_iso)
+            if not final_seat:
+                return False, f"Samahani, siti ya mwisho ya {selected_bus.bus_company} imechukuliwa sasa hivi."
 
             amount_to_charge = round(float(selected_bus.fare) * 0.50, 2) if is_lp else float(selected_bus.fare)
             customer = _get_or_create_ussd_customer(session, clean_phone, passenger_name)
@@ -341,7 +372,7 @@ async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[
                 passenger_name=passenger_name,
                 travel_date=travel_date_iso,
                 departure_datetime=dep_utc,
-                seat_number=seat,
+                seat_number=final_seat,
                 is_installment=is_lp,
                 total_price=float(selected_bus.fare),
                 balance_due=float(selected_bus.fare),
@@ -350,12 +381,12 @@ async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[
             session.add(purchase)
             session.commit()
 
-            ok, info = _trigger_snippe_ussd_push(
+            ok, info = await _trigger_snippe_ussd_push(
                 phone=clean_phone,
                 passenger_name=passenger_name,
                 email=customer.email,
                 amount=amount_to_charge,
-                description=f"Tiketi #{purchase_ref}: {selected_bus.bus_company} Siti {seat}",
+                description=f"Tiketi #{purchase_ref}: {selected_bus.bus_company} Siti {final_seat}",
                 purchase_ref=purchase_ref,
             )
 
@@ -366,27 +397,20 @@ async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[
                     session.commit()
 
                 if is_lp:
-                    # Mandatory immediate SMS disclosure of the 24-hour cancellation & 50% refund rule
-                    warn_msg = (
-                        f"GOPHIGO: Oda #{purchase_ref} ({selected_bus.origin}-{selected_bus.destination}, Siti {seat}, "
-                        f"{travel_date_display}). MASHARTI: Malizia salio lote angalau saa 24 kabla ya safari "
-                        f"au tiketi itafutwa na utarejeshewa 50% tu. Piga *148*56*127# kumalizia."
-                    )
-                    await send_beem_sms(clean_phone, warn_msg)
                     return False, (
-                        f"Oda #{purchase_ref} (Siti {seat}) imewekwa!\n"
+                        f"Oda #{purchase_ref} (Siti {final_seat}) imewekwa!\n"
                         f"Weka PIN kulipa kianzio TZS {amount_to_charge:,.0f}.\n"
                         "Malizia salio saa 24 kabla ya safari au utakatwa 50%."
                     )
 
                 return False, (
                     f"Asante {passenger_name}!\n"
-                    f"Ombi la TZS {amount_to_charge:,.0f} ({selected_bus.bus_company}, Siti {seat}) limetumwa.\n"
+                    f"Ombi la TZS {amount_to_charge:,.0f} ({selected_bus.bus_company}, Siti {final_seat}) limetumwa.\n"
                     "Weka PIN yako kupata tiketi kwa SMS."
                 )
             else:
                 purchase.status = "failed"
-                purchase.seat_number = None  # Release seat immediately on failed STK push
+                purchase.seat_number = None
                 session.add(purchase)
                 session.commit()
                 return False, (
@@ -401,7 +425,7 @@ async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[
 async def ussd_callback(request: Request):
     content_type = (request.headers.get("content-type") or "").lower()
 
-    # 1. Beem Africa JSON USSD Gateway Format
+    # 1. Beem Africa JSON USSD Gateway Format (DB-backed session state)
     if "application/json" in content_type:
         body = await request.json()
         command = str(body.get("command") or "initiate").lower()
@@ -411,26 +435,57 @@ async def ussd_callback(request: Request):
         payload = body.get("payload") or {}
         user_reply = str(payload.get("response") or "").strip()
 
-        if command == "terminate":
-            BEEM_SESSIONS.pop(session_id, None)
-            return JSONResponse({
-                "msisdn": msisdn,
-                "operator": operator,
-                "session_id": session_id,
-                "command": "terminate",
-                "payload": {"request_id": 99, "request": "Asante kwa kutumia GOPHIGO."},
-            })
+        with Session(engine) as session:
+            db_sess = session.exec(
+                select(USSDSession).where(USSDSession.session_id == session_id)
+            ).first()
 
-        if command == "initiate" or session_id not in BEEM_SESSIONS:
-            BEEM_SESSIONS[session_id] = []
-        elif user_reply:
-            BEEM_SESSIONS[session_id].append(user_reply)
+            if command == "terminate":
+                if db_sess:
+                    session.delete(db_sess)
+                    session.commit()
+                return JSONResponse({
+                    "msisdn": msisdn,
+                    "operator": operator,
+                    "session_id": session_id,
+                    "command": "terminate",
+                    "payload": {"request_id": 99, "request": "Asante kwa kutumia GOPHIGO."},
+                })
 
-        steps = BEEM_SESSIONS[session_id]
+            if command == "initiate" or not db_sess:
+                steps: list[str] = []
+                if not db_sess:
+                    db_sess = USSDSession(
+                        session_id=session_id,
+                        msisdn=_normalize_tz_phone(msisdn),
+                        operator=operator,
+                        current_step="ACTIVE",
+                        state_json=json.dumps(steps),
+                    )
+                else:
+                    db_sess.state_json = json.dumps(steps)
+                    db_sess.updated_at = datetime.now(timezone.utc)
+                session.add(db_sess)
+                session.commit()
+            else:
+                steps = json.loads(db_sess.state_json or "[]")
+                if user_reply:
+                    steps.append(user_reply)
+                db_sess.state_json = json.dumps(steps)
+                db_sess.updated_at = datetime.now(timezone.utc)
+                session.add(db_sess)
+                session.commit()
+
         is_continue, message_text = await _process_ussd_steps(msisdn, steps)
 
         if not is_continue:
-            BEEM_SESSIONS.pop(session_id, None)
+            with Session(engine) as session:
+                db_sess = session.exec(
+                    select(USSDSession).where(USSDSession.session_id == session_id)
+                ).first()
+                if db_sess:
+                    session.delete(db_sess)
+                    session.commit()
 
         return JSONResponse({
             "msisdn": msisdn,
@@ -548,3 +603,50 @@ def add_bus_route(
         )
         session.commit()
     return RedirectResponse(url="/admin/bus-routes", status_code=303)
+
+
+@router.post("/admin/bus-routes/delete/{route_id}")
+def delete_bus_route(request: Request, route_id: int):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+    with Session(engine) as session:
+        r = session.get(BusRoute, route_id)
+        if r:
+            session.delete(r)
+            session.commit()
+    return RedirectResponse(url="/admin/bus-routes", status_code=303)
+
+
+@router.get("/ussd-simulator", response_class=HTMLResponse)
+def ussd_simulator():
+    return """
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Kitochi USSD Simulator (*148*56*127#) — Gophigo</title>
+        <style>
+            body { font-family: monospace; background: #1e272e; color: white; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+            .phone { background: #2f3640; padding: 22px; border-radius: 28px; width: 320px; border: 4px solid #7f8fa6; box-shadow: 0 12px 30px rgba(0,0,0,0.4); }
+            .screen { background: #95afc0; color: #130f40; padding: 14px; border-radius: 10px; min-height: 180px; white-space: pre-wrap; font-size: 14px; font-weight: bold; margin-bottom: 12px; }
+            input { width: 100%; padding: 10px; border-radius: 6px; border: none; font-size: 15px; box-sizing: border-box; margin-bottom: 10px; }
+            .btn-row { display: flex; gap: 8px; }
+            button { flex: 1; padding: 10px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 14px; }
+        </style>
+    </head>
+    <body>
+        <div class="phone">
+            <div style="text-align:center; font-size:12px; color:#dcdde1; margin-bottom:8px;">NOKIA KITOCHI • *148*56*127#</div>
+            <input type="text" id="phoneInput" value="0754123456" placeholder="Simu ya Abiria (e.g. 0754123456)">
+            <div class="screen" id="ussdScreen">Bonyeza "Piga *148*56*127#" kuanza...</div>
+            <input type="text" id="replyInput" placeholder="Andika jibu hapa...">
+            <div class="btn-row">
+                <button style="background:#e74c3c; color:white;" onclick="resetUssd()">Piga *148*56*127#</button>
+                <button style="background:#2ecc71; color:white;" onclick="sendUssd()">Tuma (Send)</button>
+            </div>
+        </div>
+        <script>
+            let historySteps = [];
+            async function callUssd() {
+                const form = new URLSearchParams();
+                form
