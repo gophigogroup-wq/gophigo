@@ -2700,19 +2700,20 @@ async def startup_bus_worker():
 # --- PARTNER / AUTHOR DASHBOARD: REGISTER HOTEL OR APARTMENT (MIN 3 PHOTOS) ---
 
 
-
 @app.get("/author/stays", response_class=HTMLResponse)
 def author_manage_stays(request: Request):
-    author_id_str = get_signed_cookie(request, "author_session")
-    if not author_id_str:
-        return RedirectResponse(url="/author-login", status_code=303)
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/stays", status_code=303)
 
-    author_id = int(author_id_str)
     with Session(engine) as session:
-        author = session.get(Author, author_id)
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login?next=/author/stays", status_code=303)
+
         stays = session.exec(
             select(Product).where(
-                Product.author_id == author_id,
+                Product.author_id == author.id,
                 Product.category.in_(["Hotel", "Apartment"]),
             )
         ).all()
@@ -2741,8 +2742,8 @@ def author_manage_stays(request: Request):
             </tr>
             """
 
-    saved_phone = (author.payout_account or author.phone_number or "") if author else ""
-    saved_name = (author.payout_account_name or author.fullname or "") if author else ""
+        saved_phone = author.payout_account or author.phone_number or ""
+        saved_name = author.payout_account_name or author.fullname or ""
 
     return f"""
     <!DOCTYPE html>
@@ -2834,6 +2835,7 @@ def author_manage_stays(request: Request):
     </html>
     """
 
+
 @app.post("/author/stays/add")
 async def author_add_stay_property(
     request: Request,
@@ -2849,9 +2851,9 @@ async def author_add_stay_property(
     payout_account_name: str = Form(...),
     photos: list[UploadFile] = File(...),
 ):
-    author_id_str = get_signed_cookie(request, "author_session")
-    if not author_id_str:
-        return RedirectResponse(url="/author-login", status_code=303)
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/stays", status_code=303)
 
     valid_photos = [p for p in photos if p.filename]
     if len(valid_photos) < 3:
@@ -2860,62 +2862,35 @@ async def author_add_stay_property(
             status_code=400,
         )
 
-    import boto3
-    r2_endpoint = os.environ.get("R2_ENDPOINT_URL") or os.environ.get("CLOUDFLARE_R2_ENDPOINT")
-    r2_key = os.environ.get("R2_ACCESS_KEY_ID") or os.environ.get("AWS_ACCESS_KEY_ID")
-    r2_secret = os.environ.get("R2_SECRET_ACCESS_KEY") or os.environ.get("AWS_SECRET_ACCESS_KEY")
-    r2_bucket = os.environ.get("R2_BUCKET_NAME", "gophigo")
-    r2_public = (os.environ.get("R2_PUBLIC_URL") or "").rstrip("/")
-
     uploaded_urls: list[str] = []
-    if r2_endpoint and r2_key and r2_secret:
-        s3 = boto3.client(
-            "s3",
-            endpoint_url=r2_endpoint,
-            aws_access_key_id=r2_key,
-            aws_secret_access_key=r2_secret,
-            region_name="auto",
+    for photo in valid_photos[:8]:
+        up = cloudinary.uploader.upload(photo.file, folder="gophigo_stays", resource_type="image")
+        if up.get("secure_url"):
+            uploaded_urls.append(up["secure_url"])
+
+    if len(uploaded_urls) < 3:
+        return HTMLResponse(
+            "<script>alert('Imeshindwa kupakia angalau picha 3. Jaribu tena.'); window.history.back();</script>",
+            status_code=500,
         )
-        for photo in valid_photos[:8]:
-            ext = os.path.splitext(photo.filename or "")[1].lower() or ".jpg"
-            key = f"stays/{uuid.uuid4().hex}{ext}"
-            content = await photo.read()
-            s3.put_object(
-                Bucket=r2_bucket,
-                Key=key,
-                Body=content,
-                ContentType=photo.content_type or "image/jpeg",
-            )
-            public_url = f"{r2_public}/{key}" if r2_public else f"{r2_endpoint.rstrip('/')}/{r2_bucket}/{key}"
-            uploaded_urls.append(public_url)
-    else:
-        os.makedirs("static/uploads/stays", exist_ok=True)
-        for photo in valid_photos[:8]:
-            ext = os.path.splitext(photo.filename or "")[1].lower() or ".jpg"
-            fname = f"{uuid.uuid4().hex}{ext}"
-            fpath = os.path.join("static/uploads/stays", fname)
-            content = await photo.read()
-            with open(fpath, "wb") as f:
-                f.write(content)
-            uploaded_urls.append(f"/static/uploads/stays/{fname}")
 
     region_names = {"DAR": "Dar es Salaam", "MWZ": "Mwanza", "ARU": "Arusha", "ZNZ": "Zanzibar", "KIG": "Kigoma"}
     clean_cat = "Apartment" if category == "Apartment" else "Hotel"
-    author_id = int(author_id_str)
 
     with Session(engine) as session:
-        # Sasisha pia taarifa za malipo kwenye wasifu wa Author
-        author = session.get(Author, author_id)
-        if author:
-            author.payout_method = payout_method.strip()
-            author.payout_account = payout_account.strip()
-            author.payout_account_name = payout_account_name.strip().title()
-            if not author.phone_number and payout_account.strip().startswith(("0", "255", "+255")):
-                author.phone_number = payout_account.strip()
-            session.add(author)
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login?next=/author/stays", status_code=303)
+
+        author.payout_method = payout_method.strip()
+        author.payout_account = payout_account.strip()
+        author.payout_account_name = payout_account_name.strip().title()
+        if not author.phone_number and payout_account.strip().startswith(("0", "255", "+255")):
+            author.phone_number = payout_account.strip()
+        session.add(author)
 
         prop = Product(
-            author_id=author_id,
+            author_id=author.id,
             title=title.strip(),
             ussd_short_name=title.strip()[:14],
             category=clean_cat,
