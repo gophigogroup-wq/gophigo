@@ -6,7 +6,7 @@ import base64
 import uuid
 from io import BytesIO       
 import os 
-import cloudinary  
+import cloudinary   
 import cloudinary.uploader   
 import qrcode 
 from fastapi import FastAPI, Request, Form, File, UploadFile
@@ -258,6 +258,8 @@ with engine.begin() as conn:
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS rider_lat FLOAT;",
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS rider_lng FLOAT;",
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS delivery_status VARCHAR DEFAULT 'preparing';",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS region VARCHAR;",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS district VARCHAR;",
     ]
     for stmt in alter_statements:
         try:
