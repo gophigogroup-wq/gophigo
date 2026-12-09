@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from typing import Optional
-from sqlmodel import SQLModel, Field 
+from sqlmodel import SQLModel, Field
  
 
 class HotelRoom(SQLModel, table=True):
@@ -82,16 +82,16 @@ class Purchase(SQLModel, table=True):
     author_id: int
     book_title: str
     pdf_file: Optional[str] = Field(default=None)
-    format_bought: str = Field(default="Ebook")
+    format_bought: str = Field(default="Ebook")  # "Ebook", "Paperback", "Hotel", "BusTicket"
     phone_number: Optional[str] = Field(default=None)
     region: Optional[str] = Field(default=None)
     shipping_address: Optional[str] = Field(default=None)
     reference: Optional[str] = Field(default=None, index=True)
     snippe_ref: Optional[str] = Field(default=None)
     scanned: bool = Field(default=False)
-    status: str = Field(default="pending")
+    status: str = Field(default="pending")  # pending | partially_paid | paid | cancelled_expired | awaiting_seat
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    amount_paid: Optional[float] = Field(default=None)
+    amount_paid: Optional[float] = Field(default=0.0)
     supporter_tier: Optional[str] = Field(default="Standard")
     referrer_id: Optional[int] = Field(default=None)
     referral_commission: float = Field(default=0.0)
@@ -104,6 +104,18 @@ class Purchase(SQLModel, table=True):
     payout_status: str = "pending"
     payout_ref: Optional[str] = None
 
+    # --- Bus Ticketing & LipaPolepole Fields ---
+    bus_route_id: Optional[int] = Field(default=None, index=True)
+    passenger_name: Optional[str] = Field(default=None)
+    travel_date: Optional[str] = Field(default=None)              # "YYYY-MM-DD"
+    departure_datetime: Optional[datetime] = Field(default=None)  # Exact departure timestamp (UTC)
+    seat_number: Optional[str] = Field(default=None)              # e.g. "1A"
+    is_installment: bool = Field(default=False)
+    total_price: float = Field(default=0.0)
+    balance_due: float = Field(default=0.0)
+    installment_deadline: Optional[datetime] = Field(default=None)  # departure_datetime - 24 hours
+    reminder_sent: bool = Field(default=False)
+    refund_amount: float = Field(default=0.0)
 
 class Employee(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -153,11 +165,35 @@ class PromoCode(SQLModel, table=True):
     used_count: int = Field(default=0)
     is_active: bool = Field(default=True)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+ 
 class BusRoute(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
-    bus_company: str  # e.g. "Abood Bus Service", "Musoma Express"
-    origin: str       # e.g. "Kigoma", "Dar es Salaam"
-    destination: str  # e.g. "Dar es Salaam", "Mwanza"
-    fare: float       # e.g. 50000.0
+    author_id: Optional[int] = Field(default=None, foreign_key="author.id")  # Partner account for payouts
+    bus_company: str                      # e.g. "Abood Bus Service"
+    ussd_short_name: Optional[str] = None # Max 14 chars for USSD, e.g. "Abood Bus"
+    origin: str                           # e.g. "Dar es Salaam"
+    origin_code: str = Field(default="DAR")       # 3-letter USSD code: DAR, KIG, MWZ, ARU, DOD
+    destination: str                      # e.g. "Kigoma"
+    destination_code: str = Field(default="KIG")  # 3-letter USSD code
+    fare: float                           # e.g. 50000.0
     departure_time: Optional[str] = "06:00 AM"
+    inventory_mode: str = Field(default="DEDICATED_BLOCK")  # DEDICATED_BLOCK | DISPATCH_CONFIRM | LIVE_API
+    dedicated_seats: Optional[str] = Field(default="1A,1B,2A,2B,3A,3B")  # Seats exclusively held for GOPHIGO
+    commission_percent: float = Field(default=10.0)
     is_active: bool = True
+ lass CustomerWallet(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    customer_id: int = Field(index=True, unique=True)
+    phone_number: Optional[str] = Field(default=None, index=True)
+    balance: float = Field(default=0.0)
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class USSDSession(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    session_id: str = Field(index=True, unique=True)
+    msisdn: str = Field(index=True)
+    operator: Optional[str] = Field(default=None)
+    current_step: str = Field(default="MAIN_MENU")
+    state_json: str = Field(default="{}")  # Stores selected origin, destination, route_id, passenger_name, etc.
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
