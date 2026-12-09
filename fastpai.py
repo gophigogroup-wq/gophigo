@@ -388,26 +388,27 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
     cards = []
 
     with Session(engine) as session:
-        query = select(Product).where(Product.status == "Approved", Product.is_hidden == False, Product.category == category)
+        if category in ("Hotel", "Apartment"):
+            query = select(Product).where(
+                Product.status == "Approved",
+                Product.is_hidden == False,
+                Product.category.in_(["Hotel", "Apartment"]),
+            )
+            if region:
+                query = query.where(Product.region == region)
+            if district:
+                query = query.where(Product.district == district)
+        else:
+            query = select(Product).where(
+                Product.status == "Approved",
+                Product.is_hidden == False,
+                Product.category == category,
+            )
+
         if search:
             query = query.where(Product.title.contains(search))
-if category in ("Hotel", "Apartment"):
-       query = select(Product).where(
-           Product.status == "Approved",
-           Product.is_hidden == False,
-           Product.category.in_(["Hotel", "Apartment"]),
-       )
-       if region:
-           query = query.where(Product.region == region)
-       if district:
-           query = query.where(Product.district == district)
-else:
-    query = select(Product).where(
-           Product.status == "Approved",
-           Product.is_hidden == False,
-           Product.category == category,
-       )
-for p in session.exec(query).all():
+
+        for p in session.exec(query).all():
             author = session.get(Author, p.author_id)
             author_name = p.cast_or_artist or (author.fullname if author else "Gophigo")
 
@@ -453,11 +454,10 @@ for p in session.exec(query).all():
                 extra_info = "Event Ticket"
             elif p.category in ("Hotel", "Apartment"):
                 extra_info = f"{p.category} • {p.district or ''}, {p.region or ''}".strip(" •,")
-                extra_info = p.category
             elif p.category == "Media":
                 m_type = p.media_type or "Premiere Media"
                 dur = f" • {p.duration}" if p.duration else ""
-                extra_info = f"{m_type}{dur}" 
+                extra_info = f"{m_type}{dur}"
             else:
                 extra_info = p.category
 
@@ -472,9 +472,9 @@ for p in session.exec(query).all():
                 "price_display": f"{p.price:,.0f}",
                 "trailer_url": p.trailer_url if p.category == "Media" else None,
                 "top_vip": top_vip,
-        })
+            })
 
-  return templates.TemplateResponse(
+    return templates.TemplateResponse(
         request=request,
         name="index.html",
         context={
@@ -489,7 +489,6 @@ for p in session.exec(query).all():
             "cards": cards,
         },
     )
-
 @app.get("/checkout-product/{product_id}", response_class=HTMLResponse)
 def checkout_product(request: Request, product_id: int):
     customer_email = get_signed_cookie(request, "customer_email")
