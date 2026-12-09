@@ -2,7 +2,7 @@ import base64
 from io import BytesIO     
 import os
 import cloudinary 
-import cloudinary.uploader  
+import cloudinary.uploader   
 import qrcode
 from fastapi import FastAPI, Request, Form, File, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -2696,106 +2696,6 @@ def admin_approve_vip_bank_payment(request: Request, payment_id: int):
 async def startup_bus_worker():
     asyncio.create_task(start_bus_deadline_loop())
 # --- PARTNER / AUTHOR DASHBOARD: REGISTER HOTEL OR APARTMENT (MIN 3 PHOTOS) ---
-
-@router.get("/author/stays", response_class=HTMLResponse)
-def author_manage_stays(request: Request):
-    from fastpai import get_navbar, FOOTER
-    author_id_str = get_signed_cookie(request, "author_session")
-    if not author_id_str:
-        return RedirectResponse(url="/author-login", status_code=303)
-
-    author_id = int(author_id_str)
-    with Session(engine) as session:
-        stays = session.exec(
-            select(Product).where(
-                Product.author_id == author_id,
-                Product.category.in_(["Hotel", "Apartment"]),
-            )
-        ).all()
-
-        rows = ""
-        for p in stays:
-            rooms = session.exec(select(HotelRoom).where(HotelRoom.product_id == p.id)).all()
-            room_summary = ", ".join(
-                [f"{r.room_type} ({r.total_rooms} vyumba @ TZS {r.rate_per_night:,.0f})" for r in rooms]
-            ) or "Hakuna chumba bado"
-            pics = json.loads(p.gallery_images or "[]")
-            badge_bg = "#2980b9" if p.category == "Hotel" else "#8e44ad"
-            rows += f"""
-            <tr>
-                <td style="padding:10px; border-bottom:1px solid #eee;">
-                    <span style="background:{badge_bg}; color:white; padding:3px 8px; border-radius:4px; font-size:11px;">{p.category}</span>
-                    <strong style="margin-left:6px;">{p.title}</strong>
-                    <div style="font-size:11px; color:#7f8c8d; margin-top:3px;">📸 Picha {len(pics)}</div>
-                </td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">{p.region or p.region_code} ({p.district or '-'})</td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">{room_summary}</td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">
-                    <span style="color:#27ae60; font-weight:bold;">{p.status}</span>
-                </td>
-            </tr>
-            """
-
-    return f"""
-    <!DOCTYPE html>
-    <html>
-    <head>
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Sajili Hotel au Apartment Yako — Gophigo</title>
-    </head>
-    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0;">
-        {get_navbar(request)}
-        <div style="max-width:960px; margin:30px auto; padding:0 15px;">
-            <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
-                <h2 style="margin:0 0 6px; color:#2c3e50;">🏨 Sajili Hotel au Apartment Yako</h2>
-                <a href="/author/stays">+ Sajili Hotel / Apartment</a>
-                <p style="color:#7f8c8d; font-size:13px; margin-top:0;">Weka picha zisizopungua 3 (Nje, Chumba cha kulala, na Bafu/Sebule) kuvutia wateja.</p>
-                <form action="/author/stays/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-top:16px;">
-                    <select name="category" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                        <option value="Hotel">Hotel / Lodge</option>
-                        <option value="Apartment">Apartment</option>
-                    </select>
-                    <input type="text" name="title" placeholder="Jina (mfano: Gophigo Kingdom)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                    <select name="region_code" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                        <option value="DAR">Dar es Salaam / Kigamboni</option>
-                        <option value="MWZ">Mwanza</option>
-                        <option value="ARU">Arusha</option>
-                        <option value="ZNZ">Zanzibar</option>
-                        <option value="KIG">Kigoma</option>
-                    </select>
-                    <input type="text" name="district" placeholder="Eneo / Wilaya (mfano: Kigamboni)" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                    <input type="text" name="room_type" placeholder="Aina ya Chumba (mfano: 2-Bedroom / Suite)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                    <input type="number" name="rate_per_night" placeholder="Bei kwa Usiku TZS (mfano: 80000)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                    <input type="number" name="total_rooms" placeholder="Vyumba vya GOPHIGO (mfano: 4)" value="4" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                    <div style="grid-column: 1 / -1;">
-                        <label style="font-size:13px; font-weight:bold; color:#2c3e50; display:block; margin-bottom:4px;">
-                            📸 Chagua Picha Zisizopungua 3 (Bonyeza Ctrl/Select kuchagua nyingi kwa pamoja):
-                        </label>
-                        <input type="file" name="photos" accept="image/*" multiple required style="padding:10px; border:1px dashed #3498db; border-radius:6px; width:100%; background:#f8fbff;">
-                    </div>
-                    <button type="submit" style="background:#2ecc71; color:white; border:none; padding:12px; border-radius:6px; font-weight:bold; cursor:pointer; grid-column: 1 / -1;">
-                        Hifadhi Hotel / Apartment Yangu
-                    </button>
-                </form>
-            </div>
-            <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
-                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
-                    <thead>
-                        <tr style="background:#f8f9fa;">
-                            <th style="padding:10px;">Aina & Jina</th>
-                            <th style="padding:10px;">Mahali</th>
-                            <th style="padding:10px;">Chumba & Bei</th>
-                            <th style="padding:10px;">Hali</th>
-                        </tr>
-                    </thead>
-                    <tbody>{rows or '<tr><td colspan="4" style="padding:20px; text-align:center; color:#7f8c8d;">Bado hujasajili Hotel wala Apartment.</td></tr>'}</tbody>
-                </table>
-            </div>
-        </div>
-        {FOOTER}
-    </body>
-    </html>
-    """
 
 
 @router.post("/author/stays/add")
