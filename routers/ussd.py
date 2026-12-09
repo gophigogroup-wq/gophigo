@@ -7,11 +7,11 @@ import requests
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from sqlmodel import Session, select
-
+from typing import List
 from database import engine
 from models import Author, BusRoute, Customer, CustomerWallet, HotelRoom, Product, Purchase, USSDSession
 from security import get_signed_cookie
-
+from fastapi import File, UploadFile
 router = APIRouter()
 
 
@@ -830,6 +830,13 @@ def manage_stays(request: Request):
                     <button type="submit" style="background:#2ecc71; color:white; border:none; padding:10px; border-radius:6px; font-weight:bold; cursor:pointer;">+ Save Property</button>
                 </form>
             </div>
+            <div style="grid-column: 1 / -1;">
+                 <label style="font-size:13px; font-weight:bold; color:#2c3e50; display:block; margin-bottom:4px;">
+                 📸 Pakia Picha za Mandhari (Zisipungue 3 — Nje, Chumba, Bafu/Sebule):
+                 </label>
+                 <input type="file" name="photos" accept="image/*" multiple required style="padding:8px; border:1px dashed #3498db; border-radius:6px; width:100%; background:#f8fbff;">
+               </div>
+                """
             <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
                 <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
                     <thead>
@@ -851,7 +858,7 @@ def manage_stays(request: Request):
 
 
 @router.post("/admin/stays/add")
-def add_stay_property(
+async def add_stay_property(
     request: Request,
     category: str = Form(...),
     title: str = Form(...),
@@ -860,9 +867,33 @@ def add_stay_property(
     room_type: str = Form(...),
     rate_per_night: float = Form(...),
     total_rooms: int = Form(4),
+    photos: List[UploadFile] = File(...),
 ):
     if not get_signed_cookie(request, "admin_session"):
         return RedirectResponse(url="/admin-login", status_code=303)
+
+    # 1. Hakiki kuwa picha zisipungue 3 zimepakiwa
+    valid_photos = [p for p in photos if p.filename]
+    if len(valid_photos) < 3:
+        return HTMLResponse(
+            "<script>alert('Tafadhali pakia picha zisizopungua 3 (Nje, Chumba, na Mandhari) kabla ya kusajili!'); window.history.back();</script>",
+            status_code=400,
+        )
+
+    # 2. Pakia picha zote kwenye Cloudflare R2 (tumia helper yako ya R2 kutoka fastpai.py)
+    from fastpai import upload_file_to_r2  # au jina la R2 upload function yako iliyopo fastpai.py
+
+    uploaded_urls: list[str] = []
+    for idx, photo in enumerate(valid_photos[:8], start=1):
+        url = await upload_file_to_r2(photo, folder="stays")
+        if url:
+            uploaded_urls.append(url)
+
+    if len(uploaded_urls) < 3:
+        return HTMLResponse(
+            "<script>alert('Imeshindwa kupakia angalau picha 3. Jaribu tena.'); window.history.back();</script>",
+            status_code=500,
+        )
 
     region_names = {"DAR": "Dar es Salaam", "MWZ": "Mwanza", "ARU": "Arusha", "ZNZ": "Zanzibar", "KIG": "Kigoma"}
     clean_cat = "Apartment" if category == "Apartment" else "Hotel"
@@ -877,6 +908,8 @@ def add_stay_property(
             ussd_short_name=title.strip()[:14],
             category=clean_cat,
             price=rate_per_night,
+            cover_image=uploaded_urls[0],
+            gallery_images=json.dumps(uploaded_urls),
             region=region_names.get(region_code, region_code),
             region_code=region_code,
             district=district.strip().title(),
@@ -898,7 +931,6 @@ def add_stay_property(
         session.commit()
 
     return RedirectResponse(url="/admin/stays", status_code=303)
-
 
 @router.post("/admin/stays/delete/{product_id}")
 def delete_stay_property(request: Request, product_id: int):
