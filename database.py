@@ -82,6 +82,7 @@ def run_safe_schema_migrations() -> None:
         "ALTER TABLE purchase ADD COLUMN initial_partner_payout FLOAT DEFAULT 0.0;",
         "ALTER TABLE purchase ADD COLUMN escrow_held FLOAT DEFAULT 0.0;",
         "ALTER TABLE purchase ADD COLUMN check_out_date VARCHAR;",
+        "ALTER TABLE product ADD COLUMN gallery_images TEXT DEFAULT '[]';",
     ]
 
     with engine.connect() as conn:
