@@ -453,16 +453,11 @@ for p in session.exec(query).all():
                 extra_info = "Event Ticket"
             elif p.category in ("Hotel", "Apartment"):
                 extra_info = f"{p.category} • {p.district or ''}, {p.region or ''}".strip(" •,")
-            elif p.category == "Media":
-                m_type = p.media_type or "Premiere Media"
-                dur = f" • {p.duration}" if p.duration else ""
-                extra_info = f"{m_type}{dur}"
-            else:
                 extra_info = p.category
             elif p.category == "Media":
                 m_type = p.media_type or "Premiere Media"
                 dur = f" • {p.duration}" if p.duration else ""
-                extra_info = f"{m_type}{dur}"
+                extra_info = f"{m_type}{dur}" 
             else:
                 extra_info = p.category
 
