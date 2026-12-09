@@ -2708,7 +2708,7 @@ async def author_add_stay_property(
     room_type: str = Form(...),
     rate_per_night: float = Form(...),
     total_rooms: int = Form(4),
-    photos: List[UploadFile] = File(...),
+    photos: list[UploadFile] = File(...),
 ):
     author_id_str = get_signed_cookie(request, "author_session")
     if not author_id_str:
