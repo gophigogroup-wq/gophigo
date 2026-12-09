@@ -649,4 +649,27 @@ def ussd_simulator():
             let historySteps = [];
             async function callUssd() {
                 const form = new URLSearchParams();
-                form
+                form.append("sessionId", "sim-12345");
+                form.append("serviceCode", "*148*56*127#");
+                form.append("phoneNumber", document.getElementById("phoneInput").value);
+                form.append("text", historySteps.join("*"));
+                const res = await fetch("/ussd", { method: "POST", body: form });
+                const txt = await res.text();
+                document.getElementById("ussdScreen").innerText = txt.replace(/^(CON|END)\\s*/, "");
+            }
+            function resetUssd() {
+                historySteps = [];
+                document.getElementById("replyInput").value = "";
+                callUssd();
+            }
+            function sendUssd() {
+                const val = document.getElementById("replyInput").value.trim();
+                if (!val) return;
+                historySteps.push(val);
+                document.getElementById("replyInput").value = "";
+                callUssd();
+            }
+        </script>
+    </body>
+    </html>
+    """
