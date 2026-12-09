@@ -2820,17 +2820,76 @@ def author_manage_stays(request: Request):
                         </div>
                     </div>
 
-                    <div style="grid-column: 1 / -1;">
-                        <label style="font-size:13px; font-weight:bold; color:#2c3e50; display:block; margin-bottom:4px;">
-                            📸 Chagua Picha Zisizopungua 3 (Nje, Chumba cha kulala, na Bafu/Sebule):
-                        </label>
-                        <input type="file" name="photos" accept="image/*" multiple required style="padding:10px; border:1px dashed #3498db; border-radius:6px; width:100%; background:#f8fbff;">
-                    </div>
-                    <button type="submit" style="background:#2ecc71; color:white; border:none; padding:12px; border-radius:6px; font-weight:bold; cursor:pointer; grid-column: 1 / -1;">
-                        Hifadhi Hotel / Apartment Yangu
-                    </button>
-                </form>
-            </div>
+                    <div style="grid-column: 1 / -1; background:#f8fbff; padding:14px; border-radius:8px; border:1.5px dashed #3498db;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+        <label style="font-size:13px; font-weight:bold; color:#2c3e50;">
+            📸 Picha za Mandhari (Nje, Chumba, Bafu/Sebule — Angalau 3):
+        </label>
+        <span id="photoCounterBadge" style="background:#e74c3c; color:white; padding:4px 10px; border-radius:12px; font-size:12px; font-weight:bold;">
+            Picha zilizochaguliwa: 0 (Zinahitajika 3+)
+        </span>
+    </div>
+
+    <input type="file" id="hiddenPhotosInput" name="photos" accept="image/*" multiple style="display:none;">
+    <input type="file" id="photoPickerBtn" accept="image/*" multiple style="display:none;">
+
+    <button type="button" onclick="document.getElementById('photoPickerBtn').click()" style="background:#3498db; color:white; border:none; padding:9px 16px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:13px;">
+        + Chagua / Ongeza Picha (Moja moja au Nyingi)
+    </button>
+
+    <div id="photoPreviewGrid" style="display:flex; flex-wrap:wrap; gap:10px; margin-top:12px;"></div>
+</div>
+
+<script>
+(function() {
+    const picker = document.getElementById('photoPickerBtn');
+    const hiddenInput = document.getElementById('hiddenPhotosInput');
+    const grid = document.getElementById('photoPreviewGrid');
+    const badge = document.getElementById('photoCounterBadge');
+    let storedFiles = [];
+
+    function syncAndRender() {
+        const dt = new DataTransfer();
+        storedFiles.forEach(f => dt.items.add(f));
+        hiddenInput.files = dt.files;
+
+        const count = storedFiles.length;
+        if (count >= 3) {
+            badge.style.background = '#27ae60';
+            badge.textContent = '✅ Picha zilizochaguliwa: ' + count + ' (Tayari kuhifadhi!)';
+        } else {
+            badge.style.background = '#e74c3c';
+            badge.textContent = 'Picha zilizochaguliwa: ' + count + ' (Bado ' + (3 - count) + ' kufika 3)';
+        }
+
+        grid.innerHTML = '';
+        storedFiles.forEach((file, idx) => {
+            const url = URL.createObjectURL(file);
+            const card = document.createElement('div');
+            card.style.cssText = 'position:relative; width:88px; height:88px; border-radius:8px; overflow:hidden; border:1px solid #cbd5e1; background:white;';
+            card.innerHTML =
+                '<img src="' + url + '" style="width:100%; height:100%; object-fit:cover;">' +
+                '<span style="position:absolute; bottom:2px; left:4px; background:rgba(0,0,0,0.65); color:white; font-size:10px; padding:1px 5px; border-radius:4px;">#' + (idx + 1) + '</span>' +
+                '<button type="button" data-idx="' + idx + '" style="position:absolute; top:2px; right:2px; background:#e74c3c; color:white; border:none; width:20px; height:20px; border-radius:50%; font-size:11px; cursor:pointer; line-height:1;">✕</button>';
+            card.querySelector('button').onclick = function() {
+                storedFiles.splice(idx, 1);
+                syncAndRender();
+            };
+            grid.appendChild(card);
+        });
+    }
+
+    picker.addEventListener('change', function() {
+        Array.from(picker.files).forEach(file => {
+            if (storedFiles.length < 8) {
+                storedFiles.push(file);
+            }
+        });
+        picker.value = '';
+        syncAndRender();
+    });
+})();
+</script>
             <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
                 <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
                     <thead>
