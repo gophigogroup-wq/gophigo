@@ -2100,74 +2100,17 @@ def submit_vip_bank_payment(
     return RedirectResponse(f"/vip-bidding?acc={acc_no}&msg={quote(ok_msg)}", status_code=303)
 
 
-@app.post("/vip-bidding/webhook")
-async def handle_bus_ticket_payment(session, purchase: Purchase, paid_chunk: float):
-    """Update BusTicket installment or full payment and send SMS ticket via Beem."""
-    purchase.amount_paid = round(float(purchase.amount_paid or 0.0) + float(paid_chunk), 2)
-    total = float(purchase.total_price or purchase.amount_paid)
-    purchase.balance_due = max(0.0, round(total - purchase.amount_paid, 2))
-
-    # Calculate GOPHIGO vs Bus Owner commission split on completed payments
-    route = session.get(BusRoute, purchase.bus_route_id) if purchase.bus_route_id else None
-    comm_pct = float(route.commission_percent) if route else 10.0
-
-    if purchase.balance_due <= 0:
-        purchase.status = "paid"
-        purchase.gophigo_fee = round(total * (comm_pct / 100.0), 2)
-        purchase.partner_share = round(total - purchase.gophigo_fee, 2)
-        purchase.payout_status = "ready_for_settlement"
-        session.add(purchase)
-        session.commit()
-
-        if purchase.phone_number:
-            sms = (
-                f"TIKETI IMETHIBITISHWA - GOPHIGO\n"
-                f"Rejea: #{purchase.reference}\n"
-                f"Abiria: {purchase.passenger_name}\n"
-                f"Safari: {purchase.book_title}\n"
-                f"Siti: {purchase.seat_number} | Imelipwa: TZS {int(purchase.amount_paid):,}\n"
-                f"Safiri salama!"
-            )
-            await send_beem_sms(purchase.phone_number, sms)
-         else:
-              purchase.status = "partially_paid"
-              session.add(purchase)
-              session.commit()
-
-        if purchase.phone_number:
-            sms = (
-                f"GOPHIGO LIPAPOLEPOLE: Tumepokea TZS {int(paid_chunk):,} kwa tiketi #{purchase.reference} "
-                f"({purchase.book_title}, Siti {purchase.seat_number}). "
-                f"Salio lililobaki: TZS {int(purchase.balance_due):,}. "
-                f"Kumbuka kumalizia saa 24 kabla ya safari kupitia *148*56*127#."
-            )
-            await send_beem_sms(purchase.phone_number, sms
-         
-        if purchase.is_installment and purchase.initial_partner_payout == 0:
-             purchase.initial_partner_payout = round(paid_chunk * 0.25, 2)  # 25% papo hapo kwa mshirika
-             purchase.escrow_held = round(paid_chunk * 0.75, 2)             # 75% inabaki Escrow ya GOPHIGO
-             
-async def vip_bidding_snippe_webhook(request: Request):
-    body = await request.json()
-    data = body.get("data") or body
-    meta = data.get("metadata") or {}
-    pay_ref = meta.get("payment_ref") or data.get("payment_ref")
-    snippe_ref = data.get("reference")
-    status_str = str(data.get("status") or body.get("event") or "").lower()
-
-    if any(k in status_str for k in ("completed", "paid", "success")):
-        with Session(engine) as session:
-            pay = None
-            if pay_ref:
-                pay = session.exec(select(VipBidPayment).where(VipBidPayment.payment_ref == pay_ref)).first()
-            if not pay and snippe_ref:
-                pay = session.exec(select(VipBidPayment).where(VipBidPayment.snippe_reference == snippe_ref)).first()
-            if pay:
-                _apply_paid_vip_payment(session, pay)
-                session.commit()
-
-    return {"ok": True}
-
+class VipBid(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    reference: str = Field(index=True, unique=True)
+    snippe_ref: Optional[str] = Field(default=None)
+    item_id: Optional[int] = Field(default=None, index=True)
+    item_title: str = Field(default="VIP Bid")
+    bidder_name: str
+    phone_number: str
+    bid_amount: float = Field(default=0.0)
+    status: str = Field(default="pending")  # pending | paid | outbid | won
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 @app.get("/vip-bidding/verify/{pay_ref}")
 def verify_vip_payment_manual(pay_ref: str, acc: str = ""):
