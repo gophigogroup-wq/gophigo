@@ -2698,6 +2698,129 @@ async def startup_bus_worker():
 # --- PARTNER / AUTHOR DASHBOARD: REGISTER HOTEL OR APARTMENT (MIN 3 PHOTOS) ---
 
 
+
+@app.get("/author/stays", response_class=HTMLResponse)
+def author_manage_stays(request: Request):
+    author_id_str = get_signed_cookie(request, "author_session")
+    if not author_id_str:
+        return RedirectResponse(url="/author-login", status_code=303)
+
+    author_id = int(author_id_str)
+    with Session(engine) as session:
+        author = session.get(Author, author_id)
+        stays = session.exec(
+            select(Product).where(
+                Product.author_id == author_id,
+                Product.category.in_(["Hotel", "Apartment"]),
+            )
+        ).all()
+
+        rows = ""
+        for p in stays:
+            rooms = session.exec(select(HotelRoom).where(HotelRoom.product_id == p.id)).all()
+            room_summary = ", ".join(
+                [f"{r.room_type} ({r.total_rooms} vyumba @ TZS {r.rate_per_night:,.0f})" for r in rooms]
+            ) or "Hakuna chumba bado"
+            pics = json.loads(p.gallery_images or "[]")
+            badge_bg = "#2980b9" if p.category == "Hotel" else "#8e44ad"
+            pay_info = f"{p.payout_method or '-'}: {p.payout_account or 'Haijawekwa'}"
+            rows += f"""
+            <tr>
+                <td style="padding:10px; border-bottom:1px solid #eee;">
+                    <span style="background:{badge_bg}; color:white; padding:3px 8px; border-radius:4px; font-size:11px;">{p.category}</span>
+                    <strong style="margin-left:6px;">{p.title}</strong>
+                    <div style="font-size:11px; color:#7f8c8d; margin-top:3px;">📸 Picha {len(pics)} • 💳 {pay_info}</div>
+                </td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">{p.region or p.region_code} ({p.district or '-'})</td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">{room_summary}</td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">
+                    <span style="color:#27ae60; font-weight:bold;">{p.status}</span>
+                </td>
+            </tr>
+            """
+
+    saved_phone = (author.payout_account or author.phone_number or "") if author else ""
+    saved_name = (author.payout_account_name or author.fullname or "") if author else ""
+
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Sajili Hotel au Apartment Yako — Gophigo</title>
+    </head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0;">
+        {get_navbar(request)}
+        <div style="max-width:960px; margin:30px auto; padding:0 15px;">
+            <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
+                <h2 style="margin:0 0 6px; color:#2c3e50;">🏨 Sajili Hotel au Apartment Yako</h2>
+                <p style="color:#7f8c8d; font-size:13px; margin-top:0;">Weka picha zisizopungua 3 na taarifa za akaunti yako ili upokee 25% ya kianzio papo hapo.</p>
+                <form action="/author/stays/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px; margin-top:16px;">
+                    <select name="category" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        <option value="Hotel">Hotel / Lodge</option>
+                        <option value="Apartment">Apartment</option>
+                    </select>
+                    <input type="text" name="title" placeholder="Jina (mfano: Gophigo Kingdom)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <select name="region_code" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        <option value="DAR">Dar es Salaam / Kigamboni</option>
+                        <option value="MWZ">Mwanza</option>
+                        <option value="ARU">Arusha</option>
+                        <option value="ZNZ">Zanzibar</option>
+                        <option value="KIG">Kigoma</option>
+                    </select>
+                    <input type="text" name="district" placeholder="Eneo / Wilaya (mfano: Kigamboni)" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="text" name="room_type" placeholder="Aina ya Chumba (mfano: 2-Bedroom / Suite)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="number" name="rate_per_night" placeholder="Bei kwa Usiku TZS (mfano: 80000)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="number" name="total_rooms" placeholder="Vyumba vya GOPHIGO (mfano: 4)" value="4" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+
+                    <div style="grid-column: 1 / -1; background:#f8f9fa; padding:12px; border-radius:8px; border:1px solid #e1e8ed;">
+                        <strong style="font-size:13px; color:#2c3e50; display:block; margin-bottom:8px;">💳 Taarifa za Kupokea Malipo (Payout Details):</strong>
+                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px;">
+                            <select name="payout_method" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                                <option value="M-Pesa">Vodacom M-Pesa</option>
+                                <option value="Mixx by Yas">Mixx by Yas (Tigo Pesa)</option>
+                                <option value="Airtel Money">Airtel Money</option>
+                                <option value="Halopesa">Halopesa</option>
+                                <option value="CRDB Bank">Benki - CRDB</option>
+                                <option value="NMB Bank">Benki - NMB</option>
+                                <option value="NBC Bank">Benki - NBC</option>
+                            </select>
+                            <input type="text" name="payout_account" value="{saved_phone}" placeholder="Namba ya Simu (07XX...) au Akaunti ya Benki" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                            <input type="text" name="payout_account_name" value="{saved_name}" placeholder="Jina Kamili la Mpokeaji" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        </div>
+                    </div>
+
+                    <div style="grid-column: 1 / -1;">
+                        <label style="font-size:13px; font-weight:bold; color:#2c3e50; display:block; margin-bottom:4px;">
+                            📸 Chagua Picha Zisizopungua 3 (Nje, Chumba cha kulala, na Bafu/Sebule):
+                        </label>
+                        <input type="file" name="photos" accept="image/*" multiple required style="padding:10px; border:1px dashed #3498db; border-radius:6px; width:100%; background:#f8fbff;">
+                    </div>
+                    <button type="submit" style="background:#2ecc71; color:white; border:none; padding:12px; border-radius:6px; font-weight:bold; cursor:pointer; grid-column: 1 / -1;">
+                        Hifadhi Hotel / Apartment Yangu
+                    </button>
+                </form>
+            </div>
+            <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
+                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
+                    <thead>
+                        <tr style="background:#f8f9fa;">
+                            <th style="padding:10px;">Aina & Jina</th>
+                            <th style="padding:10px;">Mahali</th>
+                            <th style="padding:10px;">Chumba & Bei</th>
+                            <th style="padding:10px;">Hali</th>
+                        </tr>
+                    </thead>
+                    <tbody>{rows or '<tr><td colspan="4" style="padding:20px; text-align:center; color:#7f8c8d;">Bado hujasajili Hotel wala Apartment.</td></tr>'}</tbody>
+                </table>
+            </div>
+        </div>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
 @app.post("/author/stays/add")
 async def author_add_stay_property(
     request: Request,
@@ -2708,6 +2831,9 @@ async def author_add_stay_property(
     room_type: str = Form(...),
     rate_per_night: float = Form(...),
     total_rooms: int = Form(4),
+    payout_method: str = Form(...),
+    payout_account: str = Form(...),
+    payout_account_name: str = Form(...),
     photos: list[UploadFile] = File(...),
 ):
     author_id_str = get_signed_cookie(request, "author_session")
@@ -2762,10 +2888,21 @@ async def author_add_stay_property(
 
     region_names = {"DAR": "Dar es Salaam", "MWZ": "Mwanza", "ARU": "Arusha", "ZNZ": "Zanzibar", "KIG": "Kigoma"}
     clean_cat = "Apartment" if category == "Apartment" else "Hotel"
+    author_id = int(author_id_str)
 
     with Session(engine) as session:
+        # Sasisha pia taarifa za malipo kwenye wasifu wa Author
+        author = session.get(Author, author_id)
+        if author:
+            author.payout_method = payout_method.strip()
+            author.payout_account = payout_account.strip()
+            author.payout_account_name = payout_account_name.strip().title()
+            if not author.phone_number and payout_account.strip().startswith(("0", "255", "+255")):
+                author.phone_number = payout_account.strip()
+            session.add(author)
+
         prop = Product(
-            author_id=int(author_id_str),
+            author_id=author_id,
             title=title.strip(),
             ussd_short_name=title.strip()[:14],
             category=clean_cat,
@@ -2775,6 +2912,9 @@ async def author_add_stay_property(
             region=region_names.get(region_code, region_code),
             region_code=region_code,
             district=district.strip().title(),
+            payout_method=payout_method.strip(),
+            payout_account=payout_account.strip(),
+            payout_account_name=payout_account_name.strip().title(),
             product_code=f"STAY-{uuid.uuid4().hex[:6].upper()}",
             status="Approved",
         )
