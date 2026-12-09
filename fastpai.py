@@ -2,7 +2,7 @@ import json
 from fastapi import File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse 
 from models import Author, HotelRoom, Product 
-import base64
+import base64 
 import uuid
 from io import BytesIO       
 import os 
@@ -443,16 +443,22 @@ for p in session.exec(query).all():
                 session.rollback()
                 print("VIP lookup error:", e)
 
-            if p.category == "Manual":
+if p.category == "Manual":
                 extra_info = f"{p.institution or ''} | {p.course_code or ''}".strip(" |")
             elif p.category == "Law":
                 extra_info = "Law & Manual"
-            elif p.category in ("Hotel", "Apartment"):
-           extra_info = f"{p.category} • {p.district or ''}, {p.region or ''}".strip(" •,")
+            elif p.category == "Newspaper":
+                extra_info = "News & Article"
             elif p.category == "Ticket":
                 extra_info = "Event Ticket"
-            elif p.category == "Hotel":
-                extra_info = f"{p.district or ''}, {p.region or ''}".strip(", ")
+            elif p.category in ("Hotel", "Apartment"):
+                extra_info = f"{p.category} • {p.district or ''}, {p.region or ''}".strip(" •,")
+            elif p.category == "Media":
+                m_type = p.media_type or "Premiere Media"
+                dur = f" • {p.duration}" if p.duration else ""
+                extra_info = f"{m_type}{dur}"
+            else:
+                extra_info = p.category
             elif p.category == "Media":
                 m_type = p.media_type or "Premiere Media"
                 dur = f" • {p.duration}" if p.duration else ""
