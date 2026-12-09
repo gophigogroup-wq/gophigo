@@ -2772,23 +2772,34 @@ def author_manage_stays(request: Request):
                     <input type="text" name="room_type" placeholder="Aina ya Chumba (mfano: 2-Bedroom / Suite)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
                     <input type="number" name="rate_per_night" placeholder="Bei kwa Usiku TZS (mfano: 80000)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
                     <input type="number" name="total_rooms" placeholder="Vyumba vya GOPHIGO (mfano: 4)" value="4" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-
-                    <div style="grid-column: 1 / -1; background:#f8f9fa; padding:12px; border-radius:8px; border:1px solid #e1e8ed;">
-                        <strong style="font-size:13px; color:#2c3e50; display:block; margin-bottom:8px;">💳 Taarifa za Kupokea Malipo (Payout Details):</strong>
-                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px;">
-                            <select name="payout_method" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                                <option value="M-Pesa">Vodacom M-Pesa</option>
-                                <option value="Mixx by Yas">Mixx by Yas (Tigo Pesa)</option>
-                                <option value="Airtel Money">Airtel Money</option>
-                                <option value="Halopesa">Halopesa</option>
-                                <option value="CRDB Bank">Benki - CRDB</option>
-                                <option value="NMB Bank">Benki - NMB</option>
-                                <option value="NBC Bank">Benki - NBC</option>
-                            </select>
-                            <input type="text" name="payout_account" value="{saved_phone}" placeholder="Namba ya Simu (07XX...) au Akaunti ya Benki" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                            <input type="text" name="payout_account_name" value="{saved_name}" placeholder="Jina Kamili la Mpokeaji" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                        </div>
-                    </div>
+<div style="grid-column: 1 / -1; background:#f8f9fa; padding:12px; border-radius:8px; border:1px solid #e1e8ed;">
+    <strong style="font-size:13px; color:#2c3e50; display:block; margin-bottom:8px;">💳 Taarifa za Kupokea Malipo (Lipa Namba, Simu au Benki):</strong>
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px;">
+        <select name="payout_method" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+            <optgroup label="🏪 Lipa Namba (Merchant Till / TANQR)">
+                <option value="Lipa Namba - M-Pesa">Lipa Namba - M-Pesa</option>
+                <option value="Lipa Namba - Mixx by Yas">Lipa Namba - Mixx by Yas (Tigo)</option>
+                <option value="Lipa Namba - Airtel Money">Lipa Namba - Airtel Money</option>
+                <option value="Lipa Namba - Halopesa">Lipa Namba - Halopesa</option>
+                <option value="Lipa Namba - Benki (TANQR)">Lipa Namba - Benki (TANQR)</option>
+            </optgroup>
+            <optgroup label="📱 Namba ya Simu ya Kawaida">
+                <option value="Simu - M-Pesa">Simu - Vodacom M-Pesa</option>
+                <option value="Simu - Mixx by Yas">Simu - Mixx by Yas</option>
+                <option value="Simu - Airtel Money">Simu - Airtel Money</option>
+                <option value="Simu - Halopesa">Simu - Halopesa</option>
+            </optgroup>
+            <optgroup label="🏦 Akaunti ya Benki">
+                <option value="Benki - CRDB">Benki - CRDB</option>
+                <option value="Benki - NMB">Benki - NMB</option>
+                <option value="Benki - NBC">Benki - NBC</option>
+                <option value="Benki - TCB">Benki - TCB</option>
+            </optgroup>
+        </select>
+        <input type="text" name="payout_account" value="{saved_phone}" placeholder="Weka Lipa Namba, Simu au Akaunti" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+        <input type="text" name="payout_account_name" value="{saved_name}" placeholder="Jina la Lipa Namba / Mpokeaji" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+    </div>
+</div>
 
                     <div style="grid-column: 1 / -1;">
                         <label style="font-size:13px; font-weight:bold; color:#2c3e50; display:block; margin-bottom:4px;">
