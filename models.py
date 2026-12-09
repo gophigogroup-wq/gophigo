@@ -1,16 +1,28 @@
 from datetime import datetime, timezone
 from typing import Optional
-from sqlmodel import SQLModel, Field
+from sqlmodel import SQLModel, Field 
  
 class HotelRoom(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     product_id: int = Field(foreign_key="product.id")
-    room_type: str = Field(default="Normal")  # Suite, Executive, Normal, Restaurant Table/Package
+    room_type: str = Field(default="Normal")  # Hotel: Standard, Deluxe, Suite | Apartment: 1-Bedroom, 2-Bedroom
     rate_per_night: float = Field(default=0.0)
     total_rooms: int = Field(default=1)
     available_rooms: int = Field(default=1)
     amenities: Optional[str] = Field(default=None)
+    commission_percent: float = Field(default=12.0)
+    is_active: bool = Field(default=True)
 
+
+# Ndani ya class Product(SQLModel, table=True), ongeza safu hizi mbili chini:
+#     ussd_short_name: Optional[str] = Field(default=None)
+#     region_code: Optional[str] = Field(default="DAR")  # DAR, MWZ, ARU, ZNZ, KIG
+
+
+# Ndani ya class Purchase(SQLModel, table=True), ongeza safu hizi za Escrow & Stay:
+#     initial_partner_payout: float = Field(default=0.0)  # 25% ya kianzio inayokwenda moja kwa moja kwa mshirika
+#     escrow_held: float = Field(default=0.0)             # 75% ya kianzio inayoshikiliwa GOPHIGO
+#     check_out_date: Optional[str] = Field(default=None) # "YYYY-MM-DD" kwa Hotel & Apartment
 class Author(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     fullname: str
