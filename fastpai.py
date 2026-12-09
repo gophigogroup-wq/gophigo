@@ -10,7 +10,7 @@ import cloudinary
 import cloudinary.uploader   
 import qrcode 
 from fastapi import FastAPI, Request, Form, File, UploadFile
-
+from models import Author, Customer, HotelRoom, Product, Purchase, RestaurantMenuItem, Review
 from fastapi.templating import Jinja2Templates
 from sqlmodel import SQLModel, Session, select
 import asyncio
@@ -242,6 +242,22 @@ with engine.begin() as conn:
         "ALTER TABLE product ADD COLUMN IF NOT EXISTS ussd_short_name VARCHAR;",
         "ALTER TABLE hotelroom ADD COLUMN IF NOT EXISTS commission_percent FLOAT DEFAULT 12.0;",
         "ALTER TABLE hotelroom ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE;",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS latitude FLOAT;",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS latitude FLOAT;",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS longitude FLOAT;",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS contact_phone VARCHAR;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS fulfillment_type VARCHAR DEFAULT 'Delivery';",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS vehicle_type VARCHAR DEFAULT 'Bodaboda';",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS delivery_address VARCHAR;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS order_details TEXT;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS delivery_otp VARCHAR;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS delivery_fare FLOAT DEFAULT 0.0;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS rider_share FLOAT DEFAULT 0.0;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS rider_name VARCHAR;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS rider_phone VARCHAR;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS rider_lat FLOAT;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS rider_lng FLOAT;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS delivery_status VARCHAR DEFAULT 'preparing';",
     ]
     for stmt in alter_statements:
         try:
@@ -286,8 +302,9 @@ def get_navbar(request: Request) -> str:
         links += f'<a href="/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Wallet</a>'
         links += f'<a href="/promotions" style="color: #9b59b6; font-weight: bold; {link_style}">🎟️ Promos</a>'
         links += f'<a href="/analytics" style="color: #00cec9; font-weight: bold; {link_style}">📊 Analytics</a>'
+        links += f'<a href="/author/restaurants" style="color: #e67e22; font-weight: bold; {link_style}">🍽️ Mgahawa</a>'
         links += f'<a href="/author/stays" style="color: #2ecc71; font-weight: bold; {link_style}">🏨 Hotel/Apt</a>'
-        partner_slug = author.author_reg_no if (author and author.author_reg_no) else (author.id if author else "")
+        partner_slug = author.author_reg_no if (author and author.author_reg_no) else (author.id if author)
         if partner_slug:
             links += f'<a href="/partner/{partner_slug}" style="color: #1abc9c; font-weight: bold; {link_style}">🏪 My Store</a>'
         links += f'<a href="/logout" style="color: #e74c3c; {link_style}">Logout</a>'
@@ -306,6 +323,7 @@ def get_navbar(request: Request) -> str:
      links += f'<a href="/admin/analytics" style="color: #00cec9; font-weight: bold; {link_style}">📈 Reports</a>'
      links += f'<a href="/admin/lipapolepole" style="color: #f39c12; font-weight: bold; {link_style}">🎯 LipaPolepole</a>'
      links += f'<a href="/admin-logout" style="color: #e74c3c; {link_style}">Logout</a>'
+     links += f'<a href="/admin/restaurants" style="color: #e67e22; font-weight: bold; {link_style}">🍽️ Restaurants</a>'
     else:
         links += f'<a href="/author-portal" style="color: white; {link_style}">Author Portal</a>'
         links += f'<a href="/customer-login" style="color: white; {link_style}">Customer Login</a>'
@@ -446,6 +464,8 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
 
             if p.category == "Manual":
                 extra_info = f"{p.institution or ''} | {p.course_code or ''}".strip(" |")
+            elif p.category == "Restaurant":
+                extra_info = f"Delivery & Dine-In • {p.district or ''}, {p.region or ''}".strip(" •,")    
             elif p.category == "Law":
                 extra_info = "Law & Manual"
             elif p.category == "Newspaper":
@@ -3011,3 +3031,1047 @@ async def author_add_stay_property(
         session.commit()
 
     return RedirectResponse(url="/author/stays", status_code=303)
+# ==============================================================================
+# RESTAURANT SYSTEM: 25% ADVANCE / 75% ESCROW, DISTANCE FARE, GPS & 4-DIGIT PIN
+# ==============================================================================
+
+def _calc_road_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    import math
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    straight_km = 2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+    return round(max(0.5, straight_km * 1.25), 2)
+
+
+def _calc_transport_fare(distance_km: float, vehicle_type: str) -> float:
+    v = (vehicle_type or "Bodaboda").strip().lower()
+    if v == "bajaji":
+        base, per_km = 3000.0, 1200.0
+    elif v in ("daladala", "van"):
+        base, per_km = 5000.0, 1800.0
+    else:
+        base, per_km = 2000.0, 800.0
+    extra_km = max(0.0, distance_km - 2.0)
+    raw_fare = base + (extra_km * per_km)
+    return float(round(raw_fare / 500.0) * 500)
+
+
+@app.get("/author/restaurants", response_class=HTMLResponse)
+def author_manage_restaurants(request: Request):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/restaurants", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login?next=/author/restaurants", status_code=303)
+
+        restaurants = session.exec(
+            select(Product).where(Product.author_id == author.id, Product.category == "Restaurant")
+        ).all()
+
+        rest_options = ""
+        rows = ""
+        for r in restaurants:
+            rest_options += f'<option value="{r.id}">{r.title} ({r.district or r.region})</option>'
+            menu_items = session.exec(select(RestaurantMenuItem).where(RestaurantMenuItem.product_id == r.id)).all()
+            menu_summary = ", ".join([f"{m.item_name} (TZS {m.price:,.0f})" for m in menu_items]) or "Bado hujaweka menyu"
+            pics = json.loads(r.gallery_images or "[]")
+            pay_info = f"{r.payout_method or '-'}: {r.payout_account or '-'}"
+            st_color = "#27ae60" if r.status == "Approved" else "#e67e22"
+            rows += f"""
+            <tr>
+                <td style="padding:10px; border-bottom:1px solid #eee;">
+                    <span style="background:#d35400; color:white; padding:3px 8px; border-radius:4px; font-size:11px;">Restaurant</span>
+                    <strong style="margin-left:6px;">{r.title}</strong>
+                    <div style="font-size:11px; color:#7f8c8d; margin-top:3px;">📸 Picha {len(pics)} • 💳 {pay_info}</div>
+                </td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">{r.region or r.region_code} ({r.district or '-'})</td>
+                <td style="padding:10px; border-bottom:1px solid #eee; font-size:12.5px;">{menu_summary}</td>
+                <td style="padding:10px; border-bottom:1px solid #eee;"><span style="color:{st_color}; font-weight:bold;">{r.status}</span></td>
+            </tr>
+            """
+
+        # Oda za chakula zinazoendelea za mshirika huyu
+        orders_rows = ""
+        raw_orders = session.exec(
+            select(Purchase)
+            .where(Purchase.author_id == author.id, Purchase.format_bought == "Restaurant")
+            .order_by(Purchase.id.desc())
+        ).all()
+
+        for o in raw_orders[:30]:
+            extra = session.execute(
+                text("SELECT fulfillment_type, vehicle_type, delivery_address, order_details, rider_name, rider_phone, delivery_status, delivery_fare FROM purchase WHERE id = :pid"),
+                {"pid": o.id},
+            ).first()
+            f_type = (extra[0] if extra else "Delivery") or "Delivery"
+            v_type = (extra[1] if extra else "Bodaboda") or "Bodaboda"
+            addr = (extra[2] if extra else "-") or "-"
+            details = (extra[3] if extra else o.book_title) or o.book_title
+            r_name = extra[4] if extra else None
+            r_phone = extra[5] if extra else None
+            d_status = (extra[6] if extra else "preparing") or "preparing"
+            d_fare = float((extra[7] if extra else 0) or 0)
+
+            adv_amt = round(float(o.partner_share or 0) * 0.25, 0)
+            esc_amt = round(float(o.partner_share or 0) * 0.75, 0)
+
+            if d_status == "delivered":
+                action_cell = '<span style="color:#27ae60; font-weight:bold;">✅ Imefika (100% Imelipwa)</span>'
+            elif r_phone:
+                action_cell = (
+                    f'<div style="font-size:12px;">🏍️ <strong>{r_name}</strong> ({v_type})<br>📞 {r_phone}</div>'
+                    f'<a href="/track/{o.reference}" target="_blank" style="display:inline-block; margin-top:4px; background:#2980b9; color:white; padding:4px 8px; border-radius:5px; text-decoration:none; font-size:11px;">📍 Fuatilia GPS</a>'
+                )
+            else:
+                action_cell = f"""
+                <form action="/author/restaurants/dispatch/{o.id}" method="POST" style="display:grid; gap:5px; min-width:190px;">
+                    <select name="vehicle_type" style="padding:5px; border:1px solid #ccc; border-radius:5px; font-size:12px;">
+                        <option value="{v_type}">Chombo: {v_type}</option>
+                        <option value="Bodaboda">🏍️ Bodaboda</option>
+                        <option value="Bajaji">🛺 Bajaji</option>
+                        <option value="Daladala">🚐 Daladala / Van</option>
+                    </select>
+                    <input type="text" name="rider_name" placeholder="Jina la Dereva" required style="padding:5px; border:1px solid #ccc; border-radius:5px; font-size:12px;">
+                    <input type="tel" name="rider_phone" placeholder="Simu ya Dereva (07...)" required style="padding:5px; border:1px solid #ccc; border-radius:5px; font-size:12px;">
+                    <button type="submit" style="background:#27ae60; color:white; border:none; padding:6px; border-radius:5px; font-weight:bold; cursor:pointer; font-size:11.5px;">🚀 Kabidhi Dereva &amp; Tuma GPS</button>
+                </form>
+                """
+
+            orders_rows += f"""
+            <tr>
+                <td style="padding:10px; border-bottom:1px solid #eee;">
+                    <strong>#{o.reference}</strong><br>
+                    <small style="color:#7f8c8d;">{f_type} • {addr}</small>
+                    <div style="font-size:12px; margin-top:3px;">{details}</div>
+                </td>
+                <td style="padding:10px; border-bottom:1px solid #eee; font-size:12.5px;">
+                    Advance (25%): <strong style="color:#27ae60;">TZS {adv_amt:,.0f}</strong><br>
+                    Escrow (75%): <strong>TZS {esc_amt:,.0f}</strong><br>
+                    Nauli Dereva: TZS {d_fare:,.0f}
+                </td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">{action_cell}</td>
+            </tr>
+            """
+
+        saved_phone = author.payout_account or author.phone_number or ""
+        saved_name = author.payout_account_name or author.fullname or ""
+
+    menu_section = ""
+    if restaurants:
+        menu_section = f"""
+        <div style="background:white; padding:22px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px; border-left:4px solid #e67e22;">
+            <h3 style="margin:0 0 8px; color:#2c3e50;">🍲 Ongeza Chakula / Kinywaji Kwenye Menyu</h3>
+            <form action="/author/restaurants/add-menu" method="POST" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px;">
+                <select name="product_id" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    {rest_options}
+                </select>
+                <input type="text" name="item_name" placeholder="Jina la Chakula (mfano: Pilau Kuku)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                <select name="category_tag" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <option value="Main Dish">Chakula Kikuu (Main Dish)</option>
+                    <option value="Nyama & Bites">Nyama Choma / Bites</option>
+                    <option value="Breakfast">Supu / Breakfast</option>
+                    <option value="Drinks">Vinywaji (Juice / Soda)</option>
+                </select>
+                <input type="number" name="price" placeholder="Bei TZS (mfano: 10000)" min="500" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                <button type="submit" style="background:#e67e22; color:white; border:none; padding:10px; border-radius:6px; font-weight:bold; cursor:pointer;">
+                    + Ongeza Kwenye Menyu
+                </button>
+            </form>
+        </div>
+        """
+
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Sajili Mgahawa Wako — Gophigo</title>
+    </head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0;">
+        {get_navbar(request)}
+        <div style="max-width:980px; margin:30px auto; padding:0 15px;">
+            <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
+                <h2 style="margin:0 0 6px; color:#2c3e50;">🍽️ Sajili Mgahawa Wako (Delivery, Take-Away &amp; Table Booking)</h2>
+                <p style="color:#7f8c8d; font-size:13px; margin-top:0;">Unapokea <strong>25% Advance</strong> mara oda ikilipwa na <strong>75%</strong> mteja akipokea chakula (PIN ya tarakimu 4).</p>
+                <form action="/author/restaurants/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px; margin-top:16px;">
+                    <input type="text" name="title" placeholder="Jina la Mgahawa (mfano: Gophigo Kitchen)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <select name="region_code" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        <option value="DAR">Dar es Salaam / Kigamboni</option>
+                        <option value="MWZ">Mwanza</option>
+                        <option value="ARU">Arusha</option>
+                        <option value="ZNZ">Zanzibar</option>
+                        <option value="KIG">Kigoma</option>
+                    </select>
+                    <input type="text" name="district" placeholder="Eneo / Wilaya (mfano: Kigamboni)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="tel" name="contact_phone" value="{saved_phone}" placeholder="Simu ya Mgahawa (Kwa Wateja)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="text" name="first_dish" placeholder="Chakula Maarufu (mfano: Biryani Kuku)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="number" name="starting_price" placeholder="Bei ya Chakula TZS (mfano: 10000)" min="500" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+
+                    <div style="grid-column: 1 / -1; background:#eef9f1; padding:12px; border-radius:8px; border:1px solid #b7e4c7; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                        <div>
+                            <strong style="font-size:13px; color:#1b4332;">📍 Mahali Ulipo Mgahawa (GPS Kwa Ajili ya Kupima Nauli):</strong>
+                            <div id="restGpsStatus" style="font-size:12px; color:#2d6a4f;">Bonyeza kitufe kupima eneo la mgahawa wako</div>
+                        </div>
+                        <input type="hidden" name="latitude" id="restLatInput">
+                        <input type="hidden" name="longitude" id="restLngInput">
+                        <button type="button" onclick="captureRestGps()" style="background:#2d6a4f; color:white; border:none; padding:9px 14px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12.5px;">
+                            📍 Chukua GPS ya Mgahawa
+                        </button>
+                    </div>
+
+                    <div style="grid-column: 1 / -1; background:#f8f9fa; padding:12px; border-radius:8px; border:1px solid #e1e8ed;">
+                        <strong style="font-size:13px; color:#2c3e50; display:block; margin-bottom:8px;">💳 Taarifa za Kupokea Malipo (Lipa Namba, Simu au Benki):</strong>
+                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px;">
+                            <select name="payout_method" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                                <optgroup label="🏪 Lipa Namba (Merchant Till / TANQR)">
+                                    <option value="Lipa Namba - M-Pesa">Lipa Namba - M-Pesa</option>
+                                    <option value="Lipa Namba - Mixx by Yas">Lipa Namba - Mixx by Yas (Tigo)</option>
+                                    <option value="Lipa Namba - Airtel Money">Lipa Namba - Airtel Money</option>
+                                    <option value="Lipa Namba - Halopesa">Lipa Namba - Halopesa</option>
+                                    <option value="Lipa Namba - Benki (TANQR)">Lipa Namba - Benki (TANQR)</option>
+                                </optgroup>
+                                <optgroup label="📱 Namba ya Simu ya Kawaida">
+                                    <option value="Simu - M-Pesa">Simu - Vodacom M-Pesa</option>
+                                    <option value="Simu - Mixx by Yas">Simu - Mixx by Yas</option>
+                                    <option value="Simu - Airtel Money">Simu - Airtel Money</option>
+                                    <option value="Simu - Halopesa">Simu - Halopesa</option>
+                                </optgroup>
+                                <optgroup label="🏦 Akaunti ya Benki">
+                                    <option value="Benki - CRDB">Benki - CRDB</option>
+                                    <option value="Benki - NMB">Benki - NMB</option>
+                                    <option value="Benki - NBC">Benki - NBC</option>
+                                    <option value="Benki - TCB">Benki - TCB</option>
+                                </optgroup>
+                            </select>
+                            <input type="text" name="payout_account" value="{saved_phone}" placeholder="Weka Lipa Namba, Simu au Akaunti" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                            <input type="text" name="payout_account_name" value="{saved_name}" placeholder="Jina la Lipa Namba / Mpokeaji" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        </div>
+                    </div>
+
+                    <div style="grid-column: 1 / -1; background:#fffaf5; padding:14px; border-radius:8px; border:1.5px dashed #e67e22;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                            <label style="font-size:13px; font-weight:bold; color:#2c3e50;">
+                                📸 Picha za Mgahawa &amp; Vyakula (Angalau 3):
+                            </label>
+                            <span id="restCounterBadge" style="background:#e74c3c; color:white; padding:4px 10px; border-radius:12px; font-size:12px; font-weight:bold;">
+                                Picha zilizochaguliwa: 0 (Zinahitajika 3+)
+                            </span>
+                        </div>
+                        <input type="file" id="restHiddenPhotos" name="photos" accept="image/*" multiple style="display:none;">
+                        <input type="file" id="restPickerBtn" accept="image/*" multiple style="display:none;">
+                        <button type="button" onclick="document.getElementById('restPickerBtn').click()" style="background:#e67e22; color:white; border:none; padding:9px 16px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:13px;">
+                            + Chagua / Ongeza Picha (Moja moja au Nyingi)
+                        </button>
+                        <div id="restPreviewGrid" style="display:flex; flex-wrap:wrap; gap:10px; margin-top:12px;"></div>
+                    </div>
+
+                    <button type="submit" style="background:#2ecc71; color:white; border:none; padding:12px; border-radius:6px; font-weight:bold; cursor:pointer; grid-column: 1 / -1; font-size:15px;">
+                        Hifadhi Mgahawa Wangu
+                    </button>
+                </form>
+            </div>
+
+            {menu_section}
+
+            <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto; margin-bottom:20px;">
+                <h3 style="margin-top:0; color:#2c3e50;">🛵 Oda za Wateja &amp; Kukabidhi Madereva (Bodaboda / Bajaji / Daladala)</h3>
+                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
+                    <thead>
+                        <tr style="background:#f8f9fa;">
+                            <th style="padding:10px;">Oda &amp; Maelezo</th>
+                            <th style="padding:10px;">Mgao (25% / 75%)</th>
+                            <th style="padding:10px;">Dereva &amp; Tracking</th>
+                        </tr>
+                    </thead>
+                    <tbody>{orders_rows or '<tr><td colspan="3" style="padding:18px; text-align:center; color:#7f8c8d;">Bado hakuna oda ya chakula.</td></tr>'}</tbody>
+                </table>
+            </div>
+
+            <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
+                <h3 style="margin-top:0; color:#2c3e50;">Migahawa Yako Iliyosajiliwa</h3>
+                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
+                    <thead>
+                        <tr style="background:#f8f9fa;">
+                            <th style="padding:10px;">Mgahawa</th>
+                            <th style="padding:10px;">Mahali</th>
+                            <th style="padding:10px;">Menyu ya Vyakula</th>
+                            <th style="padding:10px;">Hali</th>
+                        </tr>
+                    </thead>
+                    <tbody>{rows or '<tr><td colspan="4" style="padding:20px; text-align:center; color:#7f8c8d;">Bado hujasajili mgahawa wowote.</td></tr>'}</tbody>
+                </table>
+            </div>
+        </div>
+
+        <script>
+        function captureRestGps() {{
+            const st = document.getElementById('restGpsStatus');
+            if (!navigator.geolocation) {{
+                st.textContent = 'Kivinjari hakina GPS.';
+                return;
+            }}
+            st.textContent = 'Inatafuta GPS...';
+            navigator.geolocation.getCurrentPosition(function(pos) {{
+                document.getElementById('restLatInput').value = pos.coords.latitude.toFixed(6);
+                document.getElementById('restLngInput').value = pos.coords.longitude.toFixed(6);
+                st.textContent = '✅ GPS Imepatikana: ' + pos.coords.latitude.toFixed(5) + ', ' + pos.coords.longitude.toFixed(5);
+            }}, function() {{
+                st.textContent = '⚠️ Imeshindwa kupata GPS. Ruhusu Location kwenye simu/kompyuta.';
+            }});
+        }}
+
+        (function() {{
+            const picker = document.getElementById('restPickerBtn');
+            const hiddenInput = document.getElementById('restHiddenPhotos');
+            const grid = document.getElementById('restPreviewGrid');
+            const badge = document.getElementById('restCounterBadge');
+            let storedFiles = [];
+
+            function syncAndRender() {{
+                const dt = new DataTransfer();
+                storedFiles.forEach(function(f) {{ dt.items.add(f); }});
+                hiddenInput.files = dt.files;
+
+                const count = storedFiles.length;
+                if (count >= 3) {{
+                    badge.style.background = '#27ae60';
+                    badge.textContent = '✅ Picha zilizochaguliwa: ' + count + ' (Tayari kuhifadhi!)';
+                }} else {{
+                    badge.style.background = '#e74c3c';
+                    badge.textContent = 'Picha zilizochaguliwa: ' + count + ' (Bado ' + (3 - count) + ' kufika 3)';
+                }}
+
+                grid.innerHTML = '';
+                storedFiles.forEach(function(file, idx) {{
+                    const url = URL.createObjectURL(file);
+                    const card = document.createElement('div');
+                    card.style.cssText = 'position:relative; width:88px; height:88px; border-radius:8px; overflow:hidden; border:1px solid #cbd5e1; background:white;';
+                    card.innerHTML =
+                        '<img src="' + url + '" style="width:100%; height:100%; object-fit:cover;">' +
+                        '<span style="position:absolute; bottom:2px; left:4px; background:rgba(0,0,0,0.65); color:white; font-size:10px; padding:1px 5px; border-radius:4px;">#' + (idx + 1) + '</span>' +
+                        '<button type="button" style="position:absolute; top:2px; right:2px; background:#e74c3c; color:white; border:none; width:20px; height:20px; border-radius:50%; font-size:11px; cursor:pointer; line-height:1;">✕</button>';
+                    card.querySelector('button').onclick = function() {{
+                        storedFiles.splice(idx, 1);
+                        syncAndRender();
+                    }};
+                    grid.appendChild(card);
+                }});
+            }}
+
+            picker.addEventListener('change', function() {{
+                Array.from(picker.files).forEach(function(file) {{
+                    if (storedFiles.length < 8) {{
+                        storedFiles.push(file);
+                    }}
+                }});
+                picker.value = '';
+                syncAndRender();
+            }});
+        }})();
+        </script>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@app.post("/author/restaurants/add")
+async def author_add_restaurant(
+    request: Request,
+    title: str = Form(...),
+    region_code: str = Form(...),
+    district: str = Form(""),
+    contact_phone: str = Form(""),
+    first_dish: str = Form(...),
+    starting_price: float = Form(...),
+    latitude: str = Form(""),
+    longitude: str = Form(""),
+    payout_method: str = Form(...),
+    payout_account: str = Form(...),
+    payout_account_name: str = Form(...),
+    photos: list[UploadFile] = File(...),
+):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/restaurants", status_code=303)
+
+    valid_photos = [p for p in photos if p.filename]
+    if len(valid_photos) < 3:
+        return HTMLResponse(
+            "<script>alert('Tafadhali pakia picha zisizopungua 3 za mgahawa na vyakula!'); window.history.back();</script>",
+            status_code=400,
+        )
+
+    uploaded_urls: list[str] = []
+    for photo in valid_photos[:8]:
+        up = cloudinary.uploader.upload(photo.file, folder="gophigo_restaurants", resource_type="image")
+        if up.get("secure_url"):
+            uploaded_urls.append(up["secure_url"])
+
+    if len(uploaded_urls) < 3:
+        return HTMLResponse(
+            "<script>alert('Imeshindwa kupakia angalau picha 3. Jaribu tena.'); window.history.back();</script>",
+            status_code=500,
+        )
+
+    region_names = {"DAR": "Dar es Salaam", "MWZ": "Mwanza", "ARU": "Arusha", "ZNZ": "Zanzibar", "KIG": "Kigoma"}
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login?next=/author/restaurants", status_code=303)
+
+        author.payout_method = payout_method.strip()
+        author.payout_account = payout_account.strip()
+        author.payout_account_name = payout_account_name.strip().title()
+        session.add(author)
+
+        rest = Product(
+            author_id=author.id,
+            title=title.strip(),
+            ussd_short_name=title.strip()[:14],
+            category="Restaurant",
+            price=starting_price,
+            cover_image=uploaded_urls[0],
+            gallery_images=json.dumps(uploaded_urls),
+            region=region_names.get(region_code, region_code),
+            region_code=region_code,
+            district=district.strip().title(),
+            payout_method=payout_method.strip(),
+            payout_account=payout_account.strip(),
+            payout_account_name=payout_account_name.strip().title(),
+            product_code=f"REST-{uuid.uuid4().hex[:6].upper()}",
+            status="Pending Review",
+        )
+        session.add(rest)
+        session.commit()
+        session.refresh(rest)
+
+        lat_val = float(latitude) if latitude.strip() else None
+        lng_val = float(longitude) if longitude.strip() else None
+        session.execute(
+            text("UPDATE product SET latitude = :lat, longitude = :lng, contact_phone = :cp WHERE id = :pid"),
+            {"lat": lat_val, "lng": lng_val, "cp": contact_phone.strip() or payout_account.strip(), "pid": rest.id},
+        )
+
+        session.add(
+            RestaurantMenuItem(
+                product_id=rest.id,
+                item_name=first_dish.strip(),
+                category_tag="Main Dish",
+                price=float(starting_price),
+            )
+        )
+        session.commit()
+
+    return RedirectResponse(url="/author/restaurants", status_code=303)
+
+
+@app.post("/author/restaurants/add-menu")
+def author_add_restaurant_menu_item(
+    request: Request,
+    product_id: int = Form(...),
+    item_name: str = Form(...),
+    category_tag: str = Form("Main Dish"),
+    price: float = Form(...),
+):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/restaurants", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        rest = session.get(Product, product_id)
+        if author and rest and rest.author_id == author.id:
+            session.add(
+                RestaurantMenuItem(
+                    product_id=rest.id,
+                    item_name=item_name.strip(),
+                    category_tag=category_tag.strip(),
+                    price=float(price),
+                )
+            )
+            session.commit()
+
+    return RedirectResponse(url="/author/restaurants", status_code=303)
+
+
+@app.post("/author/restaurants/dispatch/{purchase_id}")
+def dispatch_restaurant_rider(
+    request: Request,
+    purchase_id: int,
+    vehicle_type: str = Form("Bodaboda"),
+    rider_name: str = Form(...),
+    rider_phone: str = Form(...),
+):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    with Session(engine) as session:
+        p = session.get(Purchase, purchase_id)
+        if p:
+            session.execute(
+                text(
+                    "UPDATE purchase SET vehicle_type = :vt, rider_name = :rn, rider_phone = :rp, delivery_status = 'in_transit' WHERE id = :pid"
+                ),
+                {"vt": vehicle_type, "rn": rider_name.strip(), "rp": rider_phone.strip(), "pid": p.id},
+            )
+            session.commit()
+
+    return RedirectResponse(url="/author/restaurants", status_code=303)
+
+
+# --- CUSTOMER: ORDER FOOD (DELIVERY / TAKE-AWAY / TABLE BOOKING) & LIVE TRACKING ---
+
+@app.get("/restaurant/{product_id}", response_class=HTMLResponse)
+def view_restaurant_page(request: Request, product_id: int):
+    with Session(engine) as session:
+        rest = session.get(Product, product_id)
+        if not rest or rest.category != "Restaurant":
+            return HTMLResponse(f"{get_navbar(request)}<h2 style='text-align:center; padding:50px;'>Mgahawa haupatikani.</h2>{FOOTER}", status_code=404)
+
+        coords_row = session.execute(
+            text("SELECT latitude, longitude, contact_phone FROM product WHERE id = :pid"),
+            {"pid": rest.id},
+        ).first()
+        r_lat = coords_row[0] if (coords_row and coords_row[0] is not None) else -6.8235
+        r_lng = coords_row[1] if (coords_row and coords_row[1] is not None) else 39.2695
+        r_phone = (coords_row[2] if (coords_row and coords_row[2]) else rest.payout_account) or ""
+
+        pics = json.loads(rest.gallery_images or "[]")
+        if not pics and rest.cover_image:
+            pics = [rest.cover_image]
+        gallery_html = "".join([f'<img src="{u}" style="width:100%; height:190px; object-fit:cover; border-radius:10px;">' for u in pics])
+
+        menu_items = session.exec(
+            select(RestaurantMenuItem).where(RestaurantMenuItem.product_id == rest.id, RestaurantMenuItem.is_available == True)
+        ).all()
+
+        menu_rows = ""
+        for m in menu_items:
+            menu_rows += f"""
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:12px; border-bottom:1px solid #eee; gap:10px;">
+                <div>
+                    <strong style="font-size:15px; color:#2c3e50;">{m.item_name}</strong>
+                    <span style="background:#fff3e0; color:#e67e22; padding:2px 8px; border-radius:10px; font-size:11px; margin-left:6px;">{m.category_tag}</span>
+                    <div style="color:#27ae60; font-weight:bold; font-size:13.5px;">TZS {m.price:,.0f}</div>
+                </div>
+                <div style="display:flex; align-items:center; gap:6px;">
+                    <label style="font-size:12px; color:#7f8c8d;">Idadi:</label>
+                    <input type="number" name="qty_{m.id}" value="0" min="0" max="50" style="width:62px; padding:7px; border:1px solid #ccc; border-radius:6px; text-align:center; font-weight:bold;">
+                </div>
+            </div>
+            """
+
+        wa_digits = _normalize_tz_phone(r_phone)
+
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>{rest.title} — Menyu, Delivery &amp; Table Booking</title>
+    </head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
+        {get_navbar(request)}
+        <div style="max-width:920px; margin:25px auto; padding:0 15px;">
+            <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                    <div>
+                        <span style="background:#d35400; color:white; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;">🍽️ RESTAURANT</span>
+                        <h1 style="margin:8px 0 4px; font-size:24px;">{rest.title}</h1>
+                        <p style="margin:0; color:#7f8c8d; font-size:14px;">📍 {rest.district or ''}, {rest.region or ''}</p>
+                    </div>
+                    <div style="display:flex; gap:8px;">
+                        <a href="tel:{r_phone}" style="background:#2c3e50; color:white; padding:9px 14px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:bold;">📞 Piga Mgahawa</a>
+                        <a href="https://wa.me/{wa_digits}?text=Habari%20{rest.title}%2C%20nataka%20kuweka%20oda%20kupitia%20Gophigo" target="_blank" style="background:#25D366; color:white; padding:9px 14px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:bold;">💬 WhatsApp</a>
+                    </div>
+                </div>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px; margin-top:14px;">
+                    {gallery_html}
+                </div>
+            </div>
+
+            <form action="/restaurant/{rest.id}/order" method="POST" style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06);">
+                <h3 style="margin-top:0;">1. Chagua Aina ya Huduma</h3>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-bottom:18px;">
+                    <label style="border:1.5px solid #e67e22; padding:12px; border-radius:8px; cursor:pointer; background:#fffaf5;">
+                        <input type="radio" name="fulfillment_type" value="Delivery" checked onclick="toggleOrderMode('Delivery')">
+                        <strong>🛵 Food Delivery</strong><br><small style="color:#7f8c8d;">Nauli inapimwa kwa umbali (GPS)</small>
+                    </label>
+                    <label style="border:1.5px solid #ccc; padding:12px; border-radius:8px; cursor:pointer;">
+                        <input type="radio" name="fulfillment_type" value="Take-away" onclick="toggleOrderMode('Take-away')">
+                        <strong>🥡 Take-away</strong><br><small style="color:#7f8c8d;">Bure (Unapitia mwenyewe)</small>
+                    </label>
+                    <label style="border:1.5px solid #ccc; padding:12px; border-radius:8px; cursor:pointer;">
+                        <input type="radio" name="fulfillment_type" value="Table Booking" onclick="toggleOrderMode('Table Booking')">
+                        <strong>🍽️ Weka Meza (Dine-In)</strong><br><small style="color:#7f8c8d;">Hifadhi meza &amp; chakula</small>
+                    </label>
+                </div>
+
+                <div id="deliveryBox" style="background:#f0f7ff; padding:14px; border-radius:10px; border:1px solid #bae0ff; margin-bottom:18px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                        <strong style="font-size:13.5px; color:#0050b3;">🚚 Chagua Usafiri &amp; Pima Umbali Wako:</strong>
+                        <button type="button" onclick="calcCustomerDistance()" style="background:#1677ff; color:white; border:none; padding:8px 13px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12.5px;">
+                            📍 Pima Umbali &amp; Nauli (GPS)
+                        </button>
+                    </div>
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px;">
+                        <select id="vehicleSelect" name="vehicle_type" onchange="recalcFareOnly()" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                            <option value="Bodaboda">🏍️ Bodaboda (Sahani 1-4)</option>
+                            <option value="Bajaji">🛺 Bajaji (Mzigo wa Kati)</option>
+                            <option value="Daladala">🚐 Daladala / Van (Oda Kubwa)</option>
+                        </select>
+                        <input type="text" name="delivery_address" placeholder="Mtaa / Nyumba / Eneo ulipo" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    </div>
+                    <input type="hidden" name="distance_km" id="distKmInput" value="2.0">
+                    <div id="farePreviewText" style="margin-top:8px; font-size:13px; font-weight:bold; color:#0050b3;">
+                        Umbali wa makadirio: 2.0 km • Nauli ya Bodaboda: TZS 2,000
+                    </div>
+                </div>
+
+                <h3>2. Chagua Vyakula Kwenye Menyu</h3>
+                <div style="border:1px solid #eee; border-radius:8px; margin-bottom:18px;">
+                    {menu_rows or '<p style="padding:15px; color:#7f8c8d;">Hakuna menyu iliyowekwa bado.</p>'}
+                </div>
+
+                <h3>3. Taarifa Zako &amp; Malipo</h3>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px; margin-bottom:14px;">
+                    <input type="text" name="customer_name" placeholder="Jina Lako Kamili" required style="padding:11px; border:1px solid #ccc; border-radius:8px;">
+                    <input type="tel" name="phone_number" placeholder="Namba ya Simu ya Malipo (07...)" required style="padding:11px; border:1px solid #ccc; border-radius:8px;">
+                </div>
+
+                <div id="tableFields" style="display:none; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-bottom:14px; background:#f8f9fa; padding:12px; border-radius:8px;">
+                    <div><label style="font-size:12px;">Tarehe ya Kuja:</label><input type="date" name="visit_date" style="width:100%; padding:9px; border:1px solid #ccc; border-radius:6px;"></div>
+                    <div><label style="font-size:12px;">Saa ya Kuja:</label><input type="time" name="visit_time" value="19:00" style="width:100%; padding:9px; border:1px solid #ccc; border-radius:6px;"></div>
+                    <div><label style="font-size:12px;">Idadi ya Wageni:</label><input type="number" name="guests" value="2" min="1" style="width:100%; padding:9px; border:1px solid #ccc; border-radius:6px;"></div>
+                </div>
+
+                <button type="submit" style="width:100%; background:#27ae60; color:white; border:none; padding:14px; border-radius:8px; font-weight:bold; font-size:16px; cursor:pointer;">
+                    📲 Lipia Oda Yangu Sasa (M-Pesa / Mixx / Airtel)
+                </button>
+            </form>
+        </div>
+
+        <script>
+        const REST_LAT = {r_lat};
+        const REST_LNG = {r_lng};
+
+        function recalcFareOnly() {{
+            const km = parseFloat(document.getElementById('distKmInput').value || '2.0');
+            const v = document.getElementById('vehicleSelect').value;
+            let base = 2000, perKm = 800;
+            if (v === 'Bajaji') {{ base = 3000; perKm = 1200; }}
+            if (v === 'Daladala') {{ base = 5000; perKm = 1800; }}
+            const extra = Math.max(0, km - 2.0);
+            const fare = Math.round((base + extra * perKm) / 500) * 500;
+            document.getElementById('farePreviewText').textContent =
+                'Umbali: ' + km.toFixed(1) + ' km • Nauli ya ' + v + ': TZS ' + fare.toLocaleString();
+        }}
+
+        function calcCustomerDistance() {{
+            const txt = document.getElementById('farePreviewText');
+            if (!navigator.geolocation) {{
+                txt.textContent = 'Kivinjari hakina GPS. Nauli ya kawaida TZS 2,000 itatumika.';
+                return;
+            }}
+            txt.textContent = 'Inapima umbali kutoka mgahawani...';
+            navigator.geolocation.getCurrentPosition(function(pos) {{
+                const lat2 = pos.coords.latitude;
+                const lon2 = pos.coords.longitude;
+                const R = 6371;
+                const dLat = (lat2 - REST_LAT) * Math.PI / 180;
+                const dLon = (lon2 - REST_LNG) * Math.PI / 180;
+                const a = Math.sin(dLat/2)*Math.sin(dLat/2) +
+                          Math.cos(REST_LAT*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)*Math.sin(dLon/2);
+                const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+                const roadKm = Math.max(0.5, R * c * 1.25);
+                document.getElementById('distKmInput').value = roadKm.toFixed(2);
+                recalcFareOnly();
+            }}, function() {{
+                txt.textContent = '⚠️ Ruhusu GPS ili kupima umbali sahihi (sasa inatumia 2.0 km).';
+            }});
+        }}
+
+        function toggleOrderMode(mode) {{
+            document.getElementById('deliveryBox').style.display = (mode === 'Delivery') ? 'block' : 'none';
+            document.getElementById('tableFields').style.display = (mode === 'Table Booking') ? 'grid' : 'none';
+        }}
+        </script>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@app.post("/restaurant/{product_id}/order")
+async def submit_restaurant_order(request: Request, product_id: int):
+    form = await request.form()
+    fulfillment_type = str(form.get("fulfillment_type") or "Delivery")
+    vehicle_type = str(form.get("vehicle_type") or "Bodaboda")
+    customer_name = str(form.get("customer_name") or "Mteja").strip()
+    phone_number = str(form.get("phone_number") or "").strip()
+    delivery_address = str(form.get("delivery_address") or "").strip()
+    dist_km = float(form.get("distance_km") or 2.0)
+    visit_date = str(form.get("visit_date") or "")
+    visit_time = str(form.get("visit_time") or "")
+    guests = str(form.get("guests") or "2")
+
+    with Session(engine) as session:
+        rest = session.get(Product, product_id)
+        if not rest:
+            return RedirectResponse("/", status_code=303)
+
+        menu_items = session.exec(select(RestaurantMenuItem).where(RestaurantMenuItem.product_id == rest.id)).all()
+
+        food_total = 0.0
+        picked_lines = []
+        for m in menu_items:
+            qty_raw = form.get(f"qty_{m.id}")
+            qty = int(qty_raw) if (qty_raw and str(qty_raw).isdigit()) else 0
+            if qty > 0:
+                sub = qty * float(m.price)
+                food_total += sub
+                picked_lines.append(f"{m.item_name} x{qty} (TZS {sub:,.0f})")
+
+        if food_total <= 0 and fulfillment_type != "Table Booking":
+            return HTMLResponse(
+                "<script>alert('Tafadhali chagua angalau chakula kimoja kwenye menyu!'); window.history.back();</script>",
+                status_code=400,
+            )
+
+        if food_total <= 0 and fulfillment_type == "Table Booking":
+            food_total = 10000.0
+
+        # Hesabu ya 10% Gophigo kwenye Chakula NA 10% Gophigo kwenye Nauli
+        delivery_fare = _calc_transport_fare(dist_km, vehicle_type) if fulfillment_type == "Delivery" else 0.0
+        food_gophigo_fee = round(food_total * 0.10, 2)
+        food_partner_share = round(food_total - food_gophigo_fee, 2)
+        adv_25 = round(food_partner_share * 0.25, 2)
+        escrow_75 = round(food_partner_share - adv_25, 2)
+
+        rider_gophigo_fee = round(delivery_fare * 0.10, 2)
+        rider_90_share = round(delivery_fare - rider_gophigo_fee, 2)
+
+        total_gophigo_fee = round(food_gophigo_fee + rider_gophigo_fee, 2)
+        grand_total = round(food_total + delivery_fare, 2)
+
+        ref_code = f"FOOD-{uuid.uuid4().hex[:6].upper()}"
+        otp_pin = str(random.randint(1000, 9999))
+
+        summary_txt = f"{fulfillment_type}: {', '.join(picked_lines) or 'Table Reservation'}"
+        if fulfillment_type == "Table Booking":
+            summary_txt += f" | Tarehe: {visit_date} Saa: {visit_time} ({guests} Wageni)"
+
+        purchase = Purchase(
+            author_id=rest.author_id,
+            book_title=f"{rest.title} ({fulfillment_type})",
+            format_bought="Restaurant",
+            amount_paid=grand_total,
+            gophigo_fee=total_gophigo_fee,
+            partner_share=food_partner_share,
+            reference=ref_code,
+            status="pending",
+            region=rest.region,
+        )
+        session.add(purchase)
+        session.commit()
+        session.refresh(purchase)
+
+        session.execute(
+            text(
+                "UPDATE purchase SET fulfillment_type = :ft, vehicle_type = :vt, delivery_address = :da, "
+                "order_details = :od, delivery_otp = :otp, delivery_fare = :df, rider_share = :rs, "
+                "initial_partner_payout = :adv, escrow_held = :esc WHERE id = :pid"
+            ),
+            {
+                "ft": fulfillment_type,
+                "vt": vehicle_type,
+                "da": delivery_address,
+                "od": summary_txt,
+                "otp": otp_pin,
+                "df": delivery_fare,
+                "rs": rider_90_share,
+                "adv": adv_25,
+                "esc": escrow_75,
+                "pid": purchase.id,
+            },
+        )
+        session.commit()
+
+        snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
+        norm_phone = _normalize_tz_phone(phone_number)
+        if snippe_key and norm_phone:
+            import httpx
+            try:
+                httpx.post(
+                    "https://api.snippe.sh/v1/payments",
+                    json={
+                        "payment_type": "mobile",
+                        "details": {"amount": int(grand_total), "currency": "TZS"},
+                        "phone_number": norm_phone,
+                        "customer": {
+                            "firstname": customer_name.split()[0],
+                            "lastname": customer_name.split()[-1],
+                            "email": "food@gophigo.co.tz",
+                        },
+                        "metadata": {"purchase_reference": ref_code},
+                    },
+                    headers={"Authorization": f"Bearer {snippe_key}", "Content-Type": "application/json"},
+                    timeout=15.0,
+                )
+            except Exception as e:
+                print("Snippe Restaurant STK error:", e)
+
+    return RedirectResponse(url=f"/track/{ref_code}", status_code=303)
+
+
+@app.get("/track/{reference}", response_class=HTMLResponse)
+def track_food_order(request: Request, reference: str):
+    with Session(engine) as session:
+        p = session.exec(select(Purchase).where(Purchase.reference == reference)).first()
+        if not p:
+            return HTMLResponse(f"{get_navbar(request)}<h2 style='text-align:center; padding:50px;'>Oda haikupatikana.</h2>{FOOTER}", status_code=404)
+
+        extra = session.execute(
+            text(
+                "SELECT fulfillment_type, vehicle_type, delivery_address, order_details, delivery_otp, "
+                "rider_name, rider_phone, rider_lat, rider_lng, delivery_status, delivery_fare, rider_share FROM purchase WHERE id = :pid"
+            ),
+            {"pid": p.id},
+        ).first()
+
+        author = session.get(Author, p.author_id)
+        rest_phone = (author.payout_account if author else "") or (author.phone_number if author else "") or ""
+        rest_wa = _normalize_tz_phone(rest_phone)
+
+        f_type = (extra[0] if extra else "Delivery") or "Delivery"
+        v_type = (extra[1] if extra else "Bodaboda") or "Bodaboda"
+        addr = (extra[2] if extra else "-") or "-"
+        details = (extra[3] if extra else p.book_title) or p.book_title
+        otp_pin = (extra[4] if extra else "----") or "----"
+        r_name = extra[5] if extra else None
+        r_phone = extra[6] if extra else None
+        r_lat = extra[7] if extra else None
+        r_lng = extra[8] if extra else None
+        d_status = (extra[9] if extra else "preparing") or "preparing"
+
+        rider_card = ""
+        if r_phone:
+            r_wa = _normalize_tz_phone(r_phone)
+            gps_line = (
+                f'📍 GPS ya Dereva: <a href="https://maps.google.com/?q={r_lat},{r_lng}" target="_blank" style="color:#1677ff; font-weight:bold;">Fungua Ramani ({r_lat:.5f}, {r_lng:.5f})</a>'
+                if (r_lat and r_lng)
+                else "⏳ Dereva akibonyeza link yake, GPS itaonekana hapa live."
+            )
+            rider_card = f"""
+            <div style="background:#eef9f1; border:1px solid #b7e4c7; padding:14px; border-radius:10px; margin:14px 0;">
+                <strong>🏍️ Dereva Wako ({v_type}): {r_name}</strong>
+                <div style="font-size:13px; margin:6px 0;">{gps_line}</div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+                    <a href="tel:{r_phone}" style="background:#2c3e50; color:white; padding:7px 12px; border-radius:6px; text-decoration:none; font-size:12.5px; font-weight:bold;">📞 Piga Dereva</a>
+                    <a href="https://wa.me/{r_wa}?text=Habari%20{r_name}%2C%20nafuatilia%20oda%20yangu%20{p.reference}" target="_blank" style="background:#25D366; color:white; padding:7px 12px; border-radius:6px; text-decoration:none; font-size:12.5px; font-weight:bold;">💬 WhatsApp Dereva</a>
+                    <button type="button" onclick="shareRiderGps()" style="background:#1677ff; color:white; border:none; padding:7px 12px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12.5px;">📡 Mimi ni Dereva: Tuma GPS Yangu</button>
+                </div>
+            </div>
+            """
+
+        pin_verify_box = ""
+        if d_status != "delivered":
+            pin_verify_box = f"""
+            <form action="/track/{p.reference}/confirm-pin" method="POST" style="background:#fffbe6; border:1px solid #ffe58f; padding:14px; border-radius:10px; margin-top:16px;">
+                <strong style="font-size:13px; color:#874d00;">🔐 Thibitisha Mapokezi (Kwa Dereva / Mgahawa):</strong>
+                <p style="font-size:12px; color:#614700; margin:4px 0 8px;">Ingiza PIN ya tarakimu 4 ya mteja kufungua 75% ya mgahawa na 90% ya nauli ya dereva.</p>
+                <div style="display:flex; gap:8px;">
+                    <input type="text" name="otp_pin" maxlength="4" placeholder="PIN (mfano 4829)" required style="padding:9px; border:1px solid #ccc; border-radius:6px; width:140px; font-weight:bold; text-align:center;">
+                    <button type="submit" style="background:#27ae60; color:white; border:none; padding:9px 14px; border-radius:6px; font-weight:bold; cursor:pointer;">✅ Kamilisha Delivery</button>
+                </div>
+            </form>
+            """
+        else:
+            pin_verify_box = '<div style="background:#dcfce7; color:#166534; padding:14px; border-radius:10px; margin-top:16px; font-weight:bold;">🎉 Chakula kimefika salama! 75% ya mgahawa na 90% ya dereva zimefunguliwa.</div>'
+
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Fuatilia Oda #{p.reference} — Gophigo</title>
+    </head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
+        {get_navbar(request)}
+        <div style="max-width:640px; margin:30px auto; background:white; padding:24px; border-radius:14px; box-shadow:0 3px 14px rgba(0,0,0,0.08);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <span style="background:#2c3e50; color:#f1c40f; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;">ODA #{p.reference}</span>
+                <span style="background:#e67e22; color:white; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;">Hali: {d_status.upper()}</span>
+            </div>
+
+            <h2 style="margin:12px 0 4px;">{p.book_title}</h2>
+            <p style="color:#7f8c8d; font-size:13.5px; margin-top:0;">Jumla: <strong>TZS {p.amount_paid:,.0f}</strong> • Mahali: {addr}</p>
+
+            <div style="background:#f0f7ff; border:1.5px dashed #1677ff; padding:14px; border-radius:10px; text-align:center; margin:14px 0;">
+                <div style="font-size:12px; color:#0050b3; font-weight:bold;">PIN YAKO YA SIRI YA MAPOKEZI (MPE DEREVA AKIFIKA TU):</div>
+                <div style="font-size:28px; font-weight:900; letter-spacing:6px; color:#003a8c; margin-top:4px;">{otp_pin}</div>
+            </div>
+
+            <div style="background:#f8f9fa; padding:12px; border-radius:8px; font-size:13px; margin-bottom:12px;">
+                <strong>Maelezo:</strong> {details}
+            </div>
+
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <a href="tel:{rest_phone}" style="background:#2c3e50; color:white; padding:8px 14px; border-radius:7px; text-decoration:none; font-size:13px; font-weight:bold;">📞 Piga Mgahawa</a>
+                <a href="https://wa.me/{rest_wa}?text=Habari%2C%20nafuatilia%20oda%20yangu%20%23{p.reference}" target="_blank" style="background:#25D366; color:white; padding:8px 14px; border-radius:7px; text-decoration:none; font-size:13px; font-weight:bold;">💬 WhatsApp Mgahawa</a>
+            </div>
+
+            {rider_card}
+            {pin_verify_box}
+        </div>
+
+        <script>
+        function shareRiderGps() {{
+            if (!navigator.geolocation) {{
+                alert('Simu haina GPS.');
+                return;
+            }}
+            navigator.geolocation.watchPosition(function(pos) {{
+                fetch('/track/{p.reference}/ping', {{
+                    method: 'POST',
+                    headers: {{'Content-Type': 'application/json'}},
+                    body: JSON.stringify({{lat: pos.coords.latitude, lng: pos.coords.longitude}})
+                }});
+            }});
+            alert('✅ GPS yako imeunganishwa! Mteja sasa anakuona unavyosogea.');
+        }}
+        </script>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@app.post("/track/{reference}/ping")
+async def update_rider_gps_ping(reference: str, request: Request):
+    data = await request.json()
+    lat = float(data.get("lat") or 0)
+    lng = float(data.get("lng") or 0)
+    if lat and lng:
+        with Session(engine) as session:
+            session.execute(
+                text("UPDATE purchase SET rider_lat = :lat, rider_lng = :lng WHERE reference = :ref"),
+                {"lat": lat, "lng": lng, "ref": reference},
+            )
+            session.commit()
+    return JSONResponse({"ok": True})
+
+
+@app.post("/track/{reference}/confirm-pin")
+def confirm_delivery_pin(reference: str, otp_pin: str = Form(...)):
+    with Session(engine) as session:
+        p = session.exec(select(Purchase).where(Purchase.reference == reference)).first()
+        if not p:
+            return RedirectResponse("/", status_code=303)
+
+        row = session.execute(
+            text("SELECT delivery_otp FROM purchase WHERE id = :pid"),
+            {"pid": p.id},
+        ).first()
+        saved_otp = (row[0] if row else "") or ""
+
+        if saved_otp and otp_pin.strip() == saved_otp.strip():
+            session.execute(
+                text("UPDATE purchase SET delivery_status = 'delivered', escrow_held = 0 WHERE id = :pid"),
+                {"pid": p.id},
+            )
+            p.status = "paid"
+            session.add(p)
+            session.commit()
+            return RedirectResponse(url=f"/track/{reference}", status_code=303)
+
+    return HTMLResponse(
+        "<script>alert('❌ PIN uliyoingiza si sahihi! Muulize mteja tarakimu 4 zilizo kwenye skrini yake.'); window.history.back();</script>",
+        status_code=400,
+    )
+
+
+# --- ADMIN: APPROVE RESTAURANTS ---
+
+@app.get("/admin/restaurants", response_class=HTMLResponse)
+def admin_manage_restaurants(request: Request):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+
+    with Session(engine) as session:
+        restaurants = session.exec(
+            select(Product).where(Product.category == "Restaurant").order_by(Product.id.desc())
+        ).all()
+
+        rows = ""
+        for r in restaurants:
+            menu_items = session.exec(select(RestaurantMenuItem).where(RestaurantMenuItem.product_id == r.id)).all()
+            menu_txt = ", ".join([f"{m.item_name} ({m.price:,.0f})" for m in menu_items]) or "-"
+            pics = json.loads(r.gallery_images or "[]")
+            pay_info = f"{r.payout_method or '-'}: {r.payout_account or '-'}"
+            is_app = (r.status == "Approved")
+            btn_txt = "⏸️ Ondoa Sokoni" if is_app else "✅ Approve (Ingiza Sokoni)"
+            btn_bg = "#f39c12" if is_app else "#27ae60"
+            rows += f"""
+            <tr>
+                <td style="padding:10px; border-bottom:1px solid #eee;">
+                    <strong>{r.title}</strong>
+                    <div style="font-size:11px; color:#7f8c8d;">📸 Picha {len(pics)} • 💳 {pay_info} • <strong>{r.status}</strong></div>
+                </td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">{r.region} ({r.district or '-'})</td>
+                <td style="padding:10px; border-bottom:1px solid #eee; font-size:12.5px;">{menu_txt}</td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">
+                    <form action="/admin/restaurants/approve/{r.id}" method="POST" style="margin:0;">
+                        <button type="submit" style="background:{btn_bg}; color:white; border:none; padding:6px 12px; border-radius:5px; font-weight:bold; cursor:pointer; font-size:12px;">{btn_txt}</button>
+                    </form>
+                </td>
+            </tr>
+            """
+
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Admin — Migahawa (Restaurants)</title></head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0;">
+        {get_navbar(request)}
+        <div style="max-width:960px; margin:30px auto; padding:0 15px;">
+            <div style="background:white; padding:22px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
+                <h2 style="margin-top:0; color:#2c3e50;">🍽️ Simamia Migahawa (Restaurants &amp; Delivery)</h2>
+                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
+                    <thead>
+                        <tr style="background:#f8f9fa;">
+                            <th style="padding:10px;">Mgahawa &amp; Lipa Namba</th>
+                            <th style="padding:10px;">Mahali</th>
+                            <th style="padding:10px;">Menyu</th>
+                            <th style="padding:10px;">Hatua</th>
+                        </tr>
+                    </thead>
+                    <tbody>{rows or '<tr><td colspan="4" style="padding:20px; text-align:center;">Hakuna mgahawa bado.</td></tr>'}</tbody>
+                </table>
+            </div>
+        </div>
+        {FOOTER}
+    </body>
+    </html>
+    """
+    
+@app.post("/admin/restaurants/approve/{product_id}")
+def admin_approve_restaurant(request: Request, product_id: int):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+    with Session(engine) as session:
+        rest = session.get(Product, product_id)
+        if rest:
+            rest.status = "Approved" if rest.status != "Approved" else "Pending Review"
+            session.add(rest)
+            session.commit()
+    return RedirectResponse(url="/admin/restaurants", status_code=303)
