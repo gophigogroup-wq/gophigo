@@ -306,7 +306,7 @@ def get_navbar(request: Request) -> str:
         links += f'<a href="/author/stays" style="color: #2ecc71; font-weight: bold; {link_style}">🏨 Hotel/Apt</a>'
         partner_slug = author.author_reg_no if (author and author.author_reg_no) else (author.id if author)
         if partner_slug:
-            links += f'<a href="/partner/{partner_slug}" style="color: #1abc9c; font-weight: bold; {link_style}">🏪 My Store</a>'
+        links += f'<a href="/partner/{partner_slug}" style="color: #1abc9c; font-weight: bold; {link_style}">🏪 My Store</a>'
         links += f'<a href="/logout" style="color: #e74c3c; {link_style}">Logout</a>'
     elif c:
         links += f'<a href="/my-library" style="color: #2ecc71; font-weight: bold; {link_style}">My Library</a>'
