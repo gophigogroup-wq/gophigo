@@ -2,7 +2,6 @@ from datetime import datetime, timezone
 from typing import Optional
 from sqlmodel import SQLModel, Field
  
-
 class HotelRoom(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     product_id: int = Field(foreign_key="product.id")
@@ -11,7 +10,6 @@ class HotelRoom(SQLModel, table=True):
     total_rooms: int = Field(default=1)
     available_rooms: int = Field(default=1)
     amenities: Optional[str] = Field(default=None)
-
 
 class Author(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -126,7 +124,6 @@ class Employee(SQLModel, table=True):
     must_change_password: bool = Field(default=True)
     reset_token: Optional[str] = Field(default=None)
 
-
 class ProductTrack(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     product_id: int = Field(foreign_key="product.id")
@@ -142,6 +139,7 @@ class Review(SQLModel, table=True):
     customer_id: int
     rating: int
     comment: str
+
 class PayoutRequest(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     account_type: str = Field(default="author")  # "author" (creator 50%) or "customer" (affiliate 5%)
@@ -155,6 +153,7 @@ class PayoutRequest(SQLModel, table=True):
     admin_note: Optional[str] = Field(default=None)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     processed_at: Optional[datetime] = Field(default=None)
+ 
 class PromoCode(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     author_id: int = Field(foreign_key="author.id")
@@ -182,13 +181,12 @@ class BusRoute(SQLModel, table=True):
     commission_percent: float = Field(default=10.0)
     is_active: bool = True
  
- class CustomerWallet(SQLModel, table=True):
+class CustomerWallet(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     customer_id: int = Field(index=True, unique=True)
     phone_number: Optional[str] = Field(default=None, index=True)
     balance: float = Field(default=0.0)
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
 
 class USSDSession(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
