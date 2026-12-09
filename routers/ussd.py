@@ -377,3 +377,769 @@ async def _process_stay_flow(
 
             return False, (
                 f"Asante {guest_name}!\n"
+                f"Ombi la TZS {amount_to_charge:,.0f} ({selected_prop.title}) limetumwa.\n"
+                "Weka PIN yako kupata vocha ya kuingia kwa SMS."
+            )
+        else:
+            purchase.status = "failed"
+            session.add(purchase)
+            session.commit()
+            return False, "Samahani, mtandao wa malipo una changamoto. Jaribu tena."
+
+
+async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[bool, str]:
+    """Menyu Kuu ya GOPHIGO (*148*56*127#)."""
+    clean_phone = _normalize_tz_phone(phone_number)
+
+    if len(raw_steps) == 0:
+        return True, (
+            "Karibu GOPHIGO (*148*56*127#)\n"
+            "1. LipaPolepole (Lipa Awamu)\n"
+            "2. Kata Tiketi ya Basi\n"
+            "3. Hotel, Apartment & Mgahawa\n"
+            "4. Kumbi (Harusi & Mikutano)\n"
+            "5. Salio & Oda Zangu"
+        )
+
+    main_choice = raw_steps[0]
+
+    # --- OPTION 5: WALLET & BOOKINGS ---
+    if main_choice == "5":
+        with Session(engine) as session:
+            customer = _get_or_create_ussd_customer(session, clean_phone)
+            wallet = session.exec(
+                select(CustomerWallet).where(CustomerWallet.customer_id == customer.id)
+            ).first()
+            bal = int(wallet.balance) if wallet else 0
+            latest = session.exec(
+                select(Purchase).where(Purchase.phone_number == clean_phone).order_by(Purchase.id.desc())
+            ).first()
+            if latest:
+                extra = f" Siti {latest.seat_number}" if latest.seat_number else ""
+                info_txt = f"Oda: #{latest.reference}{extra} ({latest.status})"
+            else:
+                info_txt = "Hakuna oda bado."
+            return False, f"GOPHIGO Wallet: TZS {bal:,}\n{info_txt}"
+
+    # --- OPTION 1: LIPAPOLEPOLE TOP-UP ---
+    if main_choice == "1":
+        with Session(engine) as session:
+            booking = session.exec(
+                select(Purchase).where(
+                    Purchase.phone_number == clean_phone,
+                    Purchase.status == "partially_paid",
+                ).order_by(Purchase.id.desc())
+            ).first()
+
+            if not booking:
+                return False, (
+                    "Huna deni la LipaPolepole linaloendelea.\n"
+                    "Piga *148*56*127# kuanza oda mpya."
+                )
+
+            if len(raw_steps) == 1:
+                return True, (
+                    f"Oda #{booking.reference}\n"
+                    f"{booking.book_title}\n"
+                    f"Salio: TZS {booking.balance_due:,.0f}\n"
+                    "Weka kiasi cha kulipa:"
+                )
+
+            amt_str = raw_steps[1]
+            if not amt_str.isdigit() or int(amt_str) < 1000:
+                return False, "Kiasi si sahihi (Kima cha chini TZS 1,000)."
+
+            pay_now = min(float(amt_str), float(booking.balance_due))
+            customer = session.get(Customer, booking.customer_id)
+            ok, info = await _trigger_snippe_ussd_push(
+                phone=clean_phone,
+                passenger_name=booking.passenger_name or (customer.fullname if customer else "Mteja"),
+                email=customer.email if customer else f"{clean_phone}@ussd.gophigo.co.tz",
+                amount=pay_now,
+                description=f"LipaPolepole #{booking.reference}",
+                purchase_ref=booking.reference or str(booking.id),
+            )
+            if ok:
+                if info:
+                    booking.snippe_ref = info
+                    session.add(booking)
+                    session.commit()
+                return False, (
+                    f"Ombi la kulipa TZS {pay_now:,.0f} kwa oda #{booking.reference} limetumwa.\n"
+                    "Weka PIN yako kukamilisha."
+                )
+            return False, "Mtandao wa malipo una changamoto. Jaribu tena."
+
+    # --- OPTION 3: HOTEL, APARTMENT & RESTAURANT SUB-MENU ---
+    if main_choice == "3":
+        if len(raw_steps) == 1:
+            return True, (
+                "Chagua Huduma:\n"
+                "1. Hotel / Lodge\n"
+                "2. Apartment\n"
+                "3. Restaurant & Food Delivery"
+            )
+        sub_choice = raw_steps[1]
+        if sub_choice == "1":
+            return await _process_stay_flow(clean_phone, "Hotel", raw_steps[2:])
+        elif sub_choice == "2":
+            return await _process_stay_flow(clean_phone, "Apartment", raw_steps[2:])
+        elif sub_choice == "3":
+            return False, (
+                "Huduma ya Restaurant & Food Delivery (Take-away) inafunguliwa hivi karibuni.\n"
+                "Tembelea www.gophigo.co.tz"
+            )
+        return False, "Chaguo si sahihi. Piga *148*56*127# tena."
+
+    # --- OPTION 4: KUMBI ZA MAHARUSI NA MIKUTANO ---
+    if main_choice == "4":
+        return False, (
+            "Huduma ya Kumbi za Maharusi na Mikutano (ikiwemo Gophigo Kingdom) inafunguliwa hivi karibuni.\n"
+            "Tembelea www.gophigo.co.tz"
+        )
+
+    # --- OPTION 2: BUS TICKETING FLOW ---
+    if main_choice == "2":
+        if len(raw_steps) == 1:
+            return True, (
+                "Unasafiri kutoka wapi?\n"
+                "(Mfano: Kigoma, Dar, Mwanza)"
+            )
+
+        origin_input = raw_steps[1]
+        if len(raw_steps) == 2:
+            if not origin_input:
+                return True, "Tafadhali andika mji unaotoka:"
+            return True, (
+                f"Kutoka: {origin_input.title()}\n"
+                "Unakwenda wapi?\n"
+                "(Mfano: Dar, Dodoma, Arusha)"
+            )
+
+        dest_input = raw_steps[2]
+        if len(raw_steps) == 3:
+            if not dest_input:
+                return True, "Tafadhali andika mji unaokwenda:"
+            today_str = datetime.now().strftime("%d/%m")
+            tomorrow_str = (datetime.now() + timedelta(days=1)).strftime("%d/%m")
+            return True, (
+                f"{origin_input.title()} -> {dest_input.title()}\n"
+                "Chagua tarehe ya safari:\n"
+                f"1. Leo ({today_str})\n"
+                f"2. Kesho ({tomorrow_str})\n"
+                "Au andika tarehe (DD/MM/YYYY)"
+            )
+
+        date_choice = raw_steps[3]
+        if date_choice == "1":
+            dt_obj = datetime.now()
+        elif date_choice == "2":
+            dt_obj = datetime.now() + timedelta(days=1)
+        else:
+            try:
+                dt_obj = datetime.strptime(date_choice, "%d/%m/%Y")
+            except ValueError:
+                return False, "Tarehe si sahihi. Tumia mfumo DD/MM/YYYY (mfano 25/12/2026)."
+
+        if dt_obj.date() < datetime.now().date():
+            return False, "Tarehe ya safari imeshapita. Tafadhali chagua tarehe ijayo."
+
+        travel_date_display = dt_obj.strftime("%d/%m/%Y")
+        travel_date_iso = dt_obj.strftime("%Y-%m-%d")
+
+        with Session(engine) as session:
+            all_routes = session.exec(select(BusRoute).where(BusRoute.is_active == True)).all()
+            matched_buses = [
+                r for r in all_routes
+                if origin_input.lower() in r.origin.lower() and dest_input.lower() in r.destination.lower()
+            ][:5]
+
+            if len(raw_steps) == 4:
+                if not matched_buses:
+                    return False, (
+                        f"Samahani, hakuna basi la {origin_input.title()} kwenda {dest_input.title()} kwa sasa.\n"
+                        "Piga *148*56*127# kujaribu njia nyingine."
+                    )
+                lines = [f"Chagua Basi ({travel_date_display}):"]
+                for idx, bus in enumerate(matched_buses, start=1):
+                    short_name = bus.ussd_short_name or bus.bus_company[:15]
+                    lines.append(f"{idx}. {short_name} {bus.departure_time or ''} - {bus.fare:,.0f}")
+                return True, "\n".join(lines)
+
+            bus_choice_str = raw_steps[4]
+            if not bus_choice_str.isdigit() or not (1 <= int(bus_choice_str) <= len(matched_buses)):
+                return False, "Chaguo la basi si sahihi. Tafadhali anza upya."
+
+            selected_bus = matched_buses[int(bus_choice_str) - 1]
+            seat = _get_available_seat(session, selected_bus, travel_date_iso)
+            if not seat:
+                return False, f"Samahani, siti zote za {selected_bus.bus_company} kwa tarehe {travel_date_display} zimejaa."
+
+            if len(raw_steps) == 5:
+                return True, (
+                    f"{selected_bus.bus_company} (Siti {seat})\n"
+                    f"Nauli: TZS {selected_bus.fare:,.0f} ({travel_date_display})\n"
+                    "Andika jina kamili la abiria:"
+                )
+
+            passenger_name = raw_steps[5].strip().title()
+            if len(passenger_name) < 3:
+                return False, "Jina la abiria ni fupi mno. Tafadhali anza upya."
+
+            dep_utc = _parse_departure_utc(travel_date_iso, selected_bus.departure_time)
+            can_lipapolepole = (dep_utc - datetime.now(timezone.utc)) > timedelta(hours=48)
+
+            if len(raw_steps) == 6:
+                if can_lipapolepole:
+                    deposit = selected_bus.fare * 0.50
+                    return True, (
+                        f"Siti {seat} | TZS {selected_bus.fare:,.0f}\n"
+                        "Chagua malipo:\n"
+                        f"1. Lipa Yote ({selected_bus.fare:,.0f})\n"
+                        f"2. LipaPolepole (Kianzio {deposit:,.0f})"
+                    )
+                return True, (
+                    f"Siti {seat} | TZS {selected_bus.fare:,.0f}\n"
+                    "1. Lipa Yote\n"
+                    "(Safari chini ya saa 48 ni malipo kamili)"
+                )
+
+            pay_choice = raw_steps[6]
+            is_lp = (pay_choice == "2") and can_lipapolepole
+            if pay_choice not in ("1", "2") or (pay_choice == "2" and not can_lipapolepole):
+                return False, "Chaguo la malipo si sahihi. Anza upya."
+
+            final_seat = _get_available_seat(session, selected_bus, travel_date_iso)
+            if not final_seat:
+                return False, f"Samahani, siti ya mwisho ya {selected_bus.bus_company} imechukuliwa sasa hivi."
+
+            amount_to_charge = round(float(selected_bus.fare) * 0.50, 2) if is_lp else float(selected_bus.fare)
+            customer = _get_or_create_ussd_customer(session, clean_phone, passenger_name)
+            merchant = _get_or_create_system_merchant(
+                session, "buses@gophigo.co.tz", "Gophigo Bus Ticketing", "Regional Bus Tickets"
+            )
+
+            purchase_ref = f"GPH-{uuid.uuid4().hex[:6].upper()}"
+            ticket_title = f"{selected_bus.bus_company} ({selected_bus.origin} - {selected_bus.destination} | {travel_date_display})"
+
+            purchase = Purchase(
+                customer_id=customer.id,
+                author_id=selected_bus.author_id or merchant.id,
+                book_title=ticket_title,
+                format_bought="BusTicket",
+                phone_number=clean_phone,
+                reference=purchase_ref,
+                amount_paid=0.0,
+                supporter_tier="Standard",
+                status="pending",
+                bus_route_id=selected_bus.id,
+                passenger_name=passenger_name,
+                travel_date=travel_date_iso,
+                departure_datetime=dep_utc,
+                seat_number=final_seat,
+                is_installment=is_lp,
+                total_price=float(selected_bus.fare),
+                balance_due=float(selected_bus.fare),
+                installment_deadline=(dep_utc - timedelta(hours=24)) if is_lp else None,
+            )
+            session.add(purchase)
+            session.commit()
+
+            ok, info = await _trigger_snippe_ussd_push(
+                phone=clean_phone,
+                passenger_name=passenger_name,
+                email=customer.email,
+                amount=amount_to_charge,
+                description=f"Tiketi #{purchase_ref}: {selected_bus.bus_company} Siti {final_seat}",
+                purchase_ref=purchase_ref,
+            )
+
+            if ok:
+                if info:
+                    purchase.snippe_ref = info
+                    session.add(purchase)
+                    session.commit()
+
+                if is_lp:
+                    return False, (
+                        f"Oda #{purchase_ref} (Siti {final_seat}) imewekwa!\n"
+                        f"Weka PIN kulipa kianzio TZS {amount_to_charge:,.0f}.\n"
+                        "Malizia salio saa 24 kabla ya safari au utakatwa 50%."
+                    )
+
+                return False, (
+                    f"Asante {passenger_name}!\n"
+                    f"Ombi la TZS {amount_to_charge:,.0f} ({selected_bus.bus_company}, Siti {final_seat}) limetumwa.\n"
+                    "Weka PIN yako kupata tiketi kwa SMS."
+                )
+            else:
+                purchase.status = "failed"
+                purchase.seat_number = None
+                session.add(purchase)
+                session.commit()
+                return False, (
+                    "Samahani, mtandao wa malipo una changamoto kwa sasa.\n"
+                    "Tafadhali jaribu tena baada ya dakika chache."
+                )
+
+    return False, "Chaguo si sahihi. Piga *148*56*127# tena."
+
+
+@router.post("/ussd")
+async def ussd_callback(request: Request):
+    content_type = (request.headers.get("content-type") or "").lower()
+
+    if "application/json" in content_type:
+        body = await request.json()
+        command = str(body.get("command") or "initiate").lower()
+        msisdn = str(body.get("msisdn") or "")
+        session_id = str(body.get("session_id") or msisdn)
+        operator = str(body.get("operator") or "")
+        payload = body.get("payload") or {}
+        user_reply = str(payload.get("response") or "").strip()
+
+        with Session(engine) as session:
+            db_sess = session.exec(
+                select(USSDSession).where(USSDSession.session_id == session_id)
+            ).first()
+
+            if command == "terminate":
+                if db_sess:
+                    session.delete(db_sess)
+                    session.commit()
+                return JSONResponse({
+                    "msisdn": msisdn,
+                    "operator": operator,
+                    "session_id": session_id,
+                    "command": "terminate",
+                    "payload": {"request_id": 99, "request": "Asante kwa kutumia GOPHIGO."},
+                })
+
+            if command == "initiate" or not db_sess:
+                steps: list[str] = []
+                if not db_sess:
+                    db_sess = USSDSession(
+                        session_id=session_id,
+                        msisdn=_normalize_tz_phone(msisdn),
+                        operator=operator,
+                        current_step="ACTIVE",
+                        state_json=json.dumps(steps),
+                    )
+                else:
+                    db_sess.state_json = json.dumps(steps)
+                    db_sess.updated_at = datetime.now(timezone.utc)
+                session.add(db_sess)
+                session.commit()
+            else:
+                steps = json.loads(db_sess.state_json or "[]")
+                if user_reply:
+                    steps.append(user_reply)
+                db_sess.state_json = json.dumps(steps)
+                db_sess.updated_at = datetime.now(timezone.utc)
+                session.add(db_sess)
+                session.commit()
+
+        is_continue, message_text = await _process_ussd_steps(msisdn, steps)
+
+        if not is_continue:
+            with Session(engine) as session:
+                db_sess = session.exec(
+                    select(USSDSession).where(USSDSession.session_id == session_id)
+                ).first()
+                if db_sess:
+                    session.delete(db_sess)
+                    session.commit()
+
+        return JSONResponse({
+            "msisdn": msisdn,
+            "operator": operator,
+            "session_id": session_id,
+            "command": "continue" if is_continue else "terminate",
+            "payload": {
+                "request_id": len(steps),
+                "request": message_text,
+            },
+        })
+
+    form = await request.form()
+    phone_number = str(form.get("phoneNumber") or "")
+    text = str(form.get("text") or "")
+    raw_steps = [s.strip() for s in text.split("*")] if text != "" else []
+    is_continue, message_text = await _process_ussd_steps(phone_number, raw_steps)
+    prefix = "CON " if is_continue else "END "
+    return PlainTextResponse(prefix + message_text)
+
+
+# --- ADMIN: MANAGE HOTELS & APARTMENTS SEPARATELY (MIN 3 PHOTOS) ---
+@router.get("/admin/stays", response_class=HTMLResponse)
+def manage_stays(request: Request):
+    from fastpai import get_navbar, FOOTER
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+
+    with Session(engine) as session:
+        stays = session.exec(
+            select(Product).where(Product.category.in_(["Hotel", "Apartment"]))
+        ).all()
+        rows = ""
+        for p in stays:
+            rooms = session.exec(select(HotelRoom).where(HotelRoom.product_id == p.id)).all()
+            room_summary = ", ".join(
+                [f"{r.room_type} ({r.total_rooms} vyumba @ TZS {r.rate_per_night:,.0f})" for r in rooms]
+            ) or "Hakuna chumba bado"
+            pics = json.loads(p.gallery_images or "[]")
+            badge_bg = "#2980b9" if p.category == "Hotel" else "#8e44ad"
+            rows += f"""
+            <tr>
+                <td style="padding:10px; border-bottom:1px solid #eee;">
+                    <span style="background:{badge_bg}; color:white; padding:3px 8px; border-radius:4px; font-size:11px;">{p.category}</span>
+                    <strong style="margin-left:6px;">{p.title}</strong>
+                    <div style="font-size:11px; color:#7f8c8d; margin-top:3px;">📸 Picha {len(pics)}</div>
+                </td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">{p.region or p.region_code} ({p.district or '-'})</td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">{room_summary}</td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">
+                    <form action="/admin/stays/delete/{p.id}" method="POST" style="margin:0;">
+                        <button type="submit" style="background:#e74c3c; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer;">Delete</button>
+                    </form>
+                </td>
+            </tr>
+            """
+
+    return f"""
+    <html>
+    <head><title>Manage Hotels & Apartments — Gophigo</title></head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0;">
+        {get_navbar(request)}
+        <div style="max-width:960px; margin:30px auto; padding:0 15px;">
+            <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                    <h2 style="margin:0; color:#2c3e50;">🏨 Register Hotel or Apartment (*148*56*127#)</h2>
+                    <a href="/ussd-simulator" style="background:#1e272e; color:#f1c40f; padding:8px 14px; border-radius:6px; text-decoration:none; font-weight:bold; font-size:13px;">📱 Open Kitochi Simulator</a>
+                </div>
+                <form action="/admin/stays/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin-top:16px;">
+                    <select name="category" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        <option value="Hotel">Hotel / Lodge</option>
+                        <option value="Apartment">Apartment</option>
+                    </select>
+                    <input type="text" name="title" placeholder="Name (e.g. Gophigo Kingdom)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <select name="region_code" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        <option value="DAR">Dar es Salaam / Kigamboni</option>
+                        <option value="MWZ">Mwanza</option>
+                        <option value="ARU">Arusha</option>
+                        <option value="ZNZ">Zanzibar</option>
+                        <option value="KIG">Kigoma</option>
+                    </select>
+                    <input type="text" name="district" placeholder="Area (e.g. Kigamboni)" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="text" name="room_type" placeholder="Room (e.g. Suite / 2-Bedroom)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="number" name="rate_per_night" placeholder="Rate/Night TZS (e.g. 80000)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="number" name="total_rooms" placeholder="GOPHIGO Rooms (e.g. 4)" value="4" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <div style="grid-column: 1 / -1;">
+                        <label style="font-size:13px; font-weight:bold; color:#2c3e50; display:block; margin-bottom:4px;">
+                            📸 Pakia Picha za Mandhari (Zisipungue 3 — Nje, Chumba, Bafu/Sebule):
+                        </label>
+                        <input type="file" name="photos" accept="image/*" multiple required style="padding:8px; border:1px dashed #3498db; border-radius:6px; width:100%; background:#f8fbff;">
+                    </div>
+                    <button type="submit" style="background:#2ecc71; color:white; border:none; padding:12px; border-radius:6px; font-weight:bold; cursor:pointer; grid-column: 1 / -1;">+ Save Hotel / Apartment</button>
+                </form>
+            </div>
+            <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
+                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
+                    <thead>
+                        <tr style="background:#f8f9fa;">
+                            <th style="padding:10px;">Type & Property Name</th>
+                            <th style="padding:10px;">Location</th>
+                            <th style="padding:10px;">Room & Rate</th>
+                            <th style="padding:10px;">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>{rows or '<tr><td colspan="4" style="padding:20px; text-align:center; color:#7f8c8d;">No Hotels or Apartments registered yet.</td></tr>'}</tbody>
+                </table>
+            </div>
+        </div>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@router.post("/admin/stays/add")
+async def add_stay_property(
+    request: Request,
+    category: str = Form(...),
+    title: str = Form(...),
+    region_code: str = Form(...),
+    district: str = Form(""),
+    room_type: str = Form(...),
+    rate_per_night: float = Form(...),
+    total_rooms: int = Form(4),
+    photos: List[UploadFile] = File(...),
+):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+
+    valid_photos = [p for p in photos if p.filename]
+    if len(valid_photos) < 3:
+        return HTMLResponse(
+            "<script>alert('Tafadhali pakia picha zisizopungua 3 (Nje, Chumba, na Mandhari) kabla ya kusajili!'); window.history.back();</script>",
+            status_code=400,
+        )
+
+    import boto3
+    r2_endpoint = os.environ.get("R2_ENDPOINT_URL") or os.environ.get("CLOUDFLARE_R2_ENDPOINT")
+    r2_key = os.environ.get("R2_ACCESS_KEY_ID") or os.environ.get("AWS_ACCESS_KEY_ID")
+    r2_secret = os.environ.get("R2_SECRET_ACCESS_KEY") or os.environ.get("AWS_SECRET_ACCESS_KEY")
+    r2_bucket = os.environ.get("R2_BUCKET_NAME", "gophigo")
+    r2_public = (os.environ.get("R2_PUBLIC_URL") or "").rstrip("/")
+
+    uploaded_urls: list[str] = []
+    if r2_endpoint and r2_key and r2_secret:
+        s3 = boto3.client(
+            "s3",
+            endpoint_url=r2_endpoint,
+            aws_access_key_id=r2_key,
+            aws_secret_access_key=r2_secret,
+            region_name="auto",
+        )
+        for photo in valid_photos[:8]:
+            ext = os.path.splitext(photo.filename or "")[1].lower() or ".jpg"
+            key = f"stays/{uuid.uuid4().hex}{ext}"
+            content = await photo.read()
+            s3.put_object(
+                Bucket=r2_bucket,
+                Key=key,
+                Body=content,
+                ContentType=photo.content_type or "image/jpeg",
+            )
+            public_url = f"{r2_public}/{key}" if r2_public else f"{r2_endpoint.rstrip('/')}/{r2_bucket}/{key}"
+            uploaded_urls.append(public_url)
+    else:
+        os.makedirs("static/uploads/stays", exist_ok=True)
+        for photo in valid_photos[:8]:
+            ext = os.path.splitext(photo.filename or "")[1].lower() or ".jpg"
+            fname = f"{uuid.uuid4().hex}{ext}"
+            fpath = os.path.join("static/uploads/stays", fname)
+            content = await photo.read()
+            with open(fpath, "wb") as f:
+                f.write(content)
+            uploaded_urls.append(f"/static/uploads/stays/{fname}")
+
+    region_names = {"DAR": "Dar es Salaam", "MWZ": "Mwanza", "ARU": "Arusha", "ZNZ": "Zanzibar", "KIG": "Kigoma"}
+    clean_cat = "Apartment" if category == "Apartment" else "Hotel"
+
+    with Session(engine) as session:
+        merchant = _get_or_create_system_merchant(
+            session, "stays@gophigo.co.tz", "Gophigo Stays & Hospitality", "Partner Hotels & Apartments"
+        )
+        prop = Product(
+            author_id=merchant.id,
+            title=title.strip(),
+            ussd_short_name=title.strip()[:14],
+            category=clean_cat,
+            price=rate_per_night,
+            cover_image=uploaded_urls[0],
+            gallery_images=json.dumps(uploaded_urls),
+            region=region_names.get(region_code, region_code),
+            region_code=region_code,
+            district=district.strip().title(),
+            product_code=f"STAY-{uuid.uuid4().hex[:6].upper()}",
+            status="Approved",
+        )
+        session.add(prop)
+        session.commit()
+        session.refresh(prop)
+
+        room = HotelRoom(
+            product_id=prop.id,
+            room_type=room_type.strip(),
+            rate_per_night=rate_per_night,
+            total_rooms=max(1, total_rooms),
+            available_rooms=max(1, total_rooms),
+        )
+        session.add(room)
+        session.commit()
+
+    return RedirectResponse(url="/admin/stays", status_code=303)
+
+
+@router.post("/admin/stays/delete/{product_id}")
+def delete_stay_property(request: Request, product_id: int):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+    with Session(engine) as session:
+        rooms = session.exec(select(HotelRoom).where(HotelRoom.product_id == product_id)).all()
+        for rm in rooms:
+            session.delete(rm)
+        prop = session.get(Product, product_id)
+        if prop:
+            session.delete(prop)
+        session.commit()
+    return RedirectResponse(url="/admin/stays", status_code=303)
+
+
+# --- ADMIN: MANAGE BUS ROUTES ---
+@router.get("/admin/bus-routes", response_class=HTMLResponse)
+def manage_bus_routes(request: Request):
+    from fastpai import get_navbar, FOOTER
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+
+    with Session(engine) as session:
+        routes = session.exec(select(BusRoute)).all()
+
+    rows = ""
+    for r in routes:
+        rows += f"""
+        <tr>
+            <td style="padding:10px; border-bottom:1px solid #eee;"><strong>{r.bus_company}</strong></td>
+            <td style="padding:10px; border-bottom:1px solid #eee;">{r.origin} → {r.destination}</td>
+            <td style="padding:10px; border-bottom:1px solid #eee;">TZS {r.fare:,.0f}</td>
+            <td style="padding:10px; border-bottom:1px solid #eee;">{r.departure_time or '06:00 AM'}</td>
+            <td style="padding:10px; border-bottom:1px solid #eee;"><code>{r.dedicated_seats or '1A,1B,2A,2B'}</code></td>
+            <td style="padding:10px; border-bottom:1px solid #eee;">
+                <form action="/admin/bus-routes/delete/{r.id}" method="POST" style="margin:0;">
+                    <button type="submit" style="background:#e74c3c; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer;">Delete</button>
+                </form>
+            </td>
+        </tr>
+        """
+
+    return f"""
+    <html>
+    <head><title>Manage USSD Bus Routes — Gophigo</title></head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0;">
+        {get_navbar(request)}
+        <div style="max-width:920px; margin:30px auto; padding:0 15px;">
+            <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                    <h2 style="margin:0; color:#2c3e50;">🚌 Partner Bus Routes (*148*56*127# USSD)</h2>
+                    <a href="/ussd-simulator" style="background:#1e272e; color:#f1c40f; padding:8px 14px; border-radius:6px; text-decoration:none; font-weight:bold; font-size:13px;">📱 Open Kitochi Simulator</a>
+                </div>
+                <form action="/admin/bus-routes/add" method="POST" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:10px; margin-top:16px;">
+                    <input type="text" name="bus_company" placeholder="Bus Name (e.g. Abood Bus Service)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="text" name="origin" placeholder="From (e.g. Kigoma)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="text" name="destination" placeholder="To (e.g. Dar es Salaam)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="number" name="fare" placeholder="Fare TZS (e.g. 50000)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="text" name="departure_time" placeholder="Time (e.g. 06:00 AM)" value="06:00 AM" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="text" name="dedicated_seats" placeholder="Seats (e.g. 1A,1B,2A,2B)" value="1A,1B,2A,2B,3A,3B" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <button type="submit" style="background:#2ecc71; color:white; border:none; padding:10px; border-radius:6px; font-weight:bold; cursor:pointer;">+ Add Bus</button>
+                </form>
+            </div>
+            <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
+                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
+                    <thead>
+                        <tr style="background:#f8f9fa;">
+                            <th style="padding:10px;">Bus Company</th>
+                            <th style="padding:10px;">Route</th>
+                            <th style="padding:10px;">Fare</th>
+                            <th style="padding:10px;">Departure</th>
+                            <th style="padding:10px;">Locked Seats</th>
+                            <th style="padding:10px;">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>{rows or '<tr><td colspan="6" style="padding:20px; text-align:center; color:#7f8c8d;">No bus routes added yet.</td></tr>'}</tbody>
+                </table>
+            </div>
+        </div>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@router.post("/admin/bus-routes/add")
+def add_bus_route(
+    request: Request,
+    bus_company: str = Form(...),
+    origin: str = Form(...),
+    destination: str = Form(...),
+    fare: float = Form(...),
+    departure_time: str = Form("06:00 AM"),
+    dedicated_seats: str = Form("1A,1B,2A,2B,3A,3B"),
+):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+    with Session(engine) as session:
+        session.add(
+            BusRoute(
+                bus_company=bus_company.strip(),
+                ussd_short_name=bus_company.strip()[:14],
+                origin=origin.strip().title(),
+                destination=destination.strip().title(),
+                fare=fare,
+                departure_time=departure_time.strip(),
+                dedicated_seats=dedicated_seats.strip().upper(),
+            )
+        )
+        session.commit()
+    return RedirectResponse(url="/admin/bus-routes", status_code=303)
+
+
+@router.post("/admin/bus-routes/delete/{route_id}")
+def delete_bus_route(request: Request, route_id: int):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+    with Session(engine) as session:
+        r = session.get(BusRoute, route_id)
+        if r:
+            session.delete(r)
+            session.commit()
+    return RedirectResponse(url="/admin/bus-routes", status_code=303)
+
+
+@router.get("/ussd-simulator", response_class=HTMLResponse)
+def ussd_simulator():
+    return """
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Kitochi USSD Simulator (*148*56*127#) — Gophigo</title>
+        <style>
+            body { font-family: monospace; background: #1e272e; color: white; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+            .phone { background: #2f3640; padding: 22px; border-radius: 28px; width: 320px; border: 4px solid #7f8fa6; box-shadow: 0 12px 30px rgba(0,0,0,0.4); }
+            .screen { background: #95afc0; color: #130f40; padding: 14px; border-radius: 10px; min-height: 180px; white-space: pre-wrap; font-size: 14px; font-weight: bold; margin-bottom: 12px; }
+            input { width: 100%; padding: 10px; border-radius: 6px; border: none; font-size: 15px; box-sizing: border-box; margin-bottom: 10px; }
+            .btn-row { display: flex; gap: 8px; }
+            button { flex: 1; padding: 10px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 14px; }
+        </style>
+    </head>
+    <body>
+        <div class="phone">
+            <div style="text-align:center; font-size:12px; color:#dcdde1; margin-bottom:8px;">NOKIA KITOCHI • *148*56*127#</div>
+            <input type="text" id="phoneInput" value="0754123456" placeholder="Simu ya Mteja (e.g. 0754123456)">
+            <div class="screen" id="ussdScreen">Bonyeza "Piga *148*56*127#" kuanza...</div>
+            <input type="text" id="replyInput" placeholder="Andika jibu hapa...">
+            <div class="btn-row">
+                <button style="background:#e74c3c; color:white;" onclick="resetUssd()">Piga *148*56*127#</button>
+                <button style="background:#2ecc71; color:white;" onclick="sendUssd()">Tuma (Send)</button>
+            </div>
+        </div>
+        <script>
+            let historySteps = [];
+            async function callUssd() {
+                const form = new URLSearchParams();
+                form.append("sessionId", "sim-12345");
+                form.append("serviceCode", "*148*56*127#");
+                form.append("phoneNumber", document.getElementById("phoneInput").value);
+                form.append("text", historySteps.join("*"));
+                const res = await fetch("/ussd", { method: "POST", body: form });
+                const txt = await res.text();
+                document.getElementById("ussdScreen").innerText = txt.replace(/^(CON|END)\\s*/, "");
+            }
+            function resetUssd() {
+                historySteps = [];
+                document.getElementById("replyInput").value = "";
+                callUssd();
+            }
+            function sendUssd() {
+                const val = document.getElementById("replyInput").value.trim();
+                if (!val) return;
+                historySteps.push(val);
+                document.getElementById("replyInput").value = "";
+                callUssd();
+            }
+        </script>
+    </body>
+    </html>
+    """
