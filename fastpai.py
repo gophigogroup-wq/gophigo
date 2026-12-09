@@ -5,7 +5,7 @@ from models import Author, HotelRoom, Product
 import base64
 import uuid
 from io import BytesIO      
-import os
+import os 
 import cloudinary 
 import cloudinary.uploader   
 import qrcode 
@@ -300,11 +300,12 @@ def get_navbar(request: Request) -> str:
         links += f'<a href="/employee-dashboard" style="color: #f39c12; font-weight: bold; {link_style}">Staff Dashboard</a>'
         links += f'<a href="/employee-logout" style="color: #e74c3c; {link_style}">Logout</a>'
     elif ad:
-        links += f'<a href="/admin" style="color: #e74c3c; font-weight: bold; {link_style}">Admin Dashboard</a>'
-        links += f'<a href="/admin/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Payouts</a>'
-        links += f'<a href="/admin/analytics" style="color: #00cec9; font-weight: bold; {link_style}">📈 Reports</a>'
-        links += f'<a href="/admin-logout" style="color: #e74c3c; {link_style}">Logout</a>'
-        links += f'<a href="/admin/lipapolepole" style="color: #f39c12; font-weight: bold; {link_style}">🎯 LipaPolepole</a>'
+     links += f'<a href="/admin" style="color: #e74c3c; font-weight: bold; {link_style}">Admin Dashboard</a>'
+     links += f'<a href="/admin/stays" style="color: #3498db; font-weight: bold; {link_style}">🏨 Hotel/Apt</a>'
+     links += f'<a href="/admin/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Payouts</a>'
+     links += f'<a href="/admin/analytics" style="color: #00cec9; font-weight: bold; {link_style}">📈 Reports</a>'
+     links += f'<a href="/admin/lipapolepole" style="color: #f39c12; font-weight: bold; {link_style}">🎯 LipaPolepole</a>'
+     links += f'<a href="/admin-logout" style="color: #e74c3c; {link_style}">Logout</a>'
     else:
         links += f'<a href="/author-portal" style="color: white; {link_style}">Author Portal</a>'
         links += f'<a href="/customer-login" style="color: white; {link_style}">Customer Login</a>'
@@ -390,11 +391,22 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
         query = select(Product).where(Product.status == "Approved", Product.is_hidden == False, Product.category == category)
         if search:
             query = query.where(Product.title.contains(search))
-        if category == "Hotel":
-            if region:
-                query = query.where(Product.region == region)
-            if district:
-                query = query.where(Product.district == district)
+        if category in ("Hotel", "Apartment"):
+       query = select(Product).where(
+           Product.status == "Approved",
+           Product.is_hidden == False,
+           Product.category.in_(["Hotel", "Apartment"]),
+       )
+       if region:
+           query = query.where(Product.region == region)
+       if district:
+           query = query.where(Product.district == district)
+   else:
+       query = select(Product).where(
+           Product.status == "Approved",
+           Product.is_hidden == False,
+           Product.category == category,
+       )
 
         for p in session.exec(query).all():
             author = session.get(Author, p.author_id)
@@ -436,8 +448,8 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
                 extra_info = f"{p.institution or ''} | {p.course_code or ''}".strip(" |")
             elif p.category == "Law":
                 extra_info = "Law & Manual"
-            elif p.category == "Newspaper":
-                extra_info = "News & Article"
+            elif p.category in ("Hotel", "Apartment"):
+           extra_info = f"{p.category} • {p.district or ''}, {p.region or ''}".strip(" •,")
             elif p.category == "Ticket":
                 extra_info = "Event Ticket"
             elif p.category == "Hotel":
@@ -2984,7 +2996,7 @@ async def author_add_stay_property(
             payout_account=payout_account.strip(),
             payout_account_name=payout_account_name.strip().title(),
             product_code=f"STAY-{uuid.uuid4().hex[:6].upper()}",
-            status="Approved",
+            status="Pending Review",
         )
         session.add(prop)
         session.commit()
