@@ -310,7 +310,7 @@ def get_navbar(request: Request) -> str:
         links += f'<a href="/analytics" style="color: #00cec9; font-weight: bold; {link_style}">📊 Analytics</a>'
         links += f'<a href="/author/restaurants" style="color: #e67e22; font-weight: bold; {link_style}">🍽️ Mgahawa</a>'
         links += f'<a href="/author/stays" style="color: #2ecc71; font-weight: bold; {link_style}">🏨 Hotel/Apt</a>'
-     elif c:   
+    elif c:   
         links += f'<a href="/my-library" style="color: #2ecc71; font-weight: bold; {link_style}">My Library</a>'
         links += f'<a href="/payouts" style="color: #f1c40f; font-weight: bold; {link_style}">💸 Affiliate</a>'
         links += f'<a href="/affiliate" style="color: #00cec9; font-weight: bold; {link_style}">🤝 Earn</a>'
