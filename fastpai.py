@@ -401,7 +401,7 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
            query = query.where(Product.region == region)
        if district:
            query = query.where(Product.district == district)
-        else:
+    else:
            query = select(Product).where(
            Product.status == "Approved",
            Product.is_hidden == False,
