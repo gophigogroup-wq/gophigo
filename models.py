@@ -1,39 +1,7 @@
 from datetime import datetime, timezone
 from typing import Optional
-from sqlmodel import SQLModel, Field  
- 
-class HotelRoom(SQLModel, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
-    product_id: int = Field(foreign_key="product.id")
-    room_type: str = Field(default="Normal")  # Hotel: Standard, Deluxe, Suite | Apartment: 1-Bedroom, 2-Bedroom
-    rate_per_night: float = Field(default=0.0)
-    total_rooms: int = Field(default=1)
-    available_rooms: int = Field(default=1)
-    amenities: Optional[str] = Field(default=None)
-    commission_percent: float = Field(default=12.0)
-    is_active: bool = Field(default=True)
+from sqlmodel import SQLModel, Field
 
-class VipBid(SQLModel, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
-    reference: str = Field(index=True, unique=True)
-    snippe_ref: Optional[str] = Field(default=None)
-    item_id: Optional[int] = Field(default=None, index=True)
-    item_title: str = Field(default="VIP Bid")
-    bidder_name: str
-    phone_number: str
-    bid_amount: float = Field(default=0.0)
-    status: str = Field(default="pending")  # pending | paid | outbid | won
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-# Ndani ya class Product(SQLModel, table=True), ongeza safu hizi mbili chini:
-#     ussd_short_name: Optional[str] = Field(default=None)
-#     region_code: Optional[str] = Field(default="DAR")  # DAR, MWZ, ARU, ZNZ, KIG
-#     gallery_images: Optional[str] = Field(default="[]")  # JSON list ya URLs za picha zote (angalau 3)
-
-# Ndani ya class Purchase(SQLModel, table=True), ongeza safu hizi za Escrow & Stay:
-#     initial_partner_payout: float = Field(default=0.0)  # 25% ya kianzio inayokwenda moja kwa moja kwa mshirika
-#     escrow_held: float = Field(default=0.0)             # 75% ya kianzio inayoshikiliwa GOPHIGO
-#     check_out_date: Optional[str] = Field(default=None) # "YYYY-MM-DD" kwa Hotel & Apartment
 
 class Author(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -66,12 +34,13 @@ class Product(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     author_id: int = Field(foreign_key="author.id")
     title: str
-    category: str = Field(default="Book")  # Book, Newspaper, Manual, Ticket, Hotel, Media, Law, Religious
+    category: str = Field(default="Book")  # Book, Newspaper, Manual, Ticket, Hotel, Apartment, Restaurant, Media, Law, Religious
     institution: Optional[str] = Field(default=None)
     course_code: Optional[str] = Field(default=None)
     price: float = Field(default=0.0)
     description: Optional[str] = Field(default=None)
     cover_image: Optional[str] = Field(default=None)
+    gallery_images: Optional[str] = Field(default="[]")  # JSON list ya URLs za picha zote (angalau 3)
     file_url: Optional[str] = Field(default=None)
     product_code: Optional[str] = Field(default=None, index=True, unique=True)
     status: str = Field(default="Approved")
@@ -85,9 +54,23 @@ class Product(SQLModel, table=True):
     duration: Optional[str] = Field(default=None)
     cast_or_artist: Optional[str] = Field(default=None)
     region: Optional[str] = Field(default=None)
+    region_code: Optional[str] = Field(default="DAR")  # DAR, MWZ, ARU, ZNZ, KIG
     district: Optional[str] = Field(default=None)
     venue_type: Optional[str] = Field(default=None)
     address: Optional[str] = Field(default=None)
+    ussd_short_name: Optional[str] = Field(default=None)
+
+
+class HotelRoom(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    product_id: int = Field(foreign_key="product.id")
+    room_type: str = Field(default="Normal")  # Hotel: Standard, Deluxe, Suite | Apartment: 1-Bedroom, 2-Bedroom
+    rate_per_night: float = Field(default=0.0)
+    total_rooms: int = Field(default=1)
+    available_rooms: int = Field(default=1)
+    amenities: Optional[str] = Field(default=None)
+    commission_percent: float = Field(default=12.0)
+    is_active: bool = Field(default=True)
 
 
 class Customer(SQLModel, table=True):
@@ -98,13 +81,14 @@ class Customer(SQLModel, table=True):
     reset_token: Optional[str] = Field(default=None)
     avatar_url: Optional[str] = None
 
+
 class Purchase(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     customer_id: int
     author_id: int
     book_title: str
     pdf_file: Optional[str] = Field(default=None)
-    format_bought: str = Field(default="Ebook")  # "Ebook", "Paperback", "Hotel", "BusTicket"
+    format_bought: str = Field(default="Ebook")  # "Ebook", "Paperback", "Hotel", "Apartment", "Restaurant", "BusTicket"
     phone_number: Optional[str] = Field(default=None)
     region: Optional[str] = Field(default=None)
     shipping_address: Optional[str] = Field(default=None)
@@ -119,10 +103,13 @@ class Purchase(SQLModel, table=True):
     referral_commission: float = Field(default=0.0)
     room_id: Optional[int] = Field(default=None)
     check_in_date: Optional[str] = Field(default=None)
+    check_out_date: Optional[str] = Field(default=None)
     nights: int = Field(default=1)
     rooms_booked: int = Field(default=1)
     gophigo_fee: float = 0.0
     partner_share: float = 0.0
+    initial_partner_payout: float = Field(default=0.0)  # 25% ya kianzio inayokwenda moja kwa moja kwa mshirika
+    escrow_held: float = Field(default=0.0)             # 75% ya kianzio inayoshikiliwa GOPHIGO
     payout_status: str = "pending"
     payout_ref: Optional[str] = None
 
@@ -135,9 +122,10 @@ class Purchase(SQLModel, table=True):
     is_installment: bool = Field(default=False)
     total_price: float = Field(default=0.0)
     balance_due: float = Field(default=0.0)
-    installment_deadline: Optional[datetime] = Field(default=None)  # departure_datetime - 24 hours
+    installment_deadline: Optional[datetime] = Field(default=None)
     reminder_sent: bool = Field(default=False)
     refund_amount: float = Field(default=0.0)
+
 
 class Employee(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -147,6 +135,7 @@ class Employee(SQLModel, table=True):
     role: str
     must_change_password: bool = Field(default=True)
     reset_token: Optional[str] = Field(default=None)
+
 
 class ProductTrack(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -164,6 +153,7 @@ class Review(SQLModel, table=True):
     rating: int
     comment: str
 
+
 class PayoutRequest(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     account_type: str = Field(default="author")  # "author" (creator 50%) or "customer" (affiliate 5%)
@@ -177,7 +167,8 @@ class PayoutRequest(SQLModel, table=True):
     admin_note: Optional[str] = Field(default=None)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     processed_at: Optional[datetime] = Field(default=None)
- 
+
+
 class PromoCode(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     author_id: int = Field(foreign_key="author.id")
@@ -188,7 +179,8 @@ class PromoCode(SQLModel, table=True):
     used_count: int = Field(default=0)
     is_active: bool = Field(default=True)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
- 
+
+
 class BusRoute(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     author_id: Optional[int] = Field(default=None, foreign_key="author.id")  # Partner account for payouts
@@ -204,7 +196,8 @@ class BusRoute(SQLModel, table=True):
     dedicated_seats: Optional[str] = Field(default="1A,1B,2A,2B,3A,3B")  # Seats exclusively held for GOPHIGO
     commission_percent: float = Field(default=10.0)
     is_active: bool = True
- 
+
+
 class CustomerWallet(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     customer_id: int = Field(index=True, unique=True)
@@ -212,11 +205,25 @@ class CustomerWallet(SQLModel, table=True):
     balance: float = Field(default=0.0)
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
+
 class USSDSession(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     session_id: str = Field(index=True, unique=True)
     msisdn: str = Field(index=True)
     operator: Optional[str] = Field(default=None)
     current_step: str = Field(default="MAIN_MENU")
-    state_json: str = Field(default="{}")  # Stores selected origin, destination, route_id, passenger_name, etc.
+    state_json: str = Field(default="{}")
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class VipBid(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    reference: str = Field(index=True, unique=True)
+    snippe_ref: Optional[str] = Field(default=None)
+    item_id: Optional[int] = Field(default=None, index=True)
+    item_title: str = Field(default="VIP Bid")
+    bidder_name: str
+    phone_number: str
+    bid_amount: float = Field(default=0.0)
+    status: str = Field(default="pending")  # pending | paid | outbid | won
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
