@@ -6,7 +6,7 @@ import base64
 import uuid
 from io import BytesIO       
 import os 
-import cloudinary 
+import cloudinary  
 import cloudinary.uploader   
 import qrcode 
 from fastapi import FastAPI, Request, Form, File, UploadFile
@@ -401,8 +401,8 @@ if category in ("Hotel", "Apartment"):
            query = query.where(Product.region == region)
        if district:
            query = query.where(Product.district == district)
-   else:
-       query = select(Product).where(
+else:
+    query = select(Product).where(
            Product.status == "Approved",
            Product.is_hidden == False,
            Product.category == category,
