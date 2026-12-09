@@ -2128,8 +2128,8 @@ async def handle_bus_ticket_payment(session, purchase: Purchase, paid_chunk: flo
                 f"Siti: {purchase.seat_number} | Imelipwa: TZS {int(purchase.amount_paid):,}\n"
                 f"Safiri salama!"
             )
-            await send_beem_sms(purchase.phone_number, sms)
-        else:
+              await send_beem_sms(purchase.phone_number, sms)
+         else:
               purchase.status = "partially_paid"
               session.add(purchase)
               session.commit()
