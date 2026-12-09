@@ -2698,7 +2698,7 @@ async def startup_bus_worker():
 # --- PARTNER / AUTHOR DASHBOARD: REGISTER HOTEL OR APARTMENT (MIN 3 PHOTOS) ---
 
 
-@router.post("/author/stays/add")
+@app.post("/author/stays/add")
 async def author_add_stay_property(
     request: Request,
     category: str = Form(...),
