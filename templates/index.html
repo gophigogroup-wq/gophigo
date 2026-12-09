@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base.html" %} 
 
 {% block title %}Gophigo Store — Books, Media, Events & Hospitality{% endblock %}
 
@@ -197,19 +197,16 @@
                     <span style="background: #eef2f7; color: #2c3e50; padding: 4px 10px; border-radius: 20px; font-size: 11px; text-align: left;">
                         {{ item.extra_info }}
                     </span>
-
-                    {% if item.category == "Hotel" %}
-                    <a href="/hotel/{{ item.id }}" class="btn-buy" style="background: #2ecc71;">View Rooms</a>
-                    {% else %}
-                    <a href="/checkout-product/{{ item.id }}" class="btn-buy" style="background: #3498db;">
-                        Buy ({{ item.price_display }})
-                    </a>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-        {% endfor %}
-    {% endif %}
+{% if item.category in ['Hotel', 'Apartment'] %}
+    <a href="/stays/{{ item.id }}" class="btn-buy" style="background: #2ecc71;">View Rooms</a>
+{% else %}
+    <a href="/checkout-product/{{ item.id }}" class="btn-buy" style="background: #3498db;">
+        Buy ({{ item.price_display }})
+    </a>
+ {% endif %}
+     </div>
+     {% endfor %}
+{% endif %}
 </div>
 
 <!-- Media Trailer Preview Modal -->
