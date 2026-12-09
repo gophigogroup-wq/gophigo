@@ -472,7 +472,7 @@ for p in session.exec(query).all():
                 "price_display": f"{p.price:,.0f}",
                 "trailer_url": p.trailer_url if p.category == "Media" else None,
                 "top_vip": top_vip,
-            })
+        })
 
     return templates.TemplateResponse(
         request=request,
@@ -489,7 +489,6 @@ for p in session.exec(query).all():
             "cards": cards,
         },
     )
-
 
 @app.get("/checkout-product/{product_id}", response_class=HTMLResponse)
 def checkout_product(request: Request, product_id: int):
