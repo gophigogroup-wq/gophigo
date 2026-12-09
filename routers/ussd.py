@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from sqlmodel import Session, select
 
 from database import engine
-from models import Author, BusRoute, Customer, CustomerWallet, Purchase, USSDSession
+from models import Author, BusRoute, Customer, CustomerWallet, HotelRoom, Product, Purchase, USSDSession
 from security import get_signed_cookie
 
 router = APIRouter()
@@ -28,7 +28,7 @@ def _get_or_create_ussd_customer(session: Session, phone: str, passenger_name: s
     customer = session.exec(select(Customer).where(Customer.email == pseudo_email)).first()
     if not customer:
         customer = Customer(
-            fullname=passenger_name.strip() or f"Abiria {clean_phone[-4:]}",
+            fullname=passenger_name.strip() or f"Mteja {clean_phone[-4:]}",
             email=pseudo_email,
             password=uuid.uuid4().hex,
         )
@@ -42,15 +42,15 @@ def _get_or_create_ussd_customer(session: Session, phone: str, passenger_name: s
     return customer
 
 
-def _get_or_create_bus_merchant(session: Session) -> Author:
-    merchant = session.exec(select(Author).where(Author.email == "buses@gophigo.co.tz")).first()
+def _get_or_create_system_merchant(session: Session, email: str, name: str, title: str) -> Author:
+    merchant = session.exec(select(Author).where(Author.email == email)).first()
     if not merchant:
         merchant = Author(
-            fullname="Gophigo Bus Ticketing",
-            email="buses@gophigo.co.tz",
+            fullname=name,
+            email=email,
             password=uuid.uuid4().hex,
             phone_number="255700000000",
-            book_title="Regional Bus Tickets",
+            book_title=title,
             ebook_price=0.0,
             paperback_price=0.0,
             book_status="Approved",
@@ -62,7 +62,6 @@ def _get_or_create_bus_merchant(session: Session) -> Author:
 
 
 def _get_available_seat(session: Session, route: BusRoute, travel_date_iso: str) -> str | None:
-    """Pick the next unbooked seat, ignoring abandoned 'pending' checkouts older than 15 mins."""
     all_seats = [s.strip() for s in (route.dedicated_seats or "1A,1B,2A,2B,3A,3B").split(",") if s.strip()]
     cutoff_pending = datetime.now(timezone.utc) - timedelta(minutes=15)
 
@@ -92,13 +91,47 @@ def _get_available_seat(session: Session, route: BusRoute, travel_date_iso: str)
     return None
 
 
-def _parse_departure_utc(travel_date_iso: str, departure_time_str: str | None) -> datetime:
-    """Convert YYYY-MM-DD + '06:00 AM' (EAT UTC+3) into UTC datetime."""
-    time_part = (departure_time_str or "06:00 AM").strip()
+def _get_available_room_count(session: Session, room: HotelRoom, check_in_iso: str, nights: int) -> int:
+    """Kagua vyumba vilivyo wazi kwa tarehe za kuingia na kutoka ili kuepuka overbooking."""
+    req_start = datetime.strptime(check_in_iso, "%Y-%m-%d").date()
+    req_end = req_start + timedelta(days=nights)
+    cutoff_pending = datetime.now(timezone.utc) - timedelta(minutes=15)
+
+    bookings = session.exec(
+        select(Purchase).where(
+            Purchase.room_id == room.id,
+            Purchase.status.in_(["paid", "partially_paid", "pending"]),
+        )
+    ).all()
+
+    booked_rooms = 0
+    for b in bookings:
+        if b.status == "pending":
+            created = b.created_at
+            if created and created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            if not created or created < cutoff_pending:
+                continue
+
+        if not b.check_in_date:
+            continue
+        try:
+            b_start = datetime.strptime(b.check_in_date, "%Y-%m-%d").date()
+            b_end = b_start + timedelta(days=max(1, int(b.nights or 1)))
+            if req_start < b_end and req_end > b_start:
+                booked_rooms += max(1, int(b.rooms_booked or 1))
+        except ValueError:
+            continue
+
+    return max(0, int(room.total_rooms or 1) - booked_rooms)
+
+
+def _parse_departure_utc(date_iso: str, time_str: str | None = "06:00 AM") -> datetime:
+    time_part = (time_str or "06:00 AM").strip()
     try:
-        local_dt = datetime.strptime(f"{travel_date_iso} {time_part}", "%Y-%m-%d %I:%M %p")
+        local_dt = datetime.strptime(f"{date_iso} {time_part}", "%Y-%m-%d %I:%M %p")
     except ValueError:
-        local_dt = datetime.strptime(f"{travel_date_iso} 06:00", "%Y-%m-%d %H:%M")
+        local_dt = datetime.strptime(f"{date_iso} 06:00", "%Y-%m-%d %H:%M")
     return (local_dt - timedelta(hours=3)).replace(tzinfo=timezone.utc)
 
 
@@ -110,16 +143,16 @@ def _trigger_snippe_ussd_push_sync(
         return False, "SNIPPE_API_KEY missing"
 
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    parts = (passenger_name or "Abiria Gophigo").strip().split(" ", 1)
+    parts = (passenger_name or "Mteja Gophigo").strip().split(" ", 1)
     first_name = parts[0]
-    last_name = parts[1] if len(parts) > 1 else "Abiria"
+    last_name = parts[1] if len(parts) > 1 else "Gophigo"
     clean_phone = _normalize_tz_phone(phone)
 
     payload = {
         "phone_number": clean_phone,
         "webhook_url": "https://www.gophigo.co.tz/snippe-webhook",
         "customer": {"firstname": first_name, "lastname": last_name, "email": email},
-        "business_name": "Gophigo Tiketi",
+        "business_name": "Gophigo",
         "details": {
             "amount": int(amount),
             "currency": "TZS",
@@ -147,8 +180,218 @@ async def _trigger_snippe_ussd_push(
     )
 
 
+async def _process_stay_flow(
+    clean_phone: str, category: str, sub_steps: list[str]
+) -> tuple[bool, str]:
+    """Mtiririko wa pamoja wa Hotel (category='Hotel') na Apartment (category='Apartment')."""
+    label_sw = "Hotel / Lodge" if category == "Hotel" else "Apartment"
+    region_map = {
+        "1": ("DAR", "Dar es Salaam"),
+        "2": ("MWZ", "Mwanza"),
+        "3": ("ARU", "Arusha"),
+        "4": ("ZNZ", "Zanzibar"),
+        "5": ("KIG", "Kigoma"),
+    }
+
+    if len(sub_steps) == 0:
+        return True, (
+            f"Chagua Mkoa ({label_sw}):\n"
+            "1. Dar / Kigamboni\n"
+            "2. Mwanza\n"
+            "3. Arusha\n"
+            "4. Zanzibar\n"
+            "5. Kigoma"
+        )
+
+    reg_choice = sub_steps[0]
+    if reg_choice not in region_map:
+        return False, "Chaguo la mkoa si sahihi. Anza upya."
+    reg_code, reg_name = region_map[reg_choice]
+
+    if len(sub_steps) == 1:
+        today_str = datetime.now().strftime("%d/%m")
+        tomorrow_str = (datetime.now() + timedelta(days=1)).strftime("%d/%m")
+        return True, (
+            f"{label_sw} - {reg_name}\n"
+            "Tarehe ya kuingia (Check-in):\n"
+            f"1. Leo ({today_str})\n"
+            f"2. Kesho ({tomorrow_str})\n"
+            "Au andika tarehe (DD/MM/YYYY)"
+        )
+
+    date_choice = sub_steps[1]
+    if date_choice == "1":
+        dt_obj = datetime.now()
+    elif date_choice == "2":
+        dt_obj = datetime.now() + timedelta(days=1)
+    else:
+        try:
+            dt_obj = datetime.strptime(date_choice, "%d/%m/%Y")
+        except ValueError:
+            return False, "Tarehe si sahihi. Tumia mfumo DD/MM/YYYY (mfano 25/12/2026)."
+
+    if dt_obj.date() < datetime.now().date():
+        return False, "Tarehe ya kuingia imeshapita."
+
+    check_in_iso = dt_obj.strftime("%Y-%m-%d")
+    check_in_display = dt_obj.strftime("%d/%m/%Y")
+
+    if len(sub_steps) == 2:
+        return True, "Utakaa usiku (nights) mingapi?\n(Mfano: 1, 2, 3)"
+
+    nights_str = sub_steps[2]
+    if not nights_str.isdigit() or not (1 <= int(nights_str) <= 60):
+        return False, "Idadi ya usiku si sahihi (weka namba kati ya 1 na 60)."
+    nights = int(nights_str)
+    check_out_iso = (dt_obj.date() + timedelta(days=nights)).strftime("%Y-%m-%d")
+
+    with Session(engine) as session:
+        properties = session.exec(
+            select(Product).where(
+                Product.category == category,
+                Product.status == "Approved",
+                Product.is_hidden == False,
+                Product.region_code == reg_code,
+            )
+        ).all()
+
+        # Kusanya vyumba vilivyo wazi kwa tarehe hizo
+        available_options: list[tuple[Product, HotelRoom]] = []
+        for prop in properties:
+            rooms = session.exec(
+                select(HotelRoom).where(HotelRoom.product_id == prop.id, HotelRoom.is_active == True)
+            ).all()
+            for rm in rooms:
+                if _get_available_room_count(session, rm, check_in_iso, nights) > 0:
+                    available_options.append((prop, rm))
+
+        available_options = available_options[:5]
+
+        if len(sub_steps) == 3:
+            if not available_options:
+                return False, f"Samahani, hakuna {label_sw} yenye nafasi {reg_name} tarehe {check_in_display}."
+            lines = [f"Chagua {label_sw} ({nights} usiku):"]
+            for idx, (prop, rm) in enumerate(available_options, start=1):
+                short_title = prop.ussd_short_name or prop.title[:13]
+                lines.append(f"{idx}. {short_title} ({rm.room_type}) - {rm.rate_per_night:,.0f}/usiku")
+            return True, "\n".join(lines)
+
+        opt_str = sub_steps[3]
+        if not opt_str.isdigit() or not (1 <= int(opt_str) <= len(available_options)):
+            return False, "Chaguo si sahihi. Anza upya."
+
+        selected_prop, selected_room = available_options[int(opt_str) - 1]
+        total_stay_cost = round(float(selected_room.rate_per_night) * nights, 2)
+
+        if len(sub_steps) == 4:
+            return True, (
+                f"{selected_prop.title} ({selected_room.room_type})\n"
+                f"Jumla ({nights} usiku): TZS {total_stay_cost:,.0f}\n"
+                "Andika jina kamili la mgeni:"
+            )
+
+        guest_name = sub_steps[4].strip().title()
+        if len(guest_name) < 3:
+            return False, "Jina ni fupi mno. Tafadhali anza upya."
+
+        # Check-in saa 8:00 mchana (14:00 EAT)
+        checkin_utc = _parse_departure_utc(check_in_iso, "02:00 PM")
+        can_lipapolepole = (checkin_utc - datetime.now(timezone.utc)) > timedelta(hours=72)
+
+        if len(sub_steps) == 5:
+            if can_lipapolepole:
+                deposit = total_stay_cost * 0.50
+                return True, (
+                    f"{selected_prop.title} | TZS {total_stay_cost:,.0f}\n"
+                    "Chagua malipo:\n"
+                    f"1. Lipa Yote ({total_stay_cost:,.0f})\n"
+                    f"2. LipaPolepole (Kianzio {deposit:,.0f})"
+                )
+            return True, (
+                f"{selected_prop.title} | TZS {total_stay_cost:,.0f}\n"
+                "1. Lipa Yote\n"
+                "(Kuingia chini ya saa 72 ni malipo kamili)"
+            )
+
+        pay_choice = sub_steps[5]
+        is_lp = (pay_choice == "2") and can_lipapolepole
+        if pay_choice not in ("1", "2") or (pay_choice == "2" and not can_lipapolepole):
+            return False, "Chaguo la malipo si sahihi. Anza upya."
+
+        # Hakiki tena nafasi ya chumba kabla ya kurekodi
+        if _get_available_room_count(session, selected_room, check_in_iso, nights) <= 0:
+            return False, f"Samahani, chumba cha mwisho cha {selected_prop.title} kimechukuliwa sasa hivi."
+
+        amount_to_charge = round(total_stay_cost * 0.50, 2) if is_lp else total_stay_cost
+        customer = _get_or_create_ussd_customer(session, clean_phone, guest_name)
+        merchant = _get_or_create_system_merchant(
+            session, "stays@gophigo.co.tz", "Gophigo Stays & Hospitality", "Partner Hotels & Apartments"
+        )
+
+        purchase_ref = f"GPH-{uuid.uuid4().hex[:6].upper()}"
+        stay_title = f"{selected_prop.title} - {selected_room.room_type} ({check_in_display}, {nights} usiku)"
+
+        purchase = Purchase(
+            customer_id=customer.id,
+            author_id=selected_prop.author_id or merchant.id,
+            book_title=stay_title,
+            format_bought=category,  # "Hotel" au "Apartment"
+            phone_number=clean_phone,
+            reference=purchase_ref,
+            amount_paid=0.0,
+            supporter_tier="Standard",
+            status="pending",
+            room_id=selected_room.id,
+            check_in_date=check_in_iso,
+            check_out_date=check_out_iso,
+            nights=nights,
+            rooms_booked=1,
+            passenger_name=guest_name,
+            departure_datetime=checkin_utc,
+            is_installment=is_lp,
+            total_price=total_stay_cost,
+            balance_due=total_stay_cost,
+            installment_deadline=(checkin_utc - timedelta(hours=48)) if is_lp else None,
+        )
+        session.add(purchase)
+        session.commit()
+
+        ok, info = await _trigger_snippe_ussd_push(
+            phone=clean_phone,
+            passenger_name=guest_name,
+            email=customer.email,
+            amount=amount_to_charge,
+            description=f"{category} #{purchase_ref}: {selected_prop.title}",
+            purchase_ref=purchase_ref,
+        )
+
+        if ok:
+            if info:
+                purchase.snippe_ref = info
+                session.add(purchase)
+                session.commit()
+
+            if is_lp:
+                return False, (
+                    f"Oda #{purchase_ref} ({selected_prop.title}) imewekwa!\n"
+                    f"Weka PIN kulipa kianzio TZS {amount_to_charge:,.0f}.\n"
+                    "Malizia salio saa 48 kabla ya kuingia au utakatwa 50%."
+                )
+
+            return False, (
+                f"Asante {guest_name}!\n"
+                f"Ombi la TZS {amount_to_charge:,.0f} ({selected_prop.title}) limetumwa.\n"
+                "Weka PIN yako kupata vocha ya kuingia kwa SMS."
+            )
+        else:
+            purchase.status = "failed"
+            session.add(purchase)
+            session.commit()
+            return False, "Samahani, mtandao wa malipo una changamoto. Jaribu tena."
+
+
 async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[bool, str]:
-    """Unified USSD menu (*148*56*127#): LipaPolepole, Bus Tickets, Wallet & Account."""
+    """Menyu Kuu ya GOPHIGO (*148*56*127#)."""
     clean_phone = _normalize_tz_phone(phone_number)
 
     if len(raw_steps) == 0:
@@ -156,14 +399,14 @@ async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[
             "Karibu GOPHIGO (*148*56*127#)\n"
             "1. LipaPolepole (Lipa Awamu)\n"
             "2. Kata Tiketi ya Basi\n"
-            "3. Salio & Tiketi Zangu\n"
-            "4. Akaunti Yangu"
+            "3. Hotel, Apartment & Mgahawa\n"
+            "4. Salio & Tiketi Zangu"
         )
 
     main_choice = raw_steps[0]
 
-    # --- OPTION 3: WALLET & TICKETS ---
-    if main_choice == "3":
+    # --- OPTION 4: WALLET & BOOKINGS ---
+    if main_choice == "4":
         with Session(engine) as session:
             customer = _get_or_create_ussd_customer(session, clean_phone)
             wallet = session.exec(
@@ -174,19 +417,13 @@ async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[
                 select(Purchase).where(Purchase.phone_number == clean_phone).order_by(Purchase.id.desc())
             ).first()
             if latest:
-                seat_txt = f" Siti {latest.seat_number}" if latest.seat_number else ""
-                ticket_info = f"Tiketi: #{latest.reference}{seat_txt} ({latest.status})"
+                extra = f" Siti {latest.seat_number}" if latest.seat_number else ""
+                info_txt = f"Oda: #{latest.reference}{extra} ({latest.status})"
             else:
-                ticket_info = "Hakuna tiketi bado."
-            return False, f"GOPHIGO Wallet: TZS {bal:,}\n{ticket_info}"
+                info_txt = "Hakuna oda bado."
+            return False, f"GOPHIGO Wallet: TZS {bal:,}\n{info_txt}"
 
-    # --- OPTION 4: MY ACCOUNT ---
-    if main_choice == "4":
-        with Session(engine) as session:
-            customer = _get_or_create_ussd_customer(session, clean_phone)
-            return False, f"Akaunti ya GOPHIGO\nJina: {customer.fullname}\nSimu: {clean_phone}"
-
-    # --- OPTION 1: LIPAPOLEPOLE INSTALLMENT TOP-UP ---
+    # --- OPTION 1: LIPAPOLEPOLE TOP-UP (Basi, Hotel au Apartment) ---
     if main_choice == "1":
         with Session(engine) as session:
             booking = session.exec(
@@ -199,7 +436,7 @@ async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[
             if not booking:
                 return False, (
                     "Huna deni la LipaPolepole linaloendelea.\n"
-                    "Piga *148*56*127# chagua 2 kukata tiketi."
+                    "Piga *148*56*127# kuanza oda mpya."
                 )
 
             if len(raw_steps) == 1:
@@ -218,7 +455,7 @@ async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[
             customer = session.get(Customer, booking.customer_id)
             ok, info = await _trigger_snippe_ussd_push(
                 phone=clean_phone,
-                passenger_name=booking.passenger_name or (customer.fullname if customer else "Abiria"),
+                passenger_name=booking.passenger_name or (customer.fullname if customer else "Mteja"),
                 email=customer.email if customer else f"{clean_phone}@ussd.gophigo.co.tz",
                 amount=pay_now,
                 description=f"LipaPolepole #{booking.reference}",
@@ -234,6 +471,27 @@ async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[
                     "Weka PIN yako kukamilisha."
                 )
             return False, "Mtandao wa malipo una changamoto. Jaribu tena."
+
+    # --- OPTION 3: HOTEL, APARTMENT & RESTAURANT SUB-MENU ---
+    if main_choice == "3":
+        if len(raw_steps) == 1:
+            return True, (
+                "Chagua Huduma:\n"
+                "1. Hotel / Lodge\n"
+                "2. Apartment\n"
+                "3. Restaurant & Food Delivery"
+            )
+        sub_choice = raw_steps[1]
+        if sub_choice == "1":
+            return await _process_stay_flow(clean_phone, "Hotel", raw_steps[2:])
+        elif sub_choice == "2":
+            return await _process_stay_flow(clean_phone, "Apartment", raw_steps[2:])
+        elif sub_choice == "3":
+            return False, (
+                "Huduma ya Restaurant & Food Delivery inafunguliwa hivi karibuni.\n"
+                "Tembelea www.gophigo.co.tz"
+            )
+        return False, "Chaguo si sahihi. Piga *148*56*127# tena."
 
     # --- OPTION 2: BUS TICKETING FLOW ---
     if main_choice == "2":
@@ -346,14 +604,15 @@ async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[
             if pay_choice not in ("1", "2") or (pay_choice == "2" and not can_lipapolepole):
                 return False, "Chaguo la malipo si sahihi. Anza upya."
 
-            # Re-verify seat right before creating Purchase to prevent simultaneous double-booking
             final_seat = _get_available_seat(session, selected_bus, travel_date_iso)
             if not final_seat:
                 return False, f"Samahani, siti ya mwisho ya {selected_bus.bus_company} imechukuliwa sasa hivi."
 
             amount_to_charge = round(float(selected_bus.fare) * 0.50, 2) if is_lp else float(selected_bus.fare)
             customer = _get_or_create_ussd_customer(session, clean_phone, passenger_name)
-            merchant = _get_or_create_bus_merchant(session)
+            merchant = _get_or_create_system_merchant(
+                session, "buses@gophigo.co.tz", "Gophigo Bus Ticketing", "Regional Bus Tickets"
+            )
 
             purchase_ref = f"GPH-{uuid.uuid4().hex[:6].upper()}"
             ticket_title = f"{selected_bus.bus_company} ({selected_bus.origin} - {selected_bus.destination} | {travel_date_display})"
@@ -425,7 +684,6 @@ async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[
 async def ussd_callback(request: Request):
     content_type = (request.headers.get("content-type") or "").lower()
 
-    # 1. Beem Africa JSON USSD Gateway Format (DB-backed session state)
     if "application/json" in content_type:
         body = await request.json()
         command = str(body.get("command") or "initiate").lower()
@@ -498,7 +756,6 @@ async def ussd_callback(request: Request):
             },
         })
 
-    # 2. Form-Encoded Format (Simulator / Africa's Talking)
     form = await request.form()
     phone_number = str(form.get("phoneNumber") or "")
     text = str(form.get("text") or "")
@@ -508,6 +765,157 @@ async def ussd_callback(request: Request):
     return PlainTextResponse(prefix + message_text)
 
 
+# --- ADMIN: MANAGE HOTELS & APARTMENTS SEPARATELY ---
+@router.get("/admin/stays", response_class=HTMLResponse)
+def manage_stays(request: Request):
+    from fastpai import get_navbar, FOOTER
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+
+    with Session(engine) as session:
+        stays = session.exec(
+            select(Product).where(Product.category.in_(["Hotel", "Apartment"]))
+        ).all()
+        rows = ""
+        for p in stays:
+            rooms = session.exec(select(HotelRoom).where(HotelRoom.product_id == p.id)).all()
+            room_summary = ", ".join(
+                [f"{r.room_type} ({r.total_rooms} vyumba @ TZS {r.rate_per_night:,.0f})" for r in rooms]
+            ) or "Hakuna chumba bado"
+            badge_bg = "#2980b9" if p.category == "Hotel" else "#8e44ad"
+            rows += f"""
+            <tr>
+                <td style="padding:10px; border-bottom:1px solid #eee;">
+                    <span style="background:{badge_bg}; color:white; padding:3px 8px; border-radius:4px; font-size:11px;">{p.category}</span>
+                    <strong style="margin-left:6px;">{p.title}</strong>
+                </td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">{p.region or p.region_code} ({p.district or '-'})</td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">{room_summary}</td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">
+                    <form action="/admin/stays/delete/{p.id}" method="POST" style="margin:0;">
+                        <button type="submit" style="background:#e74c3c; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer;">Delete</button>
+                    </form>
+                </td>
+            </tr>
+            """
+
+    return f"""
+    <html>
+    <head><title>Manage Hotels & Apartments — Gophigo</title></head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0;">
+        {get_navbar(request)}
+        <div style="max-width:960px; margin:30px auto; padding:0 15px;">
+            <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                    <h2 style="margin:0; color:#2c3e50;">🏨 Register Hotel or Apartment (*148*56*127#)</h2>
+                    <a href="/ussd-simulator" style="background:#1e272e; color:#f1c40f; padding:8px 14px; border-radius:6px; text-decoration:none; font-weight:bold; font-size:13px;">📱 Open Kitochi Simulator</a>
+                </div>
+                <form action="/admin/stays/add" method="POST" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin-top:16px;">
+                    <select name="category" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        <option value="Hotel">Hotel / Lodge</option>
+                        <option value="Apartment">Apartment</option>
+                    </select>
+                    <input type="text" name="title" placeholder="Name (e.g. Gophigo Kingdom)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <select name="region_code" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        <option value="DAR">Dar es Salaam / Kigamboni</option>
+                        <option value="MWZ">Mwanza</option>
+                        <option value="ARU">Arusha</option>
+                        <option value="ZNZ">Zanzibar</option>
+                        <option value="KIG">Kigoma</option>
+                    </select>
+                    <input type="text" name="district" placeholder="Area (e.g. Kigamboni)" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="text" name="room_type" placeholder="Room (e.g. Suite / 2-Bedroom)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="number" name="rate_per_night" placeholder="Rate/Night TZS (e.g. 80000)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="number" name="total_rooms" placeholder="GOPHIGO Rooms (e.g. 4)" value="4" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <button type="submit" style="background:#2ecc71; color:white; border:none; padding:10px; border-radius:6px; font-weight:bold; cursor:pointer;">+ Save Property</button>
+                </form>
+            </div>
+            <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
+                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
+                    <thead>
+                        <tr style="background:#f8f9fa;">
+                            <th style="padding:10px;">Type & Property Name</th>
+                            <th style="padding:10px;">Location</th>
+                            <th style="padding:10px;">Room & Rate</th>
+                            <th style="padding:10px;">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>{rows or '<tr><td colspan="4" style="padding:20px; text-align:center; color:#7f8c8d;">No Hotels or Apartments registered yet.</td></tr>'}</tbody>
+                </table>
+            </div>
+        </div>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@router.post("/admin/stays/add")
+def add_stay_property(
+    request: Request,
+    category: str = Form(...),
+    title: str = Form(...),
+    region_code: str = Form(...),
+    district: str = Form(""),
+    room_type: str = Form(...),
+    rate_per_night: float = Form(...),
+    total_rooms: int = Form(4),
+):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+
+    region_names = {"DAR": "Dar es Salaam", "MWZ": "Mwanza", "ARU": "Arusha", "ZNZ": "Zanzibar", "KIG": "Kigoma"}
+    clean_cat = "Apartment" if category == "Apartment" else "Hotel"
+
+    with Session(engine) as session:
+        merchant = _get_or_create_system_merchant(
+            session, "stays@gophigo.co.tz", "Gophigo Stays & Hospitality", "Partner Hotels & Apartments"
+        )
+        prop = Product(
+            author_id=merchant.id,
+            title=title.strip(),
+            ussd_short_name=title.strip()[:14],
+            category=clean_cat,
+            price=rate_per_night,
+            region=region_names.get(region_code, region_code),
+            region_code=region_code,
+            district=district.strip().title(),
+            product_code=f"STAY-{uuid.uuid4().hex[:6].upper()}",
+            status="Approved",
+        )
+        session.add(prop)
+        session.commit()
+        session.refresh(prop)
+
+        room = HotelRoom(
+            product_id=prop.id,
+            room_type=room_type.strip(),
+            rate_per_night=rate_per_night,
+            total_rooms=max(1, total_rooms),
+            available_rooms=max(1, total_rooms),
+        )
+        session.add(room)
+        session.commit()
+
+    return RedirectResponse(url="/admin/stays", status_code=303)
+
+
+@router.post("/admin/stays/delete/{product_id}")
+def delete_stay_property(request: Request, product_id: int):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+    with Session(engine) as session:
+        rooms = session.exec(select(HotelRoom).where(HotelRoom.product_id == product_id)).all()
+        for rm in rooms:
+            session.delete(rm)
+        prop = session.get(Product, product_id)
+        if prop:
+            session.delete(prop)
+        session.commit()
+    return RedirectResponse(url="/admin/stays", status_code=303)
+
+
+# --- ADMIN: MANAGE BUS ROUTES ---
 @router.get("/admin/bus-routes", response_class=HTMLResponse)
 def manage_bus_routes(request: Request):
     from fastpai import get_navbar, FOOTER
@@ -637,7 +1045,7 @@ def ussd_simulator():
     <body>
         <div class="phone">
             <div style="text-align:center; font-size:12px; color:#dcdde1; margin-bottom:8px;">NOKIA KITOCHI • *148*56*127#</div>
-            <input type="text" id="phoneInput" value="0754123456" placeholder="Simu ya Abiria (e.g. 0754123456)">
+            <input type="text" id="phoneInput" value="0754123456" placeholder="Simu ya Mteja (e.g. 0754123456)">
             <div class="screen" id="ussdScreen">Bonyeza "Piga *148*56*127#" kuanza...</div>
             <input type="text" id="replyInput" placeholder="Andika jibu hapa...">
             <div class="btn-row">
