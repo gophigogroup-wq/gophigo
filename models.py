@@ -182,7 +182,7 @@ class BusRoute(SQLModel, table=True):
     commission_percent: float = Field(default=10.0)
     is_active: bool = True
  
-    class CustomerWallet(SQLModel, table=True):
+ class CustomerWallet(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     customer_id: int = Field(index=True, unique=True)
     phone_number: Optional[str] = Field(default=None, index=True)
