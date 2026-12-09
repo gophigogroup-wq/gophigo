@@ -1,6 +1,6 @@
 import json
 from fastapi import File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse 
+from fastapi.responses import HTMLResponse, RedirectResponse  
 from models import Author, HotelRoom, Product 
 import base64 
 import uuid
@@ -290,13 +290,9 @@ def get_navbar(request: Request) -> str:
     c = get_signed_cookie(request, "customer_email")
     e = get_signed_cookie(request, "employee_email")
     ad = get_signed_cookie(request, "admin_session")
-
     link_style = "text-decoration: none; white-space: nowrap; font-size: 13px;"
     links = ""
-    partner_slug = author.author_reg_no if (author and author.author_reg_no) else (author.id if author else"")
-    if partner_slug:
-        links += f'<a href="/partner/{partner_slug}" style="color: #1abc9c; font-weight: bold; {link_style}">🏪 My Store</a>'
-        links += f'<a href="/logout" style="color: #e74c3c; {link_style}">Logout</a>'
+    partner_slug = ""
     if a:
         with Session(engine) as s_nav:
             author = s_nav.exec(select(Author).where(Author.email == a)).first()
