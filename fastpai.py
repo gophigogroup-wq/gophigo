@@ -391,8 +391,8 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
         query = select(Product).where(Product.status == "Approved", Product.is_hidden == False, Product.category == category)
         if search:
             query = query.where(Product.title.contains(search))
-        if category in ("Hotel", "Apartment"):
-           query = select(Product).where(
+if category in ("Hotel", "Apartment"):
+       query = select(Product).where(
            Product.status == "Approved",
            Product.is_hidden == False,
            Product.category.in_(["Hotel", "Apartment"]),
@@ -401,13 +401,12 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
            query = query.where(Product.region == region)
        if district:
            query = query.where(Product.district == district)
-    else:
-           query = select(Product).where(
+   else:
+       query = select(Product).where(
            Product.status == "Approved",
            Product.is_hidden == False,
            Product.category == category,
        )
-
         for p in session.exec(query).all():
             author = session.get(Author, p.author_id)
             author_name = p.cast_or_artist or (author.fullname if author else "Gophigo")
