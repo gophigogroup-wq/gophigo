@@ -1,4 +1,4 @@
-import asyncio
+import asyncio 
 import json 
 import os 
 import uuid
@@ -789,23 +789,36 @@ def manage_stays(request: Request):
             ) or "Hakuna chumba bado"
             pics = json.loads(p.gallery_images or "[]")
             badge_bg = "#2980b9" if p.category == "Hotel" else "#8e44ad"
+            pay_info = f"{getattr(p, 'payout_method', '-') or '-'}: {getattr(p, 'payout_account', '-') or '-'}"
+            is_app = (p.status == "Approved")
+            st_badge = (
+                '<span style="background:#dcfce7; color:#166534; padding:3px 8px; border-radius:6px; font-size:11px; font-weight:bold;">✅ Approved (Sokoni)</span>'
+                if is_app
+                else '<span style="background:#fef3c7; color:#92400e; padding:3px 8px; border-radius:6px; font-size:11px; font-weight:bold;">⏳ Pending Review</span>'
+            )
+            app_btn_txt = "⏸️ Ondoa Sokoni" if is_app else "✅ Approve (Ingiza Sokoni)"
+            app_btn_bg = "#f39c12" if is_app else "#27ae60"
+
             rows += f"""
             <tr>
                 <td style="padding:10px; border-bottom:1px solid #eee;">
                     <span style="background:{badge_bg}; color:white; padding:3px 8px; border-radius:4px; font-size:11px;">{p.category}</span>
                     <strong style="margin-left:6px;">{p.title}</strong>
-                    <div style="font-size:11px; color:#7f8c8d; margin-top:3px;">📸 Picha {len(pics)}</div>
+                    <div style="font-size:11px; color:#7f8c8d; margin-top:3px;">📸 Picha {len(pics)} • 💳 {pay_info}</div>
+                    <div style="margin-top:4px;">{st_badge}</div>
                 </td>
                 <td style="padding:10px; border-bottom:1px solid #eee;">{p.region or p.region_code} ({p.district or '-'})</td>
                 <td style="padding:10px; border-bottom:1px solid #eee;">{room_summary}</td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">
+                <td style="padding:10px; border-bottom:1px solid #eee; display:flex; gap:6px; flex-wrap:wrap;">
+                    <form action="/admin/stays/approve/{p.id}" method="POST" style="margin:0;">
+                        <button type="submit" style="background:{app_btn_bg}; color:white; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-weight:bold; font-size:12px;">{app_btn_txt}</button>
+                    </form>
                     <form action="/admin/stays/delete/{p.id}" method="POST" style="margin:0;">
-                        <button type="submit" style="background:#e74c3c; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer;">Delete</button>
+                        <button type="submit" style="background:#e74c3c; color:white; border:none; padding:6px 10px; border-radius:4px; cursor:pointer; font-size:12px;">Delete</button>
                     </form>
                 </td>
             </tr>
             """
-
     return f"""
     <html>
     <head><title>Manage Hotels & Apartments — Gophigo</title></head>
@@ -975,7 +988,18 @@ def delete_stay_property(request: Request, product_id: int):
             session.delete(prop)
         session.commit()
     return RedirectResponse(url="/admin/stays", status_code=303)
-
+    
+@router.post("/admin/stays/approve/{product_id}")
+def approve_stay_property(request: Request, product_id: int):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+    with Session(engine) as session:
+        prop = session.get(Product, product_id)
+        if prop:
+            prop.status = "Approved" if prop.status != "Approved" else "Pending Review"
+            session.add(prop)
+            session.commit()
+    return RedirectResponse(url="/admin/stays", status_code=303)
 
 # --- ADMIN: MANAGE BUS ROUTES ---
 @router.get("/admin/bus-routes", response_class=HTMLResponse)
