@@ -2,12 +2,14 @@ import base64
 from io import BytesIO
 import os
 import cloudinary 
-import cloudinary.uploader
+import cloudinary.uploader 
 import qrcode
 from fastapi import FastAPI, Request, Form, File, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlmodel import SQLModel, Session, select
+import asyncio
+from bus_worker import start_bus_deadline_loop
 from routers.storefront import router as storefront_router
 from routers.seo import router as seo_router
 from routers.ussd import router as ussd_router
@@ -2099,6 +2101,48 @@ def submit_vip_bank_payment(
 
 
 @app.post("/vip-bidding/webhook")
+async def handle_bus_ticket_payment(session, purchase: Purchase, paid_chunk: float):
+    """Update BusTicket installment or full payment and send SMS ticket via Beem."""
+    purchase.amount_paid = round(float(purchase.amount_paid or 0.0) + float(paid_chunk), 2)
+    total = float(purchase.total_price or purchase.amount_paid)
+    purchase.balance_due = max(0.0, round(total - purchase.amount_paid, 2))
+
+    # Calculate GOPHIGO vs Bus Owner commission split on completed payments
+    route = session.get(BusRoute, purchase.bus_route_id) if purchase.bus_route_id else None
+    comm_pct = float(route.commission_percent) if route else 10.0
+
+    if purchase.balance_due <= 0:
+        purchase.status = "paid"
+        purchase.gophigo_fee = round(total * (comm_pct / 100.0), 2)
+        purchase.partner_share = round(total - purchase.gophigo_fee, 2)
+        purchase.payout_status = "ready_for_settlement"
+        session.add(purchase)
+        session.commit()
+
+        if purchase.phone_number:
+            sms = (
+                f"TIKETI IMETHIBITISHWA - GOPHIGO\n"
+                f"Rejea: #{purchase.reference}\n"
+                f"Abiria: {purchase.passenger_name}\n"
+                f"Safari: {purchase.book_title}\n"
+                f"Siti: {purchase.seat_number} | Imelipwa: TZS {int(purchase.amount_paid):,}\n"
+                f"Safiri salama!"
+            )
+            await send_beem_sms(purchase.phone_number, sms)
+    else:
+        purchase.status = "partially_paid"
+        session.add(purchase)
+        session.commit()
+
+        if purchase.phone_number:
+            sms = (
+                f"GOPHIGO LIPAPOLEPOLE: Tumepokea TZS {int(paid_chunk):,} kwa tiketi #{purchase.reference} "
+                f"({purchase.book_title}, Siti {purchase.seat_number}). "
+                f"Salio lililobaki: TZS {int(purchase.balance_due):,}. "
+                f"Kumbuka kumalizia saa 24 kabla ya safari kupitia *148*56*127#."
+            )
+            await send_beem_sms(purchase.phone_number, sms)
+
 async def vip_bidding_snippe_webhook(request: Request):
     body = await request.json()
     data = body.get("data") or body
@@ -2655,3 +2699,7 @@ def admin_approve_vip_bank_payment(request: Request, payment_id: int):
             session.commit()
 
     return RedirectResponse("/admin/vip-bidding", status_code=303)
+    
+@app.on_event("startup")
+async def startup_bus_worker():
+    asyncio.create_task(start_bus_deadline_loop())
