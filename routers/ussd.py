@@ -155,7 +155,7 @@ async def _process_ussd_steps(phone_number: str, raw_steps: list[str]) -> tuple[
             ).first()
             if latest:
                 seat_txt = f" Siti {latest.seat_number}" if latest.seat_number else ""
-                ticket_info = f"Tiketi: #{latest.reference}{seat_txt} ({latest.status})"
+                ticket_info = f"Tiketi: #{latest.reference}{seat_txt} ({latest.status})" 
             else:
                 ticket_info = "Hakuna tiketi bado."
             return False, f"GOPHIGO Wallet: TZS {bal:,}\n{ticket_info}"
@@ -527,4 +527,24 @@ def add_bus_route(
     request: Request,
     bus_company: str = Form(...),
     origin: str = Form(...),
-)
+    destination: str = Form(...),
+    fare: float = Form(...),
+    departure_time: str = Form("06:00 AM"),
+    dedicated_seats: str = Form("1A,1B,2A,2B,3A,3B"),
+):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+    with Session(engine) as session:
+        session.add(
+            BusRoute(
+                bus_company=bus_company.strip(),
+                ussd_short_name=bus_company.strip()[:14],
+                origin=origin.strip().title(),
+                destination=destination.strip().title(),
+                fare=fare,
+                departure_time=departure_time.strip(),
+                dedicated_seats=dedicated_seats.strip().upper(),
+            )
+        )
+        session.commit()
+    return RedirectResponse(url="/admin/bus-routes", status_code=303)
