@@ -527,3 +527,4 @@ def add_bus_route(
     request: Request,
     bus_company: str = Form(...),
     origin: str = Form(...),
+)
