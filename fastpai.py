@@ -4,7 +4,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from models import Author, HotelRoom, Product 
 import base64
 import uuid
-from io import BytesIO      
+from io import BytesIO       
 import os 
 import cloudinary 
 import cloudinary.uploader   
@@ -392,7 +392,7 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
         if search:
             query = query.where(Product.title.contains(search))
         if category in ("Hotel", "Apartment"):
-       query = select(Product).where(
+           query = select(Product).where(
            Product.status == "Approved",
            Product.is_hidden == False,
            Product.category.in_(["Hotel", "Apartment"]),
