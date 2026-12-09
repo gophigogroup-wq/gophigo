@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from typing import Optional
-from sqlmodel import SQLModel, Field 
+from sqlmodel import SQLModel, Field  
  
 class HotelRoom(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -13,6 +13,17 @@ class HotelRoom(SQLModel, table=True):
     commission_percent: float = Field(default=12.0)
     is_active: bool = Field(default=True)
 
+class VipBid(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    reference: str = Field(index=True, unique=True)
+    snippe_ref: Optional[str] = Field(default=None)
+    item_id: Optional[int] = Field(default=None, index=True)
+    item_title: str = Field(default="VIP Bid")
+    bidder_name: str
+    phone_number: str
+    bid_amount: float = Field(default=0.0)
+    status: str = Field(default="pending")  # pending | paid | outbid | won
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 # Ndani ya class Product(SQLModel, table=True), ongeza safu hizi mbili chini:
 #     ussd_short_name: Optional[str] = Field(default=None)
@@ -23,6 +34,7 @@ class HotelRoom(SQLModel, table=True):
 #     initial_partner_payout: float = Field(default=0.0)  # 25% ya kianzio inayokwenda moja kwa moja kwa mshirika
 #     escrow_held: float = Field(default=0.0)             # 75% ya kianzio inayoshikiliwa GOPHIGO
 #     check_out_date: Optional[str] = Field(default=None) # "YYYY-MM-DD" kwa Hotel & Apartment
+
 class Author(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     fullname: str
