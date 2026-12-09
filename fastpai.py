@@ -1,5 +1,5 @@
 import base64
-from io import BytesIO    
+from io import BytesIO     
 import os
 import cloudinary 
 import cloudinary.uploader 
@@ -2695,5 +2695,200 @@ def admin_approve_vip_bank_payment(request: Request, payment_id: int):
 @app.on_event("startup")
 async def startup_bus_worker():
     asyncio.create_task(start_bus_deadline_loop())
+# --- PARTNER / AUTHOR DASHBOARD: REGISTER HOTEL OR APARTMENT (MIN 3 PHOTOS) ---
 
-    
+@router.get("/author/stays", response_class=HTMLResponse)
+def author_manage_stays(request: Request):
+    from fastpai import get_navbar, FOOTER
+    author_id_str = get_signed_cookie(request, "author_session")
+    if not author_id_str:
+        return RedirectResponse(url="/author-login", status_code=303)
+
+    author_id = int(author_id_str)
+    with Session(engine) as session:
+        stays = session.exec(
+            select(Product).where(
+                Product.author_id == author_id,
+                Product.category.in_(["Hotel", "Apartment"]),
+            )
+        ).all()
+
+        rows = ""
+        for p in stays:
+            rooms = session.exec(select(HotelRoom).where(HotelRoom.product_id == p.id)).all()
+            room_summary = ", ".join(
+                [f"{r.room_type} ({r.total_rooms} vyumba @ TZS {r.rate_per_night:,.0f})" for r in rooms]
+            ) or "Hakuna chumba bado"
+            pics = json.loads(p.gallery_images or "[]")
+            badge_bg = "#2980b9" if p.category == "Hotel" else "#8e44ad"
+            rows += f"""
+            <tr>
+                <td style="padding:10px; border-bottom:1px solid #eee;">
+                    <span style="background:{badge_bg}; color:white; padding:3px 8px; border-radius:4px; font-size:11px;">{p.category}</span>
+                    <strong style="margin-left:6px;">{p.title}</strong>
+                    <div style="font-size:11px; color:#7f8c8d; margin-top:3px;">📸 Picha {len(pics)}</div>
+                </td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">{p.region or p.region_code} ({p.district or '-'})</td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">{room_summary}</td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">
+                    <span style="color:#27ae60; font-weight:bold;">{p.status}</span>
+                </td>
+            </tr>
+            """
+
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Sajili Hotel au Apartment Yako — Gophigo</title>
+    </head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0;">
+        {get_navbar(request)}
+        <div style="max-width:960px; margin:30px auto; padding:0 15px;">
+            <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
+                <h2 style="margin:0 0 6px; color:#2c3e50;">🏨 Sajili Hotel au Apartment Yako</h2>
+                <p style="color:#7f8c8d; font-size:13px; margin-top:0;">Weka picha zisizopungua 3 (Nje, Chumba cha kulala, na Bafu/Sebule) kuvutia wateja.</p>
+                <form action="/author/stays/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-top:16px;">
+                    <select name="category" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        <option value="Hotel">Hotel / Lodge</option>
+                        <option value="Apartment">Apartment</option>
+                    </select>
+                    <input type="text" name="title" placeholder="Jina (mfano: Gophigo Kingdom)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <select name="region_code" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        <option value="DAR">Dar es Salaam / Kigamboni</option>
+                        <option value="MWZ">Mwanza</option>
+                        <option value="ARU">Arusha</option>
+                        <option value="ZNZ">Zanzibar</option>
+                        <option value="KIG">Kigoma</option>
+                    </select>
+                    <input type="text" name="district" placeholder="Eneo / Wilaya (mfano: Kigamboni)" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="text" name="room_type" placeholder="Aina ya Chumba (mfano: 2-Bedroom / Suite)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="number" name="rate_per_night" placeholder="Bei kwa Usiku TZS (mfano: 80000)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="number" name="total_rooms" placeholder="Vyumba vya GOPHIGO (mfano: 4)" value="4" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <div style="grid-column: 1 / -1;">
+                        <label style="font-size:13px; font-weight:bold; color:#2c3e50; display:block; margin-bottom:4px;">
+                            📸 Chagua Picha Zisizopungua 3 (Bonyeza Ctrl/Select kuchagua nyingi kwa pamoja):
+                        </label>
+                        <input type="file" name="photos" accept="image/*" multiple required style="padding:10px; border:1px dashed #3498db; border-radius:6px; width:100%; background:#f8fbff;">
+                    </div>
+                    <button type="submit" style="background:#2ecc71; color:white; border:none; padding:12px; border-radius:6px; font-weight:bold; cursor:pointer; grid-column: 1 / -1;">
+                        Hifadhi Hotel / Apartment Yangu
+                    </button>
+                </form>
+            </div>
+            <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
+                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
+                    <thead>
+                        <tr style="background:#f8f9fa;">
+                            <th style="padding:10px;">Aina & Jina</th>
+                            <th style="padding:10px;">Mahali</th>
+                            <th style="padding:10px;">Chumba & Bei</th>
+                            <th style="padding:10px;">Hali</th>
+                        </tr>
+                    </thead>
+                    <tbody>{rows or '<tr><td colspan="4" style="padding:20px; text-align:center; color:#7f8c8d;">Bado hujasajili Hotel wala Apartment.</td></tr>'}</tbody>
+                </table>
+            </div>
+        </div>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@router.post("/author/stays/add")
+async def author_add_stay_property(
+    request: Request,
+    category: str = Form(...),
+    title: str = Form(...),
+    region_code: str = Form(...),
+    district: str = Form(""),
+    room_type: str = Form(...),
+    rate_per_night: float = Form(...),
+    total_rooms: int = Form(4),
+    photos: List[UploadFile] = File(...),
+):
+    author_id_str = get_signed_cookie(request, "author_session")
+    if not author_id_str:
+        return RedirectResponse(url="/author-login", status_code=303)
+
+    valid_photos = [p for p in photos if p.filename]
+    if len(valid_photos) < 3:
+        return HTMLResponse(
+            "<script>alert('Tafadhali pakia picha zisizopungua 3 (Nje, Chumba, na Mandhari)!'); window.history.back();</script>",
+            status_code=400,
+        )
+
+    import boto3
+    r2_endpoint = os.environ.get("R2_ENDPOINT_URL") or os.environ.get("CLOUDFLARE_R2_ENDPOINT")
+    r2_key = os.environ.get("R2_ACCESS_KEY_ID") or os.environ.get("AWS_ACCESS_KEY_ID")
+    r2_secret = os.environ.get("R2_SECRET_ACCESS_KEY") or os.environ.get("AWS_SECRET_ACCESS_KEY")
+    r2_bucket = os.environ.get("R2_BUCKET_NAME", "gophigo")
+    r2_public = (os.environ.get("R2_PUBLIC_URL") or "").rstrip("/")
+
+    uploaded_urls: list[str] = []
+    if r2_endpoint and r2_key and r2_secret:
+        s3 = boto3.client(
+            "s3",
+            endpoint_url=r2_endpoint,
+            aws_access_key_id=r2_key,
+            aws_secret_access_key=r2_secret,
+            region_name="auto",
+        )
+        for photo in valid_photos[:8]:
+            ext = os.path.splitext(photo.filename or "")[1].lower() or ".jpg"
+            key = f"stays/{uuid.uuid4().hex}{ext}"
+            content = await photo.read()
+            s3.put_object(
+                Bucket=r2_bucket,
+                Key=key,
+                Body=content,
+                ContentType=photo.content_type or "image/jpeg",
+            )
+            public_url = f"{r2_public}/{key}" if r2_public else f"{r2_endpoint.rstrip('/')}/{r2_bucket}/{key}"
+            uploaded_urls.append(public_url)
+    else:
+        os.makedirs("static/uploads/stays", exist_ok=True)
+        for photo in valid_photos[:8]:
+            ext = os.path.splitext(photo.filename or "")[1].lower() or ".jpg"
+            fname = f"{uuid.uuid4().hex}{ext}"
+            fpath = os.path.join("static/uploads/stays", fname)
+            content = await photo.read()
+            with open(fpath, "wb") as f:
+                f.write(content)
+            uploaded_urls.append(f"/static/uploads/stays/{fname}")
+
+    region_names = {"DAR": "Dar es Salaam", "MWZ": "Mwanza", "ARU": "Arusha", "ZNZ": "Zanzibar", "KIG": "Kigoma"}
+    clean_cat = "Apartment" if category == "Apartment" else "Hotel"
+
+    with Session(engine) as session:
+        prop = Product(
+            author_id=int(author_id_str),
+            title=title.strip(),
+            ussd_short_name=title.strip()[:14],
+            category=clean_cat,
+            price=rate_per_night,
+            cover_image=uploaded_urls[0],
+            gallery_images=json.dumps(uploaded_urls),
+            region=region_names.get(region_code, region_code),
+            region_code=region_code,
+            district=district.strip().title(),
+            product_code=f"STAY-{uuid.uuid4().hex[:6].upper()}",
+            status="Approved",
+        )
+        session.add(prop)
+        session.commit()
+        session.refresh(prop)
+
+        room = HotelRoom(
+            product_id=prop.id,
+            room_type=room_type.strip(),
+            rate_per_night=rate_per_night,
+            total_rooms=max(1, total_rooms),
+            available_rooms=max(1, total_rooms),
+        )
+        session.add(room)
+        session.commit()
+
+    return RedirectResponse(url="/author/stays", status_code=303)
