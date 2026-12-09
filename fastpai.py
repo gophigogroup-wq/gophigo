@@ -150,7 +150,7 @@ class LipaPolepoleInstallment(SQLModel, table=True):
     status: str = Field(default="pending")      # pending, paid
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-class GophigoMemberAccount(SQLModel, table=True):
+class GophigoMemberAccount(SQLModel, table=True): 
     id: Optional[int] = Field(default=None, primary_key=True)
     account_number: str = Field(unique=True, index=True)  # Mfano: GPH-1001
     full_name: str
@@ -401,8 +401,8 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
            query = query.where(Product.region == region)
        if district:
            query = query.where(Product.district == district)
-   else:
-       query = select(Product).where(
+       else:
+           query = select(Product).where(
            Product.status == "Approved",
            Product.is_hidden == False,
            Product.category == category,
