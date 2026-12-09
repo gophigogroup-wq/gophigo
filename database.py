@@ -75,6 +75,13 @@ def run_safe_schema_migrations() -> None:
         "ALTER TABLE purchase ADD COLUMN installment_deadline TIMESTAMP;",
         "ALTER TABLE purchase ADD COLUMN reminder_sent BOOLEAN DEFAULT FALSE;",
         "ALTER TABLE purchase ADD COLUMN refund_amount FLOAT DEFAULT 0.0;",
+        "ALTER TABLE hotelroom ADD COLUMN commission_percent FLOAT DEFAULT 12.0;",
+        "ALTER TABLE hotelroom ADD COLUMN is_active BOOLEAN DEFAULT TRUE;",
+        "ALTER TABLE product ADD COLUMN ussd_short_name VARCHAR;",
+        "ALTER TABLE product ADD COLUMN region_code VARCHAR DEFAULT 'DAR';",
+        "ALTER TABLE purchase ADD COLUMN initial_partner_payout FLOAT DEFAULT 0.0;",
+        "ALTER TABLE purchase ADD COLUMN escrow_held FLOAT DEFAULT 0.0;",
+        "ALTER TABLE purchase ADD COLUMN check_out_date VARCHAR;",
     ]
 
     with engine.connect() as conn:
