@@ -1,6 +1,6 @@
 import json
 from fastapi import File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse 
 from models import Author, HotelRoom, Product 
 import base64
 import uuid
@@ -407,7 +407,7 @@ else:
            Product.is_hidden == False,
            Product.category == category,
        )
-          for p in session.exec(query).all():
+for p in session.exec(query).all():
             author = session.get(Author, p.author_id)
             author_name = p.cast_or_artist or (author.fullname if author else "Gophigo")
 
