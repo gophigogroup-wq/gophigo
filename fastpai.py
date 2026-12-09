@@ -1,5 +1,5 @@
 import base64
-from io import BytesIO
+from io import BytesIO   
 import os
 import cloudinary 
 import cloudinary.uploader 
@@ -2141,8 +2141,12 @@ async def handle_bus_ticket_payment(session, purchase: Purchase, paid_chunk: flo
                 f"Salio lililobaki: TZS {int(purchase.balance_due):,}. "
                 f"Kumbuka kumalizia saa 24 kabla ya safari kupitia *148*56*127#."
             )
-            await send_beem_sms(purchase.phone_number, sms)
-
+            await send_beem_sms(purchase.phone_number, sms
+         
+        if purchase.is_installment and purchase.initial_partner_payout == 0:
+             purchase.initial_partner_payout = round(paid_chunk * 0.25, 2)  # 25% papo hapo kwa mshirika
+             purchase.escrow_held = round(paid_chunk * 0.75, 2)             # 75% inabaki Escrow ya GOPHIGO
+             
 async def vip_bidding_snippe_webhook(request: Request):
     body = await request.json()
     data = body.get("data") or body
