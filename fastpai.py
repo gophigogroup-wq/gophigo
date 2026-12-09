@@ -216,7 +216,10 @@ with engine.begin() as conn:
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS room_id INTEGER;",
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS check_in_date VARCHAR;",
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS nights INTEGER DEFAULT 1;",
-        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS rooms_booked INTEGER DEFAULT 1;"
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS rooms_booked INTEGER DEFAULT 1;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS check_out_date VARCHAR;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS initial_partner_payout FLOAT DEFAULT 0.0;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS escrow_held FLOAT DEFAULT 0.0;",
         "ALTER TABLE gophigomemberaccount ADD COLUMN IF NOT EXISTS password_hash VARCHAR;",
         "ALTER TABLE lipapolepoleinstallment ADD COLUMN IF NOT EXISTS event_id INTEGER;",
         "ALTER TABLE lipapolepoleinstallment ADD COLUMN IF NOT EXISTS account_number VARCHAR;",
@@ -228,8 +231,17 @@ with engine.begin() as conn:
         "ALTER TABLE lipapolepoleinstallment ADD COLUMN IF NOT EXISTS bank_receipt_url VARCHAR;",
         "ALTER TABLE lipapolepoleinstallment ADD COLUMN IF NOT EXISTS amount_paid FLOAT DEFAULT 0.0;",
         "ALTER TABLE lipapolepoleinstallment ADD COLUMN IF NOT EXISTS partner_share FLOAT DEFAULT 0.0;",
-        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS rooms_booked INTEGER DEFAULT 1;",
-        "ALTER TABLE gophigomemberaccount ADD COLUMN IF NOT EXISTS password_hash VARCHAR;",
+        "ALTER TABLE author ADD COLUMN IF NOT EXISTS payout_method VARCHAR DEFAULT 'Lipa Namba - M-Pesa';",
+        "ALTER TABLE author ADD COLUMN IF NOT EXISTS payout_account VARCHAR;",
+        "ALTER TABLE author ADD COLUMN IF NOT EXISTS payout_account_name VARCHAR;",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS payout_method VARCHAR DEFAULT 'Lipa Namba - M-Pesa';",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS payout_account VARCHAR;",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS payout_account_name VARCHAR;",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS gallery_images TEXT DEFAULT '[]';",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS region_code VARCHAR DEFAULT 'DAR';",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS ussd_short_name VARCHAR;",
+        "ALTER TABLE hotelroom ADD COLUMN IF NOT EXISTS commission_percent FLOAT DEFAULT 12.0;",
+        "ALTER TABLE hotelroom ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE;",
     ]
     for stmt in alter_statements:
         try:
