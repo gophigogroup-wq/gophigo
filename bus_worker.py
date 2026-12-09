@@ -9,39 +9,79 @@ from beem_service import send_beem_sms
 logger = logging.getLogger(__name__)
 
 
-async def process_bus_lipapolepole_deadlines() -> None:
-    """Enforce 24-hour bus LipaPolepole cutoff, 50/25/25 split, and 30-hour reminders."""
+async def _cancel_and_split_installment(session: Session, booking: Purchase, label_sw: str, cutoff_hours: int) -> None:
+    """Futa nafasi isiyokamilishwa na gawa pesa kutoka kwenye 75% Escrow (50% Mteja, 25% GOPHIGO)."""
     now = datetime.now(timezone.utc)
-    reminder_cutoff = now + timedelta(hours=30)
+    paid = float(booking.amount_paid or 0.0)
+    customer_refund = round(paid * 0.50, 2)   # 50% ya kianzio inarudi kwa mteja
+    partner_kept = round(paid * 0.25, 2)      # 25% ya kianzio tayari ilikwenda kwa mshirika siku ya 1
+    gophigo_share = round(paid * 0.25, 2)     # 25% ya kianzio inabaki GOPHIGO
+
+    booking.status = "cancelled_expired"
+    if booking.format_bought == "BusTicket":
+        booking.seat_number = None  # Rejesha siti sokoni
+    booking.refund_amount = customer_refund
+    booking.partner_share = partner_kept
+    booking.gophigo_fee = gophigo_share
+    booking.escrow_held = 0.0
+    booking.payout_status = "settled_initial_25"
+    session.add(booking)
+
+    wallet = session.exec(
+        select(CustomerWallet).where(CustomerWallet.customer_id == booking.customer_id)
+    ).first()
+    if not wallet:
+        wallet = CustomerWallet(
+            customer_id=booking.customer_id,
+            phone_number=booking.phone_number,
+            balance=customer_refund,
+        )
+    else:
+        wallet.balance = round(wallet.balance + customer_refund, 2)
+        wallet.updated_at = now
+    session.add(wallet)
+    session.commit()
+
+    if booking.phone_number:
+        cancel_msg = (
+            f"GOPHIGO: Muda wa kumalizia salio (saa {cutoff_hours} kabla) kwa {label_sw} #{booking.reference} "
+            f"({booking.book_title}) umepita. Nafasi imefutwa na TZS {int(customer_refund):,} (50%) "
+            f"imerejeshwa kwenye GOPHIGO Wallet yako. Piga *148*56*127# kuangalia salio."
+        )
+        await send_beem_sms(booking.phone_number, cancel_msg)
+
+
+async def process_all_lipapolepole_deadlines() -> None:
+    """Kagua muda wa mwisho wa malipo ya Basi (saa 24) na Hotel/Apartment (saa 48)."""
+    now = datetime.now(timezone.utc)
 
     with Session(engine) as session:
-        # 1. Send 6-hour advance warning (at T - 30 hours before departure)
-        due_soon = session.exec(
+        # --- 1. UKUMBUSHO WA BASI (Saa 30 kabla = Saa 6 kabla ya kufungwa) ---
+        bus_due_soon = session.exec(
             select(Purchase).where(
                 Purchase.format_bought == "BusTicket",
                 Purchase.is_installment == True,
                 Purchase.status == "partially_paid",
                 Purchase.reminder_sent == False,
                 Purchase.departure_datetime != None,
-                Purchase.departure_datetime <= reminder_cutoff,
+                Purchase.departure_datetime <= now + timedelta(hours=30),
                 Purchase.departure_datetime > now + timedelta(hours=24),
             )
         ).all()
 
-        for booking in due_soon:
-            if booking.phone_number:
+        for b in bus_due_soon:
+            if b.phone_number:
                 msg = (
-                    f"UKUMBUSHO GOPHIGO: Zimebaki saa 6 tu kabla ya kufungwa malipo ya tiketi #{booking.reference} "
-                    f"({booking.book_title}). Lipa salio la TZS {int(booking.balance_due):,} sasa kupitia *148*56*127# "
+                    f"UKUMBUSHO GOPHIGO: Zimebaki saa 6 tu kabla ya kufungwa malipo ya tiketi #{b.reference} "
+                    f"({b.book_title}). Lipa salio TZS {int(b.balance_due):,} sasa kupitia *148*56*127# "
                     f"kuepuka tiketi kufutwa na kukatwa 50%."
                 )
-                sent = await send_beem_sms(booking.phone_number, msg)
-                if sent:
-                    booking.reminder_sent = True
-                    session.add(booking)
+                if await send_beem_sms(b.phone_number, msg):
+                    b.reminder_sent = True
+                    session.add(b)
 
-        # 2. Auto-cancel unpaid bookings within 24 hours of departure
-        expired_bookings = session.exec(
+        # --- 2. FUTA TIKETI ZA BASI ZISIZOKAMILISHWA NDANI YA SAA 24 ---
+        expired_buses = session.exec(
             select(Purchase).where(
                 Purchase.format_bought == "BusTicket",
                 Purchase.is_installment == True,
@@ -51,53 +91,55 @@ async def process_bus_lipapolepole_deadlines() -> None:
             )
         ).all()
 
-        for booking in expired_bookings:
-            paid = float(booking.amount_paid or 0.0)
-            customer_refund = round(paid * 0.50, 2)   # 50% back to customer wallet
-            bus_owner_share = round(paid * 0.25, 2)   # 25% to bus owner
-            gophigo_share = round(paid * 0.25, 2)     # 25% to GOPHIGO
+        for b in expired_buses:
+            await _cancel_and_split_installment(session, b, "tiketi", 24)
 
-            booking.status = "cancelled_expired"
-            booking.seat_number = None  # Releases seat back to available pool immediately
-            booking.refund_amount = customer_refund
-            booking.partner_share = bus_owner_share
-            booking.gophigo_fee = gophigo_share
-            booking.payout_status = "ready_for_settlement"
-            session.add(booking)
+        # --- 3. UKUMBUSHO WA HOTEL & APARTMENT (Saa 54 kabla = Saa 6 kabla ya kufungwa) ---
+        stay_due_soon = session.exec(
+            select(Purchase).where(
+                Purchase.format_bought.in_(["Hotel", "Apartment"]),
+                Purchase.is_installment == True,
+                Purchase.status == "partially_paid",
+                Purchase.reminder_sent == False,
+                Purchase.departure_datetime != None,
+                Purchase.departure_datetime <= now + timedelta(hours=54),
+                Purchase.departure_datetime > now + timedelta(hours=48),
+            )
+        ).all()
 
-            # Credit 50% to CustomerWallet
-            wallet = session.exec(
-                select(CustomerWallet).where(CustomerWallet.customer_id == booking.customer_id)
-            ).first()
-            if not wallet:
-                wallet = CustomerWallet(
-                    customer_id=booking.customer_id,
-                    phone_number=booking.phone_number,
-                    balance=customer_refund,
+        for s in stay_due_soon:
+            if s.phone_number:
+                msg = (
+                    f"UKUMBUSHO GOPHIGO: Zimebaki saa 6 kabla ya kufungwa malipo ya {s.format_bought} #{s.reference} "
+                    f"({s.book_title}). Lipa salio TZS {int(s.balance_due):,} kupitia *148*56*127# "
+                    f"kuepuka nafasi kufutwa na kukatwa 50%."
                 )
-            else:
-                wallet.balance = round(wallet.balance + customer_refund, 2)
-                wallet.updated_at = now
-            session.add(wallet)
+                if await send_beem_sms(s.phone_number, msg):
+                    s.reminder_sent = True
+                    session.add(s)
 
-            session.commit()
+        # --- 4. FUTA NAFASI ZA HOTEL & APARTMENT NDANI YA SAA 48 ---
+        expired_stays = session.exec(
+            select(Purchase).where(
+                Purchase.format_bought.in_(["Hotel", "Apartment"]),
+                Purchase.is_installment == True,
+                Purchase.status == "partially_paid",
+                Purchase.departure_datetime != None,
+                Purchase.departure_datetime <= now + timedelta(hours=48),
+            )
+        ).all()
 
-            if booking.phone_number:
-                cancel_msg = (
-                    f"GOPHIGO: Muda wa kumalizia salio (saa 24 kabla ya safari) kwa tiketi #{booking.reference} "
-                    f"({booking.book_title}) umepita. Tiketi imefutwa na TZS {int(customer_refund):,} (50%) "
-                    f"imerejeshwa kwenye GOPHIGO Wallet yako. Piga *148*56*127# kuangalia salio."
-                )
-                await send_beem_sms(booking.phone_number, cancel_msg)
+        for s in expired_stays:
+            await _cancel_and_split_installment(session, s, s.format_bought.lower(), 48)
 
         session.commit()
 
 
 async def start_bus_deadline_loop() -> None:
-    """Run deadline check every 10 minutes in the background."""
+    """Endesha ukaguzi wa muda wa mwisho kila baada ya dakika 10."""
     while True:
         try:
-            await process_bus_lipapolepole_deadlines()
+            await process_all_lipapolepole_deadlines()
         except Exception as exc:
-            logger.exception(f"Bus LipaPolepole worker error: {exc}")
-        await asyncio.sleep(600)  # 10 minutes
+            logger.exception(f"LipaPolepole worker error: {exc}")
+        await asyncio.sleep(600)
