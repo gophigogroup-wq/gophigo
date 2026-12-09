@@ -181,7 +181,7 @@ class BusRoute(SQLModel, table=True):
     dedicated_seats: Optional[str] = Field(default="1A,1B,2A,2B,3A,3B")  # Seats exclusively held for GOPHIGO
     commission_percent: float = Field(default=10.0)
     is_active: bool = True
-    lass CustomerWallet(SQLModel, table=True):
+    class CustomerWallet(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     customer_id: int = Field(index=True, unique=True)
     phone_number: Optional[str] = Field(default=None, index=True)
