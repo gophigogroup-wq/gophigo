@@ -1,7 +1,7 @@
 import json
 from fastapi import File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
-from models import Author, HotelRoom, Product
+from models import Author, HotelRoom, Product 
 import base64
 import uuid
 from io import BytesIO     
@@ -228,6 +228,8 @@ with engine.begin() as conn:
         "ALTER TABLE lipapolepoleinstallment ADD COLUMN IF NOT EXISTS bank_receipt_url VARCHAR;",
         "ALTER TABLE lipapolepoleinstallment ADD COLUMN IF NOT EXISTS amount_paid FLOAT DEFAULT 0.0;",
         "ALTER TABLE lipapolepoleinstallment ADD COLUMN IF NOT EXISTS partner_share FLOAT DEFAULT 0.0;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS rooms_booked INTEGER DEFAULT 1;",
+        "ALTER TABLE gophigomemberaccount ADD COLUMN IF NOT EXISTS password_hash VARCHAR;",
     ]
     for stmt in alter_statements:
         try:
@@ -272,6 +274,7 @@ def get_navbar(request: Request) -> str:
         links += f'<a href="/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Wallet</a>'
         links += f'<a href="/promotions" style="color: #9b59b6; font-weight: bold; {link_style}">🎟️ Promos</a>'
         links += f'<a href="/analytics" style="color: #00cec9; font-weight: bold; {link_style}">📊 Analytics</a>'
+        links += f'<a href="/author/stays" style="color: #2ecc71; font-weight: bold; {link_style}">🏨 Hotel/Apt</a>'
         partner_slug = author.author_reg_no if (author and author.author_reg_no) else (author.id if author else "")
         if partner_slug:
             links += f'<a href="/partner/{partner_slug}" style="color: #1abc9c; font-weight: bold; {link_style}">🏪 My Store</a>'
