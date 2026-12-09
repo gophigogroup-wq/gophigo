@@ -1,11 +1,15 @@
+import json
+from fastapi import File, Form, Request, UploadFile
+from fastapi.responses import HTMLResponse, RedirectResponse
+from models import Author, HotelRoom, Product
 import base64
 from io import BytesIO     
 import os
 import cloudinary 
 import cloudinary.uploader   
-import qrcode
+import qrcode 
 from fastapi import FastAPI, Request, Form, File, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse
+
 from fastapi.templating import Jinja2Templates
 from sqlmodel import SQLModel, Session, select
 import asyncio
@@ -895,7 +899,6 @@ def lipapolepole_member_logout():
 
 @app.get("/lipapolepole", response_class=HTMLResponse)
 def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
-    import json
     import uuid
 
     with Session(engine) as session:
@@ -2754,7 +2757,7 @@ def author_manage_stays(request: Request):
         <div style="max-width:960px; margin:30px auto; padding:0 15px;">
             <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
                 <h2 style="margin:0 0 6px; color:#2c3e50;">🏨 Sajili Hotel au Apartment Yako</h2>
-                <p style="color:#7f8c8d; font-size:13px; margin-top:0;">Weka picha zisizopungua 3 na taarifa za akaunti yako ili upokee 25% ya kianzio papo hapo.</p>
+                <p style="color:#7f8c8d; font-size:13px; margin-top:0;">Weka picha zisizopungua 3 na Lipa Namba/Akaunti yako ili upokee 25% ya kianzio papo hapo.</p>
                 <form action="/author/stays/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px; margin-top:16px;">
                     <select name="category" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
                         <option value="Hotel">Hotel / Lodge</option>
@@ -2772,34 +2775,35 @@ def author_manage_stays(request: Request):
                     <input type="text" name="room_type" placeholder="Aina ya Chumba (mfano: 2-Bedroom / Suite)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
                     <input type="number" name="rate_per_night" placeholder="Bei kwa Usiku TZS (mfano: 80000)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
                     <input type="number" name="total_rooms" placeholder="Vyumba vya GOPHIGO (mfano: 4)" value="4" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-<div style="grid-column: 1 / -1; background:#f8f9fa; padding:12px; border-radius:8px; border:1px solid #e1e8ed;">
-    <strong style="font-size:13px; color:#2c3e50; display:block; margin-bottom:8px;">💳 Taarifa za Kupokea Malipo (Lipa Namba, Simu au Benki):</strong>
-    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px;">
-        <select name="payout_method" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-            <optgroup label="🏪 Lipa Namba (Merchant Till / TANQR)">
-                <option value="Lipa Namba - M-Pesa">Lipa Namba - M-Pesa</option>
-                <option value="Lipa Namba - Mixx by Yas">Lipa Namba - Mixx by Yas (Tigo)</option>
-                <option value="Lipa Namba - Airtel Money">Lipa Namba - Airtel Money</option>
-                <option value="Lipa Namba - Halopesa">Lipa Namba - Halopesa</option>
-                <option value="Lipa Namba - Benki (TANQR)">Lipa Namba - Benki (TANQR)</option>
-            </optgroup>
-            <optgroup label="📱 Namba ya Simu ya Kawaida">
-                <option value="Simu - M-Pesa">Simu - Vodacom M-Pesa</option>
-                <option value="Simu - Mixx by Yas">Simu - Mixx by Yas</option>
-                <option value="Simu - Airtel Money">Simu - Airtel Money</option>
-                <option value="Simu - Halopesa">Simu - Halopesa</option>
-            </optgroup>
-            <optgroup label="🏦 Akaunti ya Benki">
-                <option value="Benki - CRDB">Benki - CRDB</option>
-                <option value="Benki - NMB">Benki - NMB</option>
-                <option value="Benki - NBC">Benki - NBC</option>
-                <option value="Benki - TCB">Benki - TCB</option>
-            </optgroup>
-        </select>
-        <input type="text" name="payout_account" value="{saved_phone}" placeholder="Weka Lipa Namba, Simu au Akaunti" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-        <input type="text" name="payout_account_name" value="{saved_name}" placeholder="Jina la Lipa Namba / Mpokeaji" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-    </div>
-</div>
+
+                    <div style="grid-column: 1 / -1; background:#f8f9fa; padding:12px; border-radius:8px; border:1px solid #e1e8ed;">
+                        <strong style="font-size:13px; color:#2c3e50; display:block; margin-bottom:8px;">💳 Taarifa za Kupokea Malipo (Lipa Namba, Simu au Benki):</strong>
+                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px;">
+                            <select name="payout_method" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                                <optgroup label="🏪 Lipa Namba (Merchant Till / TANQR)">
+                                    <option value="Lipa Namba - M-Pesa">Lipa Namba - M-Pesa</option>
+                                    <option value="Lipa Namba - Mixx by Yas">Lipa Namba - Mixx by Yas (Tigo)</option>
+                                    <option value="Lipa Namba - Airtel Money">Lipa Namba - Airtel Money</option>
+                                    <option value="Lipa Namba - Halopesa">Lipa Namba - Halopesa</option>
+                                    <option value="Lipa Namba - Benki (TANQR)">Lipa Namba - Benki (TANQR)</option>
+                                </optgroup>
+                                <optgroup label="📱 Namba ya Simu ya Kawaida">
+                                    <option value="Simu - M-Pesa">Simu - Vodacom M-Pesa</option>
+                                    <option value="Simu - Mixx by Yas">Simu - Mixx by Yas</option>
+                                    <option value="Simu - Airtel Money">Simu - Airtel Money</option>
+                                    <option value="Simu - Halopesa">Simu - Halopesa</option>
+                                </optgroup>
+                                <optgroup label="🏦 Akaunti ya Benki">
+                                    <option value="Benki - CRDB">Benki - CRDB</option>
+                                    <option value="Benki - NMB">Benki - NMB</option>
+                                    <option value="Benki - NBC">Benki - NBC</option>
+                                    <option value="Benki - TCB">Benki - TCB</option>
+                                </optgroup>
+                            </select>
+                            <input type="text" name="payout_account" value="{saved_phone}" placeholder="Weka Lipa Namba, Simu au Akaunti" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                            <input type="text" name="payout_account_name" value="{saved_name}" placeholder="Jina la Lipa Namba / Mpokeaji" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        </div>
+                    </div>
 
                     <div style="grid-column: 1 / -1;">
                         <label style="font-size:13px; font-weight:bold; color:#2c3e50; display:block; margin-bottom:4px;">
@@ -2830,7 +2834,6 @@ def author_manage_stays(request: Request):
     </body>
     </html>
     """
-
 
 @app.post("/author/stays/add")
 async def author_add_stay_property(
