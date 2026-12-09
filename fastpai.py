@@ -2100,17 +2100,62 @@ def submit_vip_bank_payment(
     return RedirectResponse(f"/vip-bidding?acc={acc_no}&msg={quote(ok_msg)}", status_code=303)
 
 
-class VipBid(SQLModel, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
-    reference: str = Field(index=True, unique=True)
-    snippe_ref: Optional[str] = Field(default=None)
-    item_id: Optional[int] = Field(default=None, index=True)
-    item_title: str = Field(default="VIP Bid")
-    bidder_name: str
-    phone_number: str
-    bid_amount: float = Field(default=0.0)
-    status: str = Field(default="pending")  # pending | paid | outbid | won
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+@app.post("/vip-bidding/webhook")
+async def vip_bidding_webhook(request: Request):
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"status": "ignored", "reason": "invalid json"}, status_code=400)
+
+    # Soma taarifa za malipo kutoka Snippe
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    event_status = str(
+        payload.get("status")
+        or data.get("status")
+        or payload.get("event")
+        or ""
+    ).lower()
+
+    metadata = data.get("metadata") or payload.get("metadata") or {}
+    bid_ref = (
+        metadata.get("bid_reference")
+        or metadata.get("purchase_reference")
+        or data.get("reference")
+        or ""
+    )
+    snippe_tx_id = str(data.get("reference") or data.get("id") or "")
+
+    # Thibitisha kuwa muamala umekamilika
+    if not any(word in event_status for word in ("paid", "completed", "success", "succeeded")):
+        return JSONResponse({"status": "acknowledged", "state": event_status})
+
+    if not bid_ref:
+        return JSONResponse({"status": "ignored", "reason": "missing reference"})
+
+    with Session(engine) as session:
+        bid = session.exec(select(VipBid).where(VipBid.reference == bid_ref)).first()
+        if not bid:
+            return JSONResponse({"status": "not_found", "reference": bid_ref})
+
+        if bid.status == "paid":
+            return JSONResponse({"status": "already_processed"})
+
+        bid.status = "paid"
+        if snippe_tx_id:
+            bid.snippe_ref = snippe_tx_id
+        session.add(bid)
+        session.commit()
+
+        # Tuma SMS ya uthibitisho wa dau kupitia Beem
+        if bid.phone_number:
+            sms = (
+                f"GOPHIGO VIP: Dau lako la TZS {int(bid.bid_amount):,} kwa ajili ya "
+                f"{bid.item_title} (Rejea: #{bid.reference}) limethibitishwa! "
+                f"Tutakujulisha mara moja mshindi atakapotangazwa."
+            )
+            await send_beem_sms(bid.phone_number, sms)
+
+    return JSONResponse({"status": "ok", "reference": bid_ref})
 
 @app.get("/vip-bidding/verify/{pay_ref}")
 def verify_vip_payment_manual(pay_ref: str, acc: str = ""):
@@ -2650,3 +2695,5 @@ def admin_approve_vip_bank_payment(request: Request, payment_id: int):
 @app.on_event("startup")
 async def startup_bus_worker():
     asyncio.create_task(start_bus_deadline_loop())
+
+    
