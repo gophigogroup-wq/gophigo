@@ -443,7 +443,7 @@ for p in session.exec(query).all():
                 session.rollback()
                 print("VIP lookup error:", e)
 
-if p.category == "Manual":
+            if p.category == "Manual":
                 extra_info = f"{p.institution or ''} | {p.course_code or ''}".strip(" |")
             elif p.category == "Law":
                 extra_info = "Law & Manual"
