@@ -83,6 +83,12 @@ def run_safe_schema_migrations() -> None:
         "ALTER TABLE purchase ADD COLUMN escrow_held FLOAT DEFAULT 0.0;",
         "ALTER TABLE purchase ADD COLUMN check_out_date VARCHAR;",
         "ALTER TABLE product ADD COLUMN gallery_images TEXT DEFAULT '[]';",
+        "ALTER TABLE author ADD COLUMN payout_method VARCHAR DEFAULT 'M-Pesa';",
+        "ALTER TABLE author ADD COLUMN payout_account VARCHAR;",
+        "ALTER TABLE author ADD COLUMN payout_account_name VARCHAR;",
+        "ALTER TABLE product ADD COLUMN payout_method VARCHAR DEFAULT 'M-Pesa';",
+        "ALTER TABLE product ADD COLUMN payout_account VARCHAR;",
+        "ALTER TABLE product ADD COLUMN payout_account_name VARCHAR;",
     ]
 
     with engine.connect() as conn:
