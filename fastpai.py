@@ -474,7 +474,7 @@ for p in session.exec(query).all():
                 "top_vip": top_vip,
         })
 
- return templates.TemplateResponse(
+  return templates.TemplateResponse(
         request=request,
         name="index.html",
         context={
