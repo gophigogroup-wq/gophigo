@@ -28,7 +28,9 @@ class Author(SQLModel, table=True):
     tin_number: Optional[str] = Field(default=None)
     tin_doc_url: Optional[str] = Field(default=None)
     kyc_status: str = Field(default="Pending Verification")
-
+    payout_method: Optional[str] = Field(default="M-Pesa")        # M-Pesa, Mixx by Yas, Airtel Money, CRDB, NMB, NBC
+    payout_account: Optional[str] = Field(default=None)           # Namba ya simu au akaunti ya benki
+    payout_account_name: Optional[str] = Field(default=None)      # Jina la akaunti / laini
 
 class Product(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -59,6 +61,9 @@ class Product(SQLModel, table=True):
     venue_type: Optional[str] = Field(default=None)
     address: Optional[str] = Field(default=None)
     ussd_short_name: Optional[str] = Field(default=None)
+    payout_method: Optional[str] = Field(default="M-Pesa")        # M-Pesa, Mixx by Yas, Airtel Money, CRDB, NMB, NBC
+    payout_account: Optional[str] = Field(default=None)           # Namba ya simu au akaunti ya benki
+    payout_account_name: Optional[str] = Field(default=None)      # Jina la akaunti / laini
 
 
 class HotelRoom(SQLModel, table=True):
