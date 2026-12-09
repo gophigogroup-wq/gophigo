@@ -17,7 +17,7 @@ class HotelRoom(SQLModel, table=True):
 # Ndani ya class Product(SQLModel, table=True), ongeza safu hizi mbili chini:
 #     ussd_short_name: Optional[str] = Field(default=None)
 #     region_code: Optional[str] = Field(default="DAR")  # DAR, MWZ, ARU, ZNZ, KIG
-
+#     gallery_images: Optional[str] = Field(default="[]")  # JSON list ya URLs za picha zote (angalau 3)
 
 # Ndani ya class Purchase(SQLModel, table=True), ongeza safu hizi za Escrow & Stay:
 #     initial_partner_payout: float = Field(default=0.0)  # 25% ya kianzio inayokwenda moja kwa moja kwa mshirika
