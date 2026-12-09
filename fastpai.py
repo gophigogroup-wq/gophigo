@@ -2,7 +2,7 @@ import base64
 from io import BytesIO     
 import os
 import cloudinary 
-import cloudinary.uploader 
+import cloudinary.uploader  
 import qrcode
 from fastapi import FastAPI, Request, Form, File, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -2748,6 +2748,7 @@ def author_manage_stays(request: Request):
         <div style="max-width:960px; margin:30px auto; padding:0 15px;">
             <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
                 <h2 style="margin:0 0 6px; color:#2c3e50;">🏨 Sajili Hotel au Apartment Yako</h2>
+                <a href="/author/stays">+ Sajili Hotel / Apartment</a>
                 <p style="color:#7f8c8d; font-size:13px; margin-top:0;">Weka picha zisizopungua 3 (Nje, Chumba cha kulala, na Bafu/Sebule) kuvutia wateja.</p>
                 <form action="/author/stays/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-top:16px;">
                     <select name="category" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
