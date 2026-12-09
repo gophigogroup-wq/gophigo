@@ -28,7 +28,7 @@ from routers.auth import router as auth_router
 from routers.creator import router as creator_router
 from routers.hospitality import router as hospitality_router
 from routers.payments import router as payments_router
-from routers.staff import router as staff_router
+from routers.staff import router as staff_router 
 from security import get_signed_cookie
 from sqlalchemy import text
 from routers.payouts import router as payouts_router
@@ -407,7 +407,7 @@ else:
            Product.is_hidden == False,
            Product.category == category,
        )
-        for p in session.exec(query).all():
+          for p in session.exec(query).all():
             author = session.get(Author, p.author_id)
             author_name = p.cast_or_artist or (author.fullname if author else "Gophigo")
 
