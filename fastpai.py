@@ -3,6 +3,7 @@ from fastapi import File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from models import Author, HotelRoom, Product
 import base64
+import uuid
 from io import BytesIO     
 import os
 import cloudinary 
@@ -899,8 +900,6 @@ def lipapolepole_member_logout():
 
 @app.get("/lipapolepole", response_class=HTMLResponse)
 def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
-    import uuid
-
     with Session(engine) as session:
         member = _get_logged_gophigo_member(request, session)
 
