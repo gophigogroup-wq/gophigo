@@ -281,6 +281,7 @@ with engine.begin() as conn:
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS event_date VARCHAR;",
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS ticket_code VARCHAR;",
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS payment_plan VARCHAR DEFAULT 'full';",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS product_id INTEGER;",
     ]
     for stmt in alter_statements:
         try:
@@ -5662,8 +5663,6 @@ def view_stay_rooms(
     </body>
     </html>
     """
-
-
 @app.post("/stays/{product_id}/book")
 async def submit_stay_booking(request: Request, product_id: int):
     form = await request.form()
@@ -5703,12 +5702,19 @@ async def submit_stay_booking(request: Request, product_id: int):
         if total <= 0:
             return HTMLResponse("<script>alert('Chagua angalau chumba kimoja!'); window.history.back();</script>", status_code=400)
 
+        # Tafuta customer_id halali kama mteja ameingia, la sivyo tumia mteja wa kwanza au None
+        cust_email = get_signed_cookie(request, "customer_email")
+        cust = session.exec(select(Customer).where(Customer.email == cust_email)).first() if cust_email else None
+        if not cust:
+            cust = session.exec(select(Customer)).first()
+        valid_cust_id = cust.id if cust else 1
+
         fee = round(total * 0.10, 2)
         share = round(total - fee, 2)
         ref = f"STAY-{uuid.uuid4().hex[:6].upper()}"
 
         p = Purchase(
-            customer_id=0,
+            customer_id=valid_cust_id,
             author_id=stay.author_id,
             book_title=f"{stay.title}: {', '.join(picked_lines)} ({nights} usiku)",
             format_bought=stay.category,
@@ -5728,16 +5734,30 @@ async def submit_stay_booking(request: Request, product_id: int):
         session.add(p)
         session.commit()
         session.refresh(p)
-        session.execute(
-            text("UPDATE purchase SET product_id = :pid, event_date = :dt WHERE id = :id"),
-            {"pid": stay.id, "dt": check_in, "id": p.id},
-        )
-        session.commit()
+
+        try:
+            session.execute(
+                text("UPDATE purchase SET product_id = :pid, event_date = :dt WHERE id = :id"),
+                {"pid": stay.id, "dt": check_in, "id": p.id},
+            )
+            session.commit()
+        except Exception as db_err:
+            session.rollback()
+            print("Stay extra columns update note:", db_err)
+
+        # Rekebisha namba ya simu iwe 2557...
+        digits = "".join(ch for ch in phone_number if ch.isdigit())
+        if digits.startswith("0") and len(digits) == 10:
+            norm_phone = "255" + digits[1:]
+        elif digits.startswith("255") and len(digits) == 12:
+            norm_phone = digits
+        else:
+            norm_phone = ""
 
         snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
-        norm_phone = _normalize_tz_phone(phone_number)
         if snippe_key and norm_phone:
             import httpx
+            parts = customer_name.split()
             try:
                 httpx.post(
                     "https://api.snippe.sh/v1/payments",
@@ -5745,7 +5765,11 @@ async def submit_stay_booking(request: Request, product_id: int):
                         "payment_type": "mobile",
                         "details": {"amount": int(total), "currency": "TZS"},
                         "phone_number": norm_phone,
-                        "customer": {"firstname": customer_name.split()[0], "lastname": customer_name.split()[-1], "email": "stays@gophigo.co.tz"},
+                        "customer": {
+                            "firstname": parts[0],
+                            "lastname": parts[-1] if len(parts) > 1 else "Mgeni",
+                            "email": "stays@gophigo.co.tz",
+                        },
                         "metadata": {"purchase_reference": ref},
                     },
                     headers={"Authorization": f"Bearer {snippe_key}", "Content-Type": "application/json"},
