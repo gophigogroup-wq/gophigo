@@ -219,7 +219,11 @@
 {% endif %}
 </div>
 {% elif item.category == 'Bus' %}
-    <a href="/bus/{{ item.id }}" class="btn-buy" style="background: #e74c3c;">Pick Seat</a>            
+    <a href="/bus/{{ item.id }}" class="btn-buy" style="background: #e74c3c;">Pick Seat</a>  
+{% elif item.category == 'Hall' %}
+    <a href="/hall/{{ item.id }}" class="btn-buy" style="background: #8e44ad;">Book Hall</a>
+{% elif item.category == 'Fun' %}
+    <a href="/fun/{{ item.id }}" class="btn-buy" style="background: #00a8ff;">Get Tickets</a>
 
 <!-- Media Trailer Preview Modal -->
 <div id="previewModal" class="modal-backdrop" onclick="if(event.target===this) closePreview();">
