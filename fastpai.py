@@ -1,46 +1,24 @@
-import json
-from fastapi import File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse  
-from models import Author, HotelRoom, Product 
-import base64  
-import uuid
-from io import BytesIO       
-import os  
-import cloudinary   
-import cloudinary.uploader   
-import qrcode 
-from fastapi import FastAPI, Request, Form, File, UploadFile
-from models import Author, Customer, HotelRoom, Product, Purchase, RestaurantMenuItem, Review
-from fastapi.templating import Jinja2Templates
-from sqlmodel import SQLModel, Session, select
 import asyncio
-from bus_worker import start_bus_deadline_loop
-from routers.storefront import router as storefront_router
-from routers.seo import router as seo_router
-from routers.ussd import router as ussd_router
-from routers.reviews import router as reviews_router
-from routers.affiliate import router as affiliate_router
-from fastapi.responses import JSONResponse, Response
-from database import engine, run_safe_schema_migrations
-from models import Author, Customer, Product, Purchase, Review
-from routers.admin import router as admin_router
-from routers.auth import router as auth_router
-from routers.creator import router as creator_router
-from routers.hospitality import router as hospitality_router
-from routers.payments import router as payments_router
-from routers.staff import router as staff_router 
-from security import get_signed_cookie
-from sqlalchemy import text
-from routers.payouts import router as payouts_router
-from routers.analytics import router as analytics_router
-from routers.promotions import router as promotions_router
-from datetime import datetime, date, timezone, timedelta
-from typing import Optional
-from sqlmodel import SQLModel, Field
+import base64
+from datetime import date, datetime, timedelta, timezone
+from io import BytesIO
+import json
+import os
 import random
-from fastapi import Request, Form, Depends
-from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlmodel import Session, select 
+from typing import Optional
+import uuid
+
+import cloudinary
+import cloudinary.uploader
+from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.templating import Jinja2Templates
+import qrcode
+from sqlalchemy import text
+from sqlmodel import Field, SQLModel, Session, select
+
+from bus_worker import start_bus_deadline_loop
+from database import engine, run_safe_schema_migrations
 from models import (
     Author,
     AvailabilityBlock,
@@ -53,6 +31,21 @@ from models import (
     RestaurantMenuItem,
     Review,
 )
+from routers.admin import router as admin_router
+from routers.affiliate import router as affiliate_router
+from routers.analytics import router as analytics_router
+from routers.auth import router as auth_router
+from routers.creator import router as creator_router
+from routers.hospitality import router as hospitality_router
+from routers.payments import router as payments_router
+from routers.payouts import router as payouts_router
+from routers.promotions import router as promotions_router
+from routers.reviews import router as reviews_router
+from routers.seo import router as seo_router
+from routers.staff import router as staff_router
+from routers.storefront import router as storefront_router
+from routers.ussd import router as ussd_router
+from security import get_signed_cookie
 
 app = FastAPI(title="GOPHIGO PLATFORM")
 templates = Jinja2Templates(directory="templates")
