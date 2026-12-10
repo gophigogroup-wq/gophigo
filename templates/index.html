@@ -114,6 +114,20 @@
     .modal-box { background: #1a252f; color: white; padding: 20px; border-radius: 12px; max-width: 650px; width: 100%; text-align: center; }
 </style>
 {% endblock %}
+{% set tabs = [
+        ("Book", "Books"),
+        ("Media", "Movies & Music"),
+        ("Hotel", "Hotels & Apt"),
+        ("Restaurant", "Restaurants"),
+        ("Hall", "Halls"),
+        ("Fun", "Fun & Pools"),
+        ("Bus", "Buses"),
+        ("Manual", "University Manuals"),
+        ("Law", "Laws & Manuals"),
+        ("Ticket", "Tickets"),
+        ("Newspaper", "News & Articles"),
+        ("Religious", "Religious")
+    ] %}
 
 {% block content %}
 <div class="store-header">
@@ -198,20 +212,27 @@
                         {{ item.extra_info }}
                     </span>
 {% if item.category in ['Hotel', 'Apartment'] %}
-    <a href="/stays/{{ item.id }}" class="btn-buy" style="background: #2ecc71;">View Rooms</a>
-{% elif item.category == 'Restaurant' %}
-    <a href="/restaurant/{{ item.id }}" class="btn-buy" style="background: #e67e22;">Menu &amp; Order</a>
-{% elif item.category == 'Hall' %}
-    <a href="/hall/{{ item.id }}" class="btn-buy" style="background: #8e44ad;">Book Hall</a>
-{% elif item.category == 'Fun' %}
-    <a href="/fun/{{ item.id }}" class="btn-buy" style="background: #00a8ff;">Get Tickets</a>
-{% elif item.category == 'Bus' %}
-    <a href="/bus/{{ item.id }}" class="btn-buy" style="background: #e74c3c;">Pick Seat</a>
-{% else %}
-    <a href="/checkout-product/{{ item.id }}" class="btn-buy" style="background: #3498db;">
-        Buy ({{ item.price_display }})
-    </a>
-{% endif %}
+                        <a href="/stays/{{ item.id }}" class="btn-buy" style="background: #2ecc71;">View Rooms</a>
+                    {% elif item.category == 'Restaurant' %}
+                        <a href="/restaurant/{{ item.id }}" class="btn-buy" style="background: #e67e22;">Menu &amp; Order</a>
+                    {% elif item.category == 'Hall' %}
+                        <a href="/hall/{{ item.id }}" class="btn-buy" style="background: #8e44ad;">Book Hall</a>
+                    {% elif item.category == 'Fun' %}
+                        <a href="/fun/{{ item.id }}" class="btn-buy" style="background: #00a8ff;">Get Tickets</a>
+                    {% elif item.category == 'Bus' %}
+                        <a href="/bus/{{ item.id }}" class="btn-buy" style="background: #e74c3c;">Pick Seat</a>
+                    {% else %}
+                        <a href="/checkout-product/{{ item.id }}" class="btn-buy" style="background: #3498db;">
+                            Buy ({{ item.price_display }})
+                        </a>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    {% endif %}
+</div>
+                    
 <!-- Media Trailer Preview Modal -->
 <div id="previewModal" class="modal-backdrop" onclick="if(event.target===this) closePreview();">
     <div class="modal-box">
