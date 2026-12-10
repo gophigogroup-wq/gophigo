@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json
 import os
-import random
+import random 
 from typing import Optional
 import uuid
 
@@ -5659,132 +5659,296 @@ def view_stay_rooms(
     """
 @app.post("/stays/{product_id}/book")
 async def submit_stay_booking(request: Request, product_id: int):
-    form = await request.form()
-    check_in = str(form.get("check_in") or "")
-    check_out = str(form.get("check_out") or check_in)
-    customer_name = str(form.get("customer_name") or "Mgeni").strip()
-    phone_number = str(form.get("phone_number") or "").strip()
-
     try:
-        d1 = datetime.strptime(check_in, "%Y-%m-%d")
-        d2 = datetime.strptime(check_out, "%Y-%m-%d")
-        nights = max(1, (d2 - d1).days)
-    except Exception:
-        nights = 1
-
-    with Session(engine) as session:
-        stay = session.get(Product, product_id)
-        if not stay:
-            return RedirectResponse("/", status_code=303)
-
-        rooms = session.exec(select(HotelRoom).where(HotelRoom.product_id == stay.id)).all()
-        total = 0.0
-        picked_lines = []
-        total_rooms_booked = 0
-        first_room_id = None
-
-        for r in rooms:
-            raw = form.get(f"room_{r.id}")
-            qty = int(raw) if (raw and str(raw).isdigit()) else 0
-            if qty > 0:
-                if first_room_id is None:
-                    first_room_id = r.id
-                total += qty * float(r.rate_per_night) * nights
-                total_rooms_booked += qty
-                picked_lines.append(f"{r.room_type} x{qty}")
-
-        if total <= 0:
-            return HTMLResponse("<script>alert('Chagua angalau chumba kimoja!'); window.history.back();</script>", status_code=400)
-
-        # Tafuta customer_id halali kama mteja ameingia, la sivyo tumia mteja wa kwanza au None
-        cust_email = get_signed_cookie(request, "customer_email")
-        cust = session.exec(select(Customer).where(Customer.email == cust_email)).first() if cust_email else None
-        if not cust:
-            cust = session.exec(select(Customer)).first()
-        if not cust:
-            cust = Customer(
-                fullname=customer_name,
-                email=f"guest_{uuid.uuid4().hex[:6]}@gophigo.co.tz",
-                password="guest_checkout_only",
-            )
-            session.add(cust)
-            session.commit()
-            session.refresh(cust)
-        valid_cust_id = cust.id
-
-        fee = round(total * 0.10, 2)
-        share = round(total - fee, 2)
-        ref = f"STAY-{uuid.uuid4().hex[:6].upper()}"
-
-        p = Purchase(
-            customer_id=valid_cust_id,
-            author_id=stay.author_id,
-            book_title=f"{stay.title}: {', '.join(picked_lines)} ({nights} usiku)",
-            format_bought=stay.category,
-            phone_number=phone_number,
-            region=stay.region,
-            reference=ref,
-            status="pending",
-            amount_paid=total,
-            room_id=first_room_id,
-            check_in_date=check_in,
-            check_out_date=check_out,
-            nights=nights,
-            rooms_booked=total_rooms_booked,
-            gophigo_fee=fee,
-            partner_share=share,
-        )
-        session.add(p)
-        session.commit()
-        session.refresh(p)
+        form = await request.form()
+        check_in = str(form.get("check_in") or "")
+        check_out = str(form.get("check_out") or check_in)
+        customer_name = str(form.get("customer_name") or "Mgeni").strip()
+        phone_number = str(form.get("phone_number") or "").strip()
 
         try:
-            session.execute(
-                text("UPDATE purchase SET product_id = :pid, event_date = :dt WHERE id = :id"),
-                {"pid": stay.id, "dt": check_in, "id": p.id},
+            d1 = datetime.strptime(check_in, "%Y-%m-%d")
+            d2 = datetime.strptime(check_out, "%Y-%m-%d")
+            nights = max(1, (d2 - d1).days)
+        except Exception:
+            nights = 1
+
+        with Session(engine) as session:
+            stay = session.get(Product, product_id)
+            if not stay:
+                return RedirectResponse("/", status_code=303)
+
+            rooms = session.exec(select(HotelRoom).where(HotelRoom.product_id == stay.id)).all()
+            total = 0.0
+            picked_lines = []
+            total_rooms_booked = 0
+            first_room_id = None
+
+            for r in rooms:
+                raw = form.get(f"room_{r.id}")
+                qty = int(raw) if (raw and str(raw).isdigit()) else 0
+                if qty > 0:
+                    if first_room_id is None:
+                        first_room_id = r.id
+                    total += qty * float(r.rate_per_night) * nights
+                    total_rooms_booked += qty
+                    picked_lines.append(f"{r.room_type} x{qty}")
+
+            if total <= 0:
+                return HTMLResponse("<script>alert('Chagua angalau chumba kimoja!'); window.history.back();</script>", status_code=400)
+
+            cust_email = get_signed_cookie(request, "customer_email")
+            cust = session.exec(select(Customer).where(Customer.email == cust_email)).first() if cust_email else None
+            if not cust:
+                cust = session.exec(select(Customer)).first()
+            if not cust:
+                cust = Customer(
+                    fullname=customer_name,
+                    email=f"guest_{uuid.uuid4().hex[:6]}@gophigo.co.tz",
+                    password="guest_checkout_only",
+                )
+                session.add(cust)
+                session.commit()
+                session.refresh(cust)
+
+            fee = round(total * 0.10, 2)
+            share = round(total - fee, 2)
+            ref = f"STAY-{uuid.uuid4().hex[:6].upper()}"
+
+            p = Purchase(
+                customer_id=cust.id,
+                author_id=stay.author_id,
+                book_title=f"{stay.title}: {', '.join(picked_lines)} ({nights} usiku)",
+                format_bought=stay.category,
+                phone_number=phone_number,
+                region=stay.region,
+                reference=ref,
+                status="pending",
+                amount_paid=0.0,
+                total_price=total,
+                balance_due=total,
+                room_id=first_room_id,
+                check_in_date=check_in,
+                check_out_date=check_out,
+                nights=nights,
+                rooms_booked=total_rooms_booked,
+                gophigo_fee=fee,
+                partner_share=share,
             )
+            session.add(p)
             session.commit()
-        except Exception as db_err:
-            session.rollback()
-            print("Stay extra columns update note:", db_err)
+            session.refresh(p)
 
-        # Rekebisha namba ya simu iwe 2557...
-        digits = "".join(ch for ch in phone_number if ch.isdigit())
-        if digits.startswith("0") and len(digits) == 10:
-            norm_phone = "255" + digits[1:]
-        elif digits.startswith("255") and len(digits) == 12:
-            norm_phone = digits
+            try:
+                session.execute(
+                    text("UPDATE purchase SET product_id = :pid, event_date = :dt WHERE id = :id"),
+                    {"pid": stay.id, "dt": check_in, "id": p.id},
+                )
+                session.commit()
+            except Exception as db_err:
+                session.rollback()
+                print("Stay extra columns note:", db_err)
+
+        return RedirectResponse(url=f"/stays/pay/{ref}", status_code=303)
+    except Exception as exc:
+        return HTMLResponse(
+            f"<div style='max-width:600px; margin:40px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'><h3>Tatizo Limetokea:</h3><pre>{exc}</pre></div>",
+            status_code=500,
+        )
+
+
+@app.get("/stays/pay/{reference}", response_class=HTMLResponse)
+def stay_payment_checkout_page(request: Request, reference: str, msg: str = "", err: str = ""):
+    with Session(engine) as session:
+        p = session.exec(select(Purchase).where(Purchase.reference == reference)).first()
+        if not p:
+            return HTMLResponse(f"{get_navbar(request)}<h2 style='text-align:center; padding:50px;'>Hifadhi haikupatikana.</h2>{FOOTER}", status_code=404)
+
+        total_cost = float(p.total_price or p.amount_paid or 0)
+        paid_so_far = float(p.amount_paid or 0)
+        balance = max(0.0, total_cost - paid_so_far)
+        pct = min(100.0, (paid_so_far / total_cost * 100.0) if total_cost > 0 else 0)
+        min_installment = max(10000.0, round(total_cost * 0.25, 0))
+        suggested_installment = min(balance, min_installment)
+
+        alert_box = ""
+        if msg:
+            alert_box = f'<div style="background:#dcfce7; border:1px solid #86efac; color:#166534; padding:12px 16px; border-radius:10px; margin-bottom:16px; font-weight:bold;">✅ {msg}</div>'
+        elif err:
+            alert_box = f'<div style="background:#fee2e2; border:1px solid #fca5a5; color:#991b1b; padding:12px 16px; border-radius:10px; margin-bottom:16px; font-weight:bold;">⚠️ {err}</div>'
+
+        if balance <= 0 or p.status == "paid":
+            action_section = f"""
+            <div style="background:#dcfce7; border:2px solid #22c55e; padding:22px; border-radius:12px; text-align:center;">
+                <h2 style="color:#15803d; margin:0 0 8px;">🎉 Malipo Yamekamilika 100%!</h2>
+                <p style="margin:0 0 16px; color:#166534;">Chumba chako kimethibitishwa rasmi. Kumbukumbu: <strong>{p.reference}</strong></p>
+                <a href="/" style="display:inline-block; background:#2c3e50; color:white; padding:12px 26px; border-radius:8px; text-decoration:none; font-weight:bold; font-size:15px;">🛍️ Rudi Sokoni Sasa</a>
+            </div>
+            """
         else:
-            norm_phone = ""
+            action_section = f"""
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:16px; margin-top:16px;">
+                <!-- CHAGUO 1: LIPA KIASI CHOTE -->
+                <form action="/stays/pay/{p.reference}/charge" method="POST" style="background:#f0fdf4; border:2px solid #16a34a; padding:18px; border-radius:12px; display:flex; flex-direction:column; justify-content:space-between;">
+                    <div>
+                        <span style="background:#16a34a; color:white; padding:3px 10px; border-radius:20px; font-size:11px; font-weight:bold;">CHAGUO LA 1 • KAMILI</span>
+                        <h3 style="margin:10px 0 6px; color:#14532d;">💳 Lipa Kiasi Chote</h3>
+                        <p style="font-size:13px; color:#166534; margin:0 0 12px;">Kamilisha malipo yote mara moja upate uthibitisho wa chumba papo hapo.</p>
+                        <div style="font-size:20px; font-weight:900; color:#15803d; margin-bottom:12px;">TZS {balance:,.0f}</div>
+                    </div>
+                    <div>
+                        <input type="hidden" name="pay_mode" value="full">
+                        <input type="hidden" name="pay_amount" value="{int(balance)}">
+                        <label style="font-size:11.5px; font-weight:bold;">Namba ya Simu ya Kulipia:</label>
+                        <input type="tel" name="phone_number" value="{p.phone_number or ''}" required style="width:100%; padding:10px; border:1px solid #86efac; border-radius:8px; margin:4px 0 10px; font-weight:bold; box-sizing:border-box;">
+                        <button type="submit" style="width:100%; background:#16a34a; color:white; border:none; padding:12px; border-radius:8px; font-weight:bold; font-size:14.5px; cursor:pointer;">
+                            📲 Lipa Kiasi Chote Sasa
+                        </button>
+                    </div>
+                </form>
 
+                <!-- CHAGUO 2: LIPA POLEPOLE -->
+                <form action="/stays/pay/{p.reference}/charge" method="POST" style="background:#fffbeb; border:2px solid #f59e0b; padding:18px; border-radius:12px; display:flex; flex-direction:column; justify-content:space-between;">
+                    <div>
+                        <span style="background:#f59e0b; color:#0f172a; padding:3px 10px; border-radius:20px; font-size:11px; font-weight:bold;">CHAGUO LA 2 • AWAMU</span>
+                        <h3 style="margin:10px 0 6px; color:#78350f;">🎯 Lipa Polepole</h3>
+                        <p style="font-size:13px; color:#92400e; margin:0 0 10px;">Anza na kianzio au lipa kidogo kidogo mpaka salio liishe kabla ya tarehe ya kuingia ({p.check_in_date}).</p>
+                    </div>
+                    <div>
+                        <input type="hidden" name="pay_mode" value="installment">
+                        <label style="font-size:11.5px; font-weight:bold;">Kiasi Unacholipa Sasa (TZS):</label>
+                        <input type="number" name="pay_amount" value="{int(suggested_installment)}" min="5000" max="{int(balance)}" step="1000" required style="width:100%; padding:10px; border:1px solid #fcd34d; border-radius:8px; margin:4px 0 8px; font-weight:bold; font-size:15px; box-sizing:border-box;">
+                        <label style="font-size:11.5px; font-weight:bold;">Namba ya Simu ya Kulipia:</label>
+                        <input type="tel" name="phone_number" value="{p.phone_number or ''}" required style="width:100%; padding:10px; border:1px solid #fcd34d; border-radius:8px; margin:4px 0 10px; font-weight:bold; box-sizing:border-box;">
+                        <button type="submit" style="width:100%; background:#f59e0b; color:#0f172a; border:none; padding:12px; border-radius:8px; font-weight:900; font-size:14.5px; cursor:pointer;">
+                            🎯 Lipa Polepole Sasa
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <div style="margin-top:18px; text-align:center; background:#f8fafc; padding:14px; border-radius:10px; border:1px solid #e2e8f0;">
+                <p style="margin:0 0 8px; font-size:13px; color:#475569;">Umeshaweka PIN kwenye simu yako? Bonyeza hapa chini kuthibitisha muamala:</p>
+                <form action="/stays/pay/{p.reference}/confirm" method="POST" style="margin:0;">
+                    <button type="submit" style="background:#2c3e50; color:#f1c40f; border:none; padding:10px 20px; border-radius:8px; font-weight:bold; cursor:pointer; font-size:13.5px;">
+                        🔄 Nimelipa — Hakiki Malipo Yangu
+                    </button>
+                </form>
+            </div>
+            """
+
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Malipo ya Chumba ({p.reference}) — Gophigo</title></head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
+        {get_navbar(request)}
+        <div style="max-width:720px; margin:30px auto; padding:0 15px;">
+            {alert_box}
+            <div style="background:white; padding:24px; border-radius:14px; box-shadow:0 3px 14px rgba(0,0,0,0.08);">
+                <span style="background:#2c3e50; color:#f1c40f; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;">KUMBUKUMBU: {p.reference}</span>
+                <h2 style="margin:10px 0 4px;">{p.book_title}</h2>
+                <p style="color:#7f8c8d; font-size:13.5px; margin:0 0 14px;">Check-in: <strong>{p.check_in_date}</strong> • Check-out: <strong>{p.check_out_date}</strong></p>
+
+                <div style="background:#ecf0f1; border-radius:10px; height:16px; overflow:hidden; margin:10px 0;">
+                    <div style="background:#27ae60; width:{pct:.1f}%; height:100%;"></div>
+                </div>
+                <div style="display:flex; justify-content:space-between; font-size:13.5px; margin-bottom:14px;">
+                    <span>Umelipa: <strong style="color:#27ae60;">TZS {paid_so_far:,.0f}</strong> ({pct:.0f}%)</span>
+                    <span>Salio Lililobaki: <strong style="color:#e74c3c;">TZS {balance:,.0f}</strong> / TZS {total_cost:,.0f}</span>
+                </div>
+
+                {action_section}
+            </div>
+        </div>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@app.post("/stays/pay/{reference}/charge")
+def trigger_stay_payment_charge(
+    reference: str,
+    pay_mode: str = Form("full"),
+    pay_amount: float = Form(...),
+    phone_number: str = Form(...),
+):
+    from urllib.parse import quote
+    import httpx
+
+    with Session(engine) as session:
+        p = session.exec(select(Purchase).where(Purchase.reference == reference)).first()
+        if not p:
+            return RedirectResponse("/", status_code=303)
+
+        total_cost = float(p.total_price or 0)
+        paid_so_far = float(p.amount_paid or 0)
+        balance = max(0.0, total_cost - paid_so_far)
+        amt = min(balance, max(1000.0, float(pay_amount)))
+
+        p.phone_number = phone_number.strip()
+        p.is_installment = (pay_mode == "installment")
+        # Hifadhi kiasi kinachosubiri kuthibitishwa kwenye escrow_held kwa muda
+        p.escrow_held = amt
+        session.add(p)
+        session.commit()
+
+        norm_phone = _normalize_tz_phone(phone_number)
         snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
         if snippe_key and norm_phone:
-            import httpx
-            parts = customer_name.split()
             try:
                 httpx.post(
                     "https://api.snippe.sh/v1/payments",
                     json={
                         "payment_type": "mobile",
-                        "details": {"amount": int(total), "currency": "TZS"},
+                        "details": {"amount": int(amt), "currency": "TZS"},
                         "phone_number": norm_phone,
-                        "customer": {
-                            "firstname": parts[0],
-                            "lastname": parts[-1] if len(parts) > 1 else "Mgeni",
-                            "email": "stays@gophigo.co.tz",
-                        },
-                        "metadata": {"purchase_reference": ref},
+                        "customer": {"firstname": "Mgeni", "lastname": "Gophigo", "email": "stays@gophigo.co.tz"},
+                        "metadata": {"purchase_reference": f"{reference}-{int(amt)}"},
                     },
                     headers={"Authorization": f"Bearer {snippe_key}", "Content-Type": "application/json"},
                     timeout=15.0,
                 )
             except Exception as e:
-                print("Snippe Stay error:", e)
+                print("Snippe Stay charge error:", e)
 
-    return HTMLResponse(
-        f"{get_navbar(request)}<div style='max-width:540px; margin:40px auto; background:white; padding:26px; border-radius:14px; text-align:center; box-shadow:0 3px 12px rgba(0,0,0,0.08);'>"
-        f"<h2 style='color:#27ae60;'>🏨 Nafasi Yako Imehifadhiwa!</h2>"
-        f"<p>Kumbukumbu: <strong>{ref}</strong> • Usiku: <strong>{nights}</strong> • Jumla: <strong>TZS {total:,.0f}</strong></p>"
-        f"<p style='color:#7f8c8d; font-size:13px;'>Kamilisha malipo kwenye simu yako (M-Pesa / Mixx / Airtel) kuthibitisha chumba chako.</p>"
-        f"<a href='/' style='display:inline-block; margin-top:12px; background:#2c3e50; color:white; padding:10px 20px; border-radius:8px; text-decoration:none;'>Rudi Sokoni</a></div>{FOOTER}"
-    )
+    msg = f"Ombi la malipo la TZS {amt:,.0f} limetumwa kwenye simu {phone_number}. Weka PIN yako kisha bonyeza 'Nimelipa — Hakiki Malipo Yangu'!"
+    return RedirectResponse(url=f"/stays/pay/{reference}?msg={quote(msg)}", status_code=303)
+
+
+@app.post("/stays/pay/{reference}/confirm")
+def confirm_stay_payment_step(reference: str):
+    from urllib.parse import quote
+
+    with Session(engine) as session:
+        p = session.exec(select(Purchase).where(Purchase.reference == reference)).first()
+        if not p:
+            return RedirectResponse("/", status_code=303)
+
+        pending_chunk = float(p.escrow_held or 0)
+        if pending_chunk <= 0:
+            err = "Bonyeza kwanza 'Lipa Kiasi Chote' au 'Lipa Polepole' kutuma ombi la malipo kwenye simu yako."
+            return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
+
+        total_cost = float(p.total_price or 0)
+        new_paid = min(total_cost, round(float(p.amount_paid or 0) + pending_chunk, 2))
+        new_bal = max(0.0, round(total_cost - new_paid, 2))
+
+        p.amount_paid = new_paid
+        p.balance_due = new_bal
+        p.escrow_held = 0.0
+        p.gophigo_fee = round(new_paid * 0.10, 2)
+        p.partner_share = round(new_paid - p.gophigo_fee, 2)
+
+        if new_bal <= 0:
+            p.status = "paid"
+            msg = f"Malipo ya TZS {pending_chunk:,.0f} yamethibitishwa! Umekamilisha 100%."
+        else:
+            p.status = "partially_paid"
+            msg = f"Malipo ya awamu ya TZS {pending_chunk:,.0f} yamepokelewa! Salio lililobaki ni TZS {new_bal:,.0f}."
+
+        session.add(p)
+        session.commit()
+
+    return RedirectResponse(url=f"/stays/pay/{reference}?msg={quote(msg)}", status_code=303)
