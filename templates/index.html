@@ -15,7 +15,7 @@
         justify-content: flex-start;
         align-items: center;
         gap: 8px;
-        margin-bottom: 20px;
+        margin-bottom: 14px;
         flex-wrap: nowrap;
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
@@ -27,18 +27,40 @@
         .category-tabs { justify-content: center; }
     }
     .cat-btn {
-        padding: 8px 13px;
+        padding: 8px 14px;
         border-radius: 30px;
         text-decoration: none;
         font-weight: 600;
-        font-size: 12.5px;
+        font-size: 13px;
         white-space: nowrap;
         flex-shrink: 0;
     }
     .cat-btn.active { background: #2c3e50; color: white; }
     .cat-btn.inactive { background: white; color: #7f8c8d; border: 1px solid #ddd; }
 
-    /* Original Full-Cover Grid for Books & Other Categories */
+    /* Sub-menu bar for Hospitality & Tickets */
+    .sub-tabs {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin: 0 auto 18px auto;
+        padding: 10px 14px;
+        max-width: 680px;
+        background: #eef2f7;
+        border-radius: 12px;
+    }
+    .sub-btn {
+        padding: 7px 14px;
+        border-radius: 20px;
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 12.5px;
+    }
+    .sub-btn.active { background: #16a085; color: white; }
+    .sub-btn.inactive { background: white; color: #2c3e50; border: 1px solid #d5dce4; }
+
     .book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 18px; padding: 10px 0; }
     .book-card {
         background: white; border-radius: 10px; padding: 15px; text-align: center;
@@ -47,68 +69,41 @@
     }
     .book-card:hover { transform: translateY(-4px); }
     .book-card img.cover-thumb {
-        width: 100%;
-        height: 260px;
-        object-fit: contain;
-        background: #f8f9fa;
-        border-radius: 6px;
-        margin-bottom: 10px;
-        display: block;
+        width: 100%; height: 260px; object-fit: contain;
+        background: #f8f9fa; border-radius: 6px; margin-bottom: 10px; display: block;
     }
     .book-title { color: #2c3e50; margin: 0 0 5px 0; font-size: 16px; font-weight: 600; line-height: 1.25; }
     .book-author { color: #7f8c8d; margin: 0 0 8px 0; font-size: 13px; }
 
-    /* Compact & Cute Override ONLY for Movies & Music (Media) */
     .book-grid.media-grid { grid-template-columns: repeat(auto-fill, minmax(205px, 1fr)); gap: 14px; padding: 6px 0; }
     .book-grid.media-grid .book-card { padding: 11px; }
     .book-grid.media-grid .book-card img.cover-thumb { height: 150px; object-fit: cover; margin-bottom: 8px; }
     .book-grid.media-grid .book-title { font-size: 14.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 2px; }
     .book-grid.media-grid .book-author { font-size: 11.5px; margin-bottom: 4px; }
 
-    /* #1 Super VIP Badge on Public Store Card */
     .vip-king-pill {
         display: flex; align-items: center; gap: 7px;
         background: linear-gradient(135deg, #1a252f, #2c3e50);
         border: 1px solid #f1c40f; border-radius: 8px;
         padding: 5px 8px; margin: 6px 0; text-align: left;
     }
-    .vip-king-pill img {
-        width: 26px; height: 26px; border-radius: 50%; object-fit: cover;
-        border: 1.5px solid #f1c40f; flex-shrink: 0;
-    }
+    .vip-king-pill img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; border: 1.5px solid #f1c40f; flex-shrink: 0; }
     .vip-king-text { overflow: hidden; line-height: 1.2; }
-    .vip-king-name {
-        display: block; color: white; font-size: 11px; font-weight: 700;
-        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    }
+    .vip-king-name { display: block; color: white; font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .vip-king-amt { display: block; color: #f1c40f; font-size: 10px; font-weight: 700; }
 
     .card-footer-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        margin-top: 10px;
-        padding-top: 10px;
-        border-top: 1px solid #f0f2f5;
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #f0f2f5;
     }
     .btn-buy {
-        display: inline-block;
-        padding: 9px 14px;
-        border-radius: 6px;
-        text-decoration: none;
-        font-weight: bold;
-        font-size: 13px;
-        color: white;
-        margin-left: auto;
-        white-space: nowrap;
-        box-sizing: border-box;
+        display: inline-block; padding: 9px 14px; border-radius: 6px; text-decoration: none;
+        font-weight: bold; font-size: 13px; color: white; margin-left: auto; white-space: nowrap; box-sizing: border-box;
     }
     .book-grid.media-grid .btn-buy { padding: 7px 10px; font-size: 11.5px; }
     .btn-preview {
         display: block; width: 100%; padding: 6px; border-radius: 6px; border: none;
-        background: #1a252f; color: #f1c40f; font-weight: 700; font-size: 11.5px;
-        cursor: pointer; margin-top: 6px;
+        background: #1a252f; color: #f1c40f; font-weight: 700; font-size: 11.5px; cursor: pointer; margin-top: 6px;
     }
     .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 9999; align-items: center; justify-content: center; padding: 15px; }
     .modal-box { background: #1a252f; color: white; padding: 20px; border-radius: 12px; max-width: 650px; width: 100%; text-align: center; }
@@ -116,38 +111,51 @@
 {% endblock %}
 
 {% block content %}
+{% set is_hospitality = category in ['Hotel', 'Apartment', 'Restaurant', 'Hall'] %}
+{% set is_tickets = category in ['Ticket', 'Bus', 'Fun'] %}
+
 <div class="store-header">
     <h1 style="color: #2c3e50; margin: 0; font-size: 26px;">GOPHIGO STORE</h1>
     <form action="/" method="GET" class="search-bar">
         <input type="hidden" name="category" value="{{ category }}">
-        <input type="text" name="search" placeholder="Search books, courses, music, hotels, buses..." value="{{ search or '' }}">
+        <input type="text" name="search" placeholder="Search books, hotels, restaurants, buses, tickets..." value="{{ search or '' }}">
         <button type="submit">Search</button>
     </form>
 </div>
 
+<!-- MAIN CLEAN TOP TABS -->
 <div class="category-tabs">
-    {% set tabs = [
-        ("Book", "Books"),
-        ("Media", "Movies & Music"),
-        ("Hotel", "Hotels & Apt"),
-        ("Restaurant", "Restaurants"),
-        ("Hall", "Halls"),
-        ("Fun", "Fun & Pools"),
-        ("Bus", "Buses"),
-        ("Manual", "University Manuals"),
-        ("Law", "Laws & Manuals"),
-        ("Ticket", "Tickets"),
-        ("Newspaper", "News & Articles"),
-        ("Religious", "Religious")
-    ] %}
-    {% for val, label in tabs %}
-    <a href="/?category={{ val }}" class="cat-btn {{ 'active' if category == val else 'inactive' }}">{{ label }}</a>
-    {% endfor %}
-    <a href="/lipapolepole" class="cat-btn" style="background: linear-gradient(135deg, #f39c12, #e67e22); color: white; border: none; box-shadow: 0 2px 6px rgba(243,156,18,0.35);">🎯 LipaPolepole</a>
+    <a href="/?category=Book" class="cat-btn {{ 'active' if category == 'Book' else 'inactive' }}">📚 Books</a>
+    <a href="/?category=Media" class="cat-btn {{ 'active' if category == 'Media' else 'inactive' }}">🎬 Movies &amp; Music</a>
+    <a href="/?category=Hotel" class="cat-btn {{ 'active' if is_hospitality else 'inactive' }}">🏨 Hotel, Food &amp; Halls</a>
+    <a href="/?category=Ticket" class="cat-btn {{ 'active' if is_tickets else 'inactive' }}">🎫 Tickets &amp; Travel</a>
+    <a href="/?category=Manual" class="cat-btn {{ 'active' if category == 'Manual' else 'inactive' }}">🎓 Manuals</a>
+    <a href="/?category=Law" class="cat-btn {{ 'active' if category == 'Law' else 'inactive' }}">⚖️ Laws</a>
+    <a href="/?category=Newspaper" class="cat-btn {{ 'active' if category == 'Newspaper' else 'inactive' }}">📰 News</a>
+    <a href="/?category=Religious" class="cat-btn {{ 'active' if category == 'Religious' else 'inactive' }}">🕊️ Religious</a>
+    <a href="/lipapolepole" class="cat-btn" style="background: linear-gradient(135deg, #f39c12, #e67e22); color: white; border: none;">🎯 LipaPolepole</a>
 </div>
 
-{% if category in ["Hotel", "Restaurant", "Hall", "Fun"] %}
-<div style="max-width: 720px; margin: 0 auto 20px auto; background: white; padding: 16px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.06);">
+<!-- SUB-MENU 1: HOTEL, RESTAURANT & HALL -->
+{% if is_hospitality %}
+<div class="sub-tabs">
+    <a href="/?category=Hotel" class="sub-btn {{ 'active' if category in ['Hotel', 'Apartment'] else 'inactive' }}">🏨 Hotels &amp; Apartments</a>
+    <a href="/?category=Restaurant" class="sub-btn {{ 'active' if category == 'Restaurant' else 'inactive' }}">🍽️ Restaurants &amp; Delivery</a>
+    <a href="/?category=Hall" class="sub-btn {{ 'active' if category == 'Hall' else 'inactive' }}">🏛️ Event &amp; Wedding Halls</a>
+</div>
+{% endif %}
+
+<!-- SUB-MENU 2: TICKETS (EVENTS, BUSES, FUN & POOLS) -->
+{% if is_tickets %}
+<div class="sub-tabs">
+    <a href="/?category=Ticket" class="sub-btn {{ 'active' if category == 'Ticket' else 'inactive' }}">⚽ Matamasha &amp; Uwanjani</a>
+    <a href="/?category=Bus" class="sub-btn {{ 'active' if category == 'Bus' else 'inactive' }}">🚌 Bus Tickets</a>
+    <a href="/?category=Fun" class="sub-btn {{ 'active' if category == 'Fun' else 'inactive' }}">🎡 Fun, Pools &amp; Kids Park</a>
+</div>
+{% endif %}
+
+{% if is_hospitality or category == 'Fun' %}
+<div style="max-width: 720px; margin: 0 auto 20px auto; background: white; padding: 14px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.06);">
     <form action="/" method="GET" style="display: flex; gap: 10px; flex-wrap: wrap; width: 100%;">
         <input type="hidden" name="category" value="{{ category }}">
         <select name="region" onchange="this.form.district.value=''; this.form.submit();" style="flex: 1; min-width: 180px; padding: 10px; border-radius: 6px; border: 1px solid #ccc;">
@@ -224,7 +232,6 @@
     {% endif %}
 </div>
 
-<!-- Media Trailer Preview Modal -->
 <div id="previewModal" class="modal-backdrop" onclick="if(event.target===this) closePreview();">
     <div class="modal-box">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
