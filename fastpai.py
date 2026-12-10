@@ -5,7 +5,7 @@ from io import BytesIO
 import json
 import os 
 import random 
-from typing import Optional
+from typing import Optional 
 import uuid
 
 import cloudinary
@@ -5914,16 +5914,14 @@ def trigger_stay_payment_charge(
 
         p.phone_number = phone_number.strip()
         p.is_installment = (pay_mode == "installment")
-        # Hifadhi kiasi kinachosubiri kuthibitishwa kwenye escrow_held kwa muda
         p.escrow_held = amt
-        session.add(p)
-        session.commit()
+        p.payout_ref = ""  # Safisha reference ya zamani
 
         norm_phone = _normalize_tz_phone(phone_number)
         snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
         if snippe_key and norm_phone:
             try:
-                httpx.post(
+                resp = httpx.post(
                     "https://api.snippe.sh/v1/payments",
                     json={
                         "payment_type": "mobile",
@@ -5935,8 +5933,17 @@ def trigger_stay_payment_charge(
                     headers={"Authorization": f"Bearer {snippe_key}", "Content-Type": "application/json"},
                     timeout=15.0,
                 )
+                if resp.status_code in (200, 201):
+                    body = resp.json()
+                    data_obj = body.get("data") if isinstance(body.get("data"), dict) else body
+                    snippe_tx_ref = str(data_obj.get("reference") or data_obj.get("id") or "")
+                    if snippe_tx_ref:
+                        p.payout_ref = snippe_tx_ref
             except Exception as e:
                 print("Snippe Stay charge error:", e)
+
+        session.add(p)
+        session.commit()
 
     msg = f"Ombi la malipo la TZS {amt:,.0f} limetumwa kwenye simu {phone_number}. Weka PIN yako kisha bonyeza 'Nimelipa — Hakiki Malipo Yangu'!"
     return RedirectResponse(url=f"/stays/pay/{reference}?msg={quote(msg)}", status_code=303)
@@ -5945,6 +5952,7 @@ def trigger_stay_payment_charge(
 @app.post("/stays/pay/{reference}/confirm")
 def confirm_stay_payment_step(reference: str):
     from urllib.parse import quote
+    import httpx
 
     with Session(engine) as session:
         p = session.exec(select(Purchase).where(Purchase.reference == reference)).first()
@@ -5956,6 +5964,36 @@ def confirm_stay_payment_step(reference: str):
             err = "Bonyeza kwanza 'Lipa Kiasi Chote' au 'Lipa Polepole' kutuma ombi la malipo kwenye simu yako."
             return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
 
+        # UHAKIKI WA KWELI KUPITIA SNIPPE API
+        snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
+        snippe_tx_ref = (p.payout_ref or "").strip()
+
+        if not snippe_key or not snippe_tx_ref:
+            err = "Muamala haujatumwa kwenye mtandao wa simu. Tafadhali bonyeza 'Lipa Kiasi Chote' au 'Lipa Polepole' tena."
+            return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
+
+        is_verified_paid = False
+        remote_state = "pending"
+        try:
+            check_res = httpx.get(
+                f"https://api.snippe.sh/v1/payments/{snippe_tx_ref}",
+                headers={"Authorization": f"Bearer {snippe_key}"},
+                timeout=12.0,
+            )
+            if check_res.status_code == 200:
+                c_body = check_res.json()
+                c_data = c_body.get("data") if isinstance(c_body.get("data"), dict) else c_body
+                remote_state = str(c_data.get("status") or "").lower()
+                if remote_state in ("completed", "paid", "success", "succeeded"):
+                    is_verified_paid = True
+        except Exception as e:
+            print("Snippe verify check error:", e)
+
+        if not is_verified_paid:
+            err = f"Malipo bado hayajathibitishwa na mtandao (Hali: {remote_state.upper()}). Hakikisha umeweka PIN kwenye simu yako kisha subiri sekunde 5 ubonyeze tena."
+            return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
+
+        # Pesa imethibitishwa 100% na Snippe — sasa punguza salio!
         total_cost = float(p.total_price or 0)
         new_paid = min(total_cost, round(float(p.amount_paid or 0) + pending_chunk, 2))
         new_bal = max(0.0, round(total_cost - new_paid, 2))
@@ -5963,15 +6001,16 @@ def confirm_stay_payment_step(reference: str):
         p.amount_paid = new_paid
         p.balance_due = new_bal
         p.escrow_held = 0.0
+        p.payout_ref = ""
         p.gophigo_fee = round(new_paid * 0.10, 2)
         p.partner_share = round(new_paid - p.gophigo_fee, 2)
 
         if new_bal <= 0:
             p.status = "paid"
-            msg = f"Malipo ya TZS {pending_chunk:,.0f} yamethibitishwa! Umekamilisha 100%."
+            msg = f"Hongera! Malipo ya TZS {pending_chunk:,.0f} yamethibitishwa na mtandao. Umekamilisha 100%!"
         else:
             p.status = "partially_paid"
-            msg = f"Malipo ya awamu ya TZS {pending_chunk:,.0f} yamepokelewa! Salio lililobaki ni TZS {new_bal:,.0f}."
+            msg = f"Malipo ya awamu ya TZS {pending_chunk:,.0f} yamethibitishwa! Salio lililobaki ni TZS {new_bal:,.0f}."
 
         session.add(p)
         session.commit()
