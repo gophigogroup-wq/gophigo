@@ -259,3 +259,20 @@ class BusSeatHold(SQLModel, table=True):
     category_tag: str = Field(default="Main Dish")
     price: float
     is_available: bool = Field(default=True)
+
+class AvailabilityBlock(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    product_id: int = Field(index=True)
+    room_id: Optional[int] = Field(default=None, index=True)
+    start_date: str
+    end_date: str
+    units_blocked: int = Field(default=1)
+    source: str = Field(default="walk_in")
+    note: Optional[str] = Field(default=None)
+
+class FunTicketTier(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    product_id: int = Field(index=True)
+    tier_name: str
+    price: float
+    is_active: bool = Field(default=True)
