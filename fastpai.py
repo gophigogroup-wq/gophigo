@@ -2,7 +2,7 @@ import json
 from fastapi import File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse  
 from models import Author, HotelRoom, Product 
-import base64 
+import base64  
 import uuid
 from io import BytesIO       
 import os  
@@ -5560,3 +5560,204 @@ def admin_approve_venue(request: Request, product_id: int):
             session.add(v)
             session.commit()
     return RedirectResponse(url="/admin/venues", status_code=303)
+
+# ==============================================================================
+# CUSTOMER: VIEW HOTEL / APARTMENT ROOMS & BOOK STAY (WITH WALK-IN SYNC)
+# ==============================================================================
+
+@app.get("/stays/{product_id}", response_class=HTMLResponse)
+def view_stay_rooms(
+    request: Request,
+    product_id: int,
+    check_in: str = "",
+    check_out: str = "",
+):
+    with Session(engine) as session:
+        stay = session.get(Product, product_id)
+        if not stay or stay.category not in ("Hotel", "Apartment"):
+            return HTMLResponse(
+                f"{get_navbar(request)}<h2 style='text-align:center; padding:50px;'>Hoteli au Apartment haikupatikana.</h2>{FOOTER}",
+                status_code=404,
+            )
+
+        pics = json.loads(stay.gallery_images or "[]") or ([stay.cover_image] if stay.cover_image else [])
+        gallery_html = "".join(
+            [f'<img src="{u}" style="width:100%; height:200px; object-fit:cover; border-radius:10px;">' for u in pics]
+        )
+
+        rooms = session.exec(
+            select(HotelRoom).where(HotelRoom.product_id == stay.id, HotelRoom.is_active == True)
+        ).all()
+
+        room_cards = ""
+        for r in rooms:
+            booked_cnt = _get_booked_units_for_date(session, stay.id, check_in, room_id=r.id) if check_in else 0
+            rem = max(0, int(r.total_rooms or 1) - booked_cnt)
+            avail_badge = (
+                f'<span style="color:#e74c3c; font-weight:bold;">🔴 Vyumba Vimejaa ({check_in})</span>'
+                if (check_in and rem == 0)
+                else f'<span style="color:#27ae60; font-weight:bold;">🟢 Vyumba Vilivyobaki Wazi: {rem} / {r.total_rooms}</span>'
+            )
+            room_cards += f"""
+            <div style="border:1px solid #e1e8ed; border-radius:10px; padding:14px; margin-bottom:12px; background:#fafbfc;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                    <div>
+                        <strong style="font-size:16px; color:#2c3e50;">🛏️ {r.room_type}</strong>
+                        <div style="font-size:12.5px; color:#7f8c8d;">{r.amenities or 'Wi-Fi, AC, Bafuni Ndani'}</div>
+                        <div style="font-size:12.5px; margin-top:4px;">{avail_badge}</div>
+                    </div>
+                    <div style="text-align:right;">
+                        <div style="font-size:17px; font-weight:800; color:#27ae60;">TZS {r.rate_per_night:,.0f} <span style="font-size:11px; font-weight:normal;">/ usiku</span></div>
+                        <label style="font-size:12px; display:inline-block; margin-top:6px;">
+                            Idadi ya Vyumba:
+                            <input type="number" name="room_{r.id}" value="0" min="0" max="{rem}" {"disabled" if rem == 0 else ""}
+                                   style="width:58px; padding:6px; border:1px solid #ccc; border-radius:6px; text-align:center; font-weight:bold;">
+                        </label>
+                    </div>
+                </div>
+            </div>
+            """
+
+        if not room_cards:
+            room_cards = '<p style="color:#7f8c8d; padding:14px; background:#f8f9fa; border-radius:8px;">Mmiliki bado hajaongeza aina za vyumba kwenye mali hii.</p>'
+
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{stay.title} — Vyumba &amp; Malazi</title></head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
+        {get_navbar(request)}
+        <div style="max-width:920px; margin:25px auto; padding:0 15px;">
+            <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
+                <span style="background:#2ecc71; color:white; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;">🏨 {stay.category.upper()}</span>
+                <h1 style="margin:10px 0 4px;">{stay.title}</h1>
+                <p style="color:#7f8c8d; margin:0 0 14px;">📍 {stay.district or ''}, {stay.region or ''}</p>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px;">{gallery_html}</div>
+            </div>
+
+            <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06);">
+                <h3 style="margin-top:0;">1. Kagua Upatikanaji wa Tarehe</h3>
+                <form method="GET" action="/stays/{stay.id}" style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:18px;">
+                    <div><label style="font-size:11px;">Tarehe ya Kuingia:</label><input type="date" name="check_in" value="{check_in}" required style="padding:9px; border:1px solid #ccc; border-radius:8px;"></div>
+                    <div><label style="font-size:11px;">Tarehe ya Kutoka:</label><input type="date" name="check_out" value="{check_out}" required style="padding:9px; border:1px solid #ccc; border-radius:8px;"></div>
+                    <button type="submit" style="align-self:flex-end; background:#2c3e50; color:white; border:none; padding:10px 16px; border-radius:8px; font-weight:bold; cursor:pointer;">🔍 Angalia Vyumba Vilivyopo</button>
+                </form>
+
+                <form action="/stays/{stay.id}/book" method="POST">
+                    <h3>2. Chagua Chumba &amp; Kamilisha Malipo</h3>
+                    {room_cards}
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px; margin:14px 0;">
+                        <div><label style="font-size:11px;">Check-in:</label><input type="date" name="check_in" value="{check_in}" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:8px;"></div>
+                        <div><label style="font-size:11px;">Check-out:</label><input type="date" name="check_out" value="{check_out}" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:8px;"></div>
+                        <div><label style="font-size:11px;">Jina Lako:</label><input type="text" name="customer_name" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:8px;"></div>
+                        <div><label style="font-size:11px;">Simu (07...):</label><input type="tel" name="phone_number" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:8px;"></div>
+                    </div>
+                    <button type="submit" style="width:100%; background:#27ae60; color:white; border:none; padding:13px; border-radius:8px; font-weight:bold; font-size:15px; cursor:pointer;">
+                        📲 Lipia &amp; Hifadhi Chumba Sasa
+                    </button>
+                </form>
+            </div>
+        </div>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@app.post("/stays/{product_id}/book")
+async def submit_stay_booking(request: Request, product_id: int):
+    form = await request.form()
+    check_in = str(form.get("check_in") or "")
+    check_out = str(form.get("check_out") or check_in)
+    customer_name = str(form.get("customer_name") or "Mgeni").strip()
+    phone_number = str(form.get("phone_number") or "").strip()
+
+    try:
+        d1 = datetime.strptime(check_in, "%Y-%m-%d")
+        d2 = datetime.strptime(check_out, "%Y-%m-%d")
+        nights = max(1, (d2 - d1).days)
+    except Exception:
+        nights = 1
+
+    with Session(engine) as session:
+        stay = session.get(Product, product_id)
+        if not stay:
+            return RedirectResponse("/", status_code=303)
+
+        rooms = session.exec(select(HotelRoom).where(HotelRoom.product_id == stay.id)).all()
+        total = 0.0
+        picked_lines = []
+        total_rooms_booked = 0
+        first_room_id = None
+
+        for r in rooms:
+            raw = form.get(f"room_{r.id}")
+            qty = int(raw) if (raw and str(raw).isdigit()) else 0
+            if qty > 0:
+                if first_room_id is None:
+                    first_room_id = r.id
+                total += qty * float(r.rate_per_night) * nights
+                total_rooms_booked += qty
+                picked_lines.append(f"{r.room_type} x{qty}")
+
+        if total <= 0:
+            return HTMLResponse("<script>alert('Chagua angalau chumba kimoja!'); window.history.back();</script>", status_code=400)
+
+        fee = round(total * 0.10, 2)
+        share = round(total - fee, 2)
+        ref = f"STAY-{uuid.uuid4().hex[:6].upper()}"
+
+        p = Purchase(
+            customer_id=0,
+            author_id=stay.author_id,
+            book_title=f"{stay.title}: {', '.join(picked_lines)} ({nights} usiku)",
+            format_bought=stay.category,
+            phone_number=phone_number,
+            region=stay.region,
+            reference=ref,
+            status="pending",
+            amount_paid=total,
+            room_id=first_room_id,
+            check_in_date=check_in,
+            check_out_date=check_out,
+            nights=nights,
+            rooms_booked=total_rooms_booked,
+            gophigo_fee=fee,
+            partner_share=share,
+        )
+        session.add(p)
+        session.commit()
+        session.refresh(p)
+        session.execute(
+            text("UPDATE purchase SET product_id = :pid, event_date = :dt WHERE id = :id"),
+            {"pid": stay.id, "dt": check_in, "id": p.id},
+        )
+        session.commit()
+
+        snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
+        norm_phone = _normalize_tz_phone(phone_number)
+        if snippe_key and norm_phone:
+            import httpx
+            try:
+                httpx.post(
+                    "https://api.snippe.sh/v1/payments",
+                    json={
+                        "payment_type": "mobile",
+                        "details": {"amount": int(total), "currency": "TZS"},
+                        "phone_number": norm_phone,
+                        "customer": {"firstname": customer_name.split()[0], "lastname": customer_name.split()[-1], "email": "stays@gophigo.co.tz"},
+                        "metadata": {"purchase_reference": ref},
+                    },
+                    headers={"Authorization": f"Bearer {snippe_key}", "Content-Type": "application/json"},
+                    timeout=15.0,
+                )
+            except Exception as e:
+                print("Snippe Stay error:", e)
+
+    return HTMLResponse(
+        f"{get_navbar(request)}<div style='max-width:540px; margin:40px auto; background:white; padding:26px; border-radius:14px; text-align:center; box-shadow:0 3px 12px rgba(0,0,0,0.08);'>"
+        f"<h2 style='color:#27ae60;'>🏨 Nafasi Yako Imehifadhiwa!</h2>"
+        f"<p>Kumbukumbu: <strong>{ref}</strong> • Usiku: <strong>{nights}</strong> • Jumla: <strong>TZS {total:,.0f}</strong></p>"
+        f"<p style='color:#7f8c8d; font-size:13px;'>Kamilisha malipo kwenye simu yako (M-Pesa / Mixx / Airtel) kuthibitisha chumba chako.</p>"
+        f"<a href='/' style='display:inline-block; margin-top:12px; background:#2c3e50; color:white; padding:10px 20px; border-radius:8px; text-decoration:none;'>Rudi Sokoni</a></div>{FOOTER}"
+    )
