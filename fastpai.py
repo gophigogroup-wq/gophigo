@@ -41,6 +41,17 @@ import random
 from fastapi import Request, Form, Depends
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlmodel import Session, select 
+from models import (
+    Author,
+    AvailabilityBlock,
+    Customer,
+    FunTicketTier,
+    HotelRoom,
+    Product,
+    Purchase,
+    RestaurantMenuItem,
+    Review,
+)
 
 app = FastAPI(title="GOPHIGO PLATFORM")
 templates = Jinja2Templates(directory="templates")
@@ -265,6 +276,11 @@ with engine.begin() as conn:
         "ALTER TABLE product ADD COLUMN IF NOT EXISTS departure_time VARCHAR;",
         "ALTER TABLE product ADD COLUMN IF NOT EXISTS total_seats INTEGER DEFAULT 45;",
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS seat_numbers VARCHAR;",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS hall_capacity INTEGER DEFAULT 0;",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS deposit_percent INTEGER DEFAULT 30;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS event_date VARCHAR;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS ticket_code VARCHAR;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS payment_plan VARCHAR DEFAULT 'full';",
     ]
     for stmt in alter_statements:
         try:
@@ -311,6 +327,8 @@ def get_navbar(request: Request) -> str:
         links += f'<a href="/promotions" style="color: #9b59b6; font-weight: bold; {link_style}">🎟️ Promos</a>'
         links += f'<a href="/analytics" style="color: #00cec9; font-weight: bold; {link_style}">📊 Analytics</a>'
         links += f'<a href="/author/restaurants" style="color: #e67e22; font-weight: bold; {link_style}">🍽️ Mgahawa</a>'
+        links += f'<a href="/author/halls" style="color: #9b59b6; font-weight: bold; {link_style}">🏛️ Kumbi</a>'
+        links += f'<a href="/author/fun" style="color: #00a8ff; font-weight: bold; {link_style}">🎡 Burudani</a>'
         links += f'<a href="/author/stays" style="color: #2ecc71; font-weight: bold; {link_style}">🏨 Hotel/Apt</a>'
         if partner_slug:
             links += f'<a href="/partner/{partner_slug}" style="color: #1abc9c; font-weight: bold; {link_style}">🏪 My Store</a>'
@@ -326,6 +344,7 @@ def get_navbar(request: Request) -> str:
         links += f'<a href="/employee-logout" style="color: #e74c3c; {link_style}">Logout</a>'
     elif ad:
      links += f'<a href="/admin" style="color: #e74c3c; font-weight: bold; {link_style}">Admin Dashboard</a>'
+     links += f'<a href="/admin/venues" style="color: #9b59b6; font-weight: bold; {link_style}">🏛️ Halls/Fun</a>'   
      links += f'<a href="/admin/stays" style="color: #3498db; font-weight: bold; {link_style}">🏨 Hotel/Apt</a>'
      links += f'<a href="/admin/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Payouts</a>'
      links += f'<a href="/admin/analytics" style="color: #00cec9; font-weight: bold; {link_style}">📈 Reports</a>'
@@ -480,6 +499,8 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
                 extra_info = "News & Article"
             elif p.category == "Ticket":
                 extra_info = "Event Ticket"
+            elif category in ("Hall", "Fun"): 
+                extra_info = f"{p.category} • {p.district or ''}, {p.region or ''}".strip(" •,")
             elif p.category in ("Hotel", "Apartment"):
                 extra_info = f"{p.category} • {p.district or ''}, {p.region or ''}".strip(" •,")
             elif p.category == "Media":
@@ -4617,3 +4638,915 @@ async def submit_bus_ticket(request: Request, product_id: int):
         f"<p><strong>{bus.title}</strong> • Tarehe: <strong>{travel_date}</strong> • Jumla: <strong>TZS {total:,.0f}</strong></p>"
         f"<a href='/' style='display:inline-block; margin-top:10px; background:#2c3e50; color:white; padding:10px 20px; border-radius:8px; text-decoration:none;'>Rudi Sokoni</a></div>{FOOTER}"
     )
+
+# ==============================================================================
+# HALLS, FUN & PARKS, AND UNIFIED AVAILABILITY SYNC (GOPHIGO + WALK-IN BLOCKS)
+# ==============================================================================
+
+def _get_booked_units_for_date(session: Session, product_id: int, target_date: str, room_id: Optional[int] = None) -> int:
+    if not target_date:
+        return 0
+    # 1. Mauzo yaliyofanywa kupitia Gophigo kwa tarehe hiyo
+    gophigo_rows = session.execute(
+        text(
+            "SELECT COUNT(*) FROM purchase WHERE product_id = :pid AND event_date = :dt "
+            "AND status IN ('paid', 'pending', 'deposit_paid')"
+        ),
+        {"pid": product_id, "dt": target_date},
+    ).first()
+    gophigo_count = int(gophigo_rows[0] if gophigo_rows else 0)
+
+    # 2. Vyumba/Kumbi zilizofungwa na mmiliki mwenyewe (Walk-in / Offline)
+    blocks = session.exec(
+        select(AvailabilityBlock).where(
+            AvailabilityBlock.product_id == product_id,
+            AvailabilityBlock.start_date <= target_date,
+            AvailabilityBlock.end_date >= target_date,
+        )
+    ).all()
+    walkin_count = 0
+    for b in blocks:
+        if room_id is None or b.room_id is None or b.room_id == room_id:
+            walkin_count += int(b.units_blocked or 1)
+
+    return gophigo_count + walkin_count
+
+
+# --- PARTNER: MANAGE HALLS & WALK-IN CALENDAR SYNC ---
+
+@app.get("/author/halls", response_class=HTMLResponse)
+def author_manage_halls(request: Request):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/halls", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login?next=/author/halls", status_code=303)
+
+        # Kumbi + Hotels + Apartments za mshirika kwa ajili ya kufunga tarehe za walk-in
+        syncable_props = session.exec(
+            select(Product).where(
+                Product.author_id == author.id,
+                Product.category.in_(["Hall", "Hotel", "Apartment"]),
+            )
+        ).all()
+        sync_options = "".join(
+            [f'<option value="{p.id}">[{p.category}] {p.title} ({p.district or p.region})</option>' for p in syncable_props]
+        )
+
+        halls = [p for p in syncable_props if p.category == "Hall"]
+        rows = ""
+        for h in halls:
+            cap_row = session.execute(
+                text("SELECT hall_capacity, deposit_percent FROM product WHERE id = :pid"),
+                {"pid": h.id},
+            ).first()
+            cap = int((cap_row[0] if cap_row else 0) or 0)
+            dep = int((cap_row[1] if cap_row else 30) or 30)
+            pics = json.loads(h.gallery_images or "[]")
+            st_color = "#27ae60" if h.status == "Approved" else "#e67e22"
+            rows += f"""
+            <tr>
+                <td style="padding:10px; border-bottom:1px solid #eee;">
+                    <strong>{h.title}</strong>
+                    <div style="font-size:11px; color:#7f8c8d;">📸 Picha {len(pics)} • 👥 Watu {cap} • Kianzio {dep}%</div>
+                </td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">{h.region} ({h.district or '-'})</td>
+                <td style="padding:10px; border-bottom:1px solid #eee; font-weight:bold;">TZS {h.price:,.0f} / siku</td>
+                <td style="padding:10px; border-bottom:1px solid #eee;"><span style="color:{st_color}; font-weight:bold;">{h.status}</span></td>
+            </tr>
+            """
+
+        blocks = session.exec(
+            select(AvailabilityBlock)
+            .where(AvailabilityBlock.product_id.in_([p.id for p in syncable_props] or [0]))
+            .order_by(AvailabilityBlock.start_date.desc())
+        ).all()
+        prop_map = {p.id: p.title for p in syncable_props}
+        block_rows = ""
+        for b in blocks[:25]:
+            block_rows += f"""
+            <tr>
+                <td style="padding:8px; border-bottom:1px solid #eee;"><strong>{prop_map.get(b.product_id, '-')}</strong></td>
+                <td style="padding:8px; border-bottom:1px solid #eee;">{b.start_date} hadi {b.end_date}</td>
+                <td style="padding:8px; border-bottom:1px solid #eee;">Vyumba/Nafasi: {b.units_blocked} ({b.note or 'Walk-in'})</td>
+                <td style="padding:8px; border-bottom:1px solid #eee;">
+                    <form action="/author/availability/unblock/{b.id}" method="POST" style="margin:0;">
+                        <button type="submit" style="background:#e74c3c; color:white; border:none; padding:4px 9px; border-radius:4px; cursor:pointer; font-size:11.5px;">🔓 Fungua Tena</button>
+                    </form>
+                </td>
+            </tr>
+            """
+
+        saved_phone = author.payout_account or author.phone_number or ""
+        saved_name = author.payout_account_name or author.fullname or ""
+
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Kumbi &amp; Kalenda ya Nafasi — Gophigo</title></head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0;">
+        {get_navbar(request)}
+        <div style="max-width:980px; margin:30px auto; padding:0 15px;">
+
+            <div style="background:white; padding:22px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px; border-left:4px solid #8e44ad;">
+                <h3 style="margin:0 0 6px; color:#2c3e50;">🔒 Funga Tarehe Zilizochukuliwa Nje ya Gophigo (Walk-in Sync)</h3>
+                <p style="color:#7f8c8d; font-size:13px; margin-top:0;">Ukumbi, Hoteli au Apartment ikijaa kwa mteja wa mlangoni, ifunge hapa bure (hakuna kamisheni) ili Gophigo isiuze tarehe hiyo tena.</p>
+                <form action="/author/availability/block" method="POST" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px;">
+                    <select name="product_id" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        {sync_options or '<option value="">Sajili Ukumbi au Hotel kwanza</option>'}
+                    </select>
+                    <div><label style="font-size:11px;">Kuanzia Tarehe:</label><input type="date" name="start_date" required style="width:100%; padding:9px; border:1px solid #ccc; border-radius:6px;"></div>
+                    <div><label style="font-size:11px;">Hadi Tarehe:</label><input type="date" name="end_date" required style="width:100%; padding:9px; border:1px solid #ccc; border-radius:6px;"></div>
+                    <div><label style="font-size:11px;">Idadi (1 kwa Ukumbi):</label><input type="number" name="units_blocked" value="1" min="1" required style="width:100%; padding:9px; border:1px solid #ccc; border-radius:6px;"></div>
+                    <input type="text" name="note" placeholder="Maelezo (mfano: Harusi ya Juma)" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <button type="submit" style="background:#8e44ad; color:white; border:none; padding:10px; border-radius:6px; font-weight:bold; cursor:pointer;">🔒 Funga Tarehe Hii</button>
+                </form>
+
+                <div style="overflow-x:auto; margin-top:14px;">
+                    <table style="width:100%; border-collapse:collapse; font-size:13px; text-align:left;">
+                        <thead><tr style="background:#f8f9fa;"><th style="padding:8px;">Mali</th><th style="padding:8px;">Tarehe</th><th style="padding:8px;">Maelezo</th><th style="padding:8px;">Hatua</th></tr></thead>
+                        <tbody>{block_rows or '<tr><td colspan="4" style="padding:12px; color:#7f8c8d; text-align:center;">Hakuna tarehe iliyofungwa kwa walk-in bado.</td></tr>'}</tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
+                <h2 style="margin:0 0 6px; color:#2c3e50;">🏛️ Sajili Ukumbi wa Harusi, Sherehe au Mikutano (Hall)</h2>
+                <form action="/author/halls/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px; margin-top:14px;">
+                    <input type="text" name="title" placeholder="Jina la Ukumbi (mfano: Gophigo Outdoor Wedding Hall)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <select name="region_code" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        <option value="DAR">Dar es Salaam / Kigamboni</option>
+                        <option value="MWZ">Mwanza</option>
+                        <option value="ARU">Arusha</option>
+                        <option value="ZNZ">Zanzibar</option>
+                        <option value="KIG">Kigoma</option>
+                    </select>
+                    <input type="text" name="district" placeholder="Wilaya / Mtaa (mfano: Kigamboni)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="number" name="hall_capacity" placeholder="Uwezo wa Watu (mfano: 400)" min="10" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="number" name="price" placeholder="Bei kwa Siku TZS (mfano: 1500000)" min="10000" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <select name="deposit_percent" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        <option value="30">Kianzio (Deposit): 30%</option>
+                        <option value="50">Kianzio (Deposit): 50%</option>
+                        <option value="100">Malipo Kamili Tu (100%)</option>
+                    </select>
+
+                    <div style="grid-column: 1 / -1; background:#f8f9fa; padding:12px; border-radius:8px; border:1px solid #e1e8ed;">
+                        <strong style="font-size:13px; color:#2c3e50; display:block; margin-bottom:8px;">💳 Lipa Namba / Akaunti ya Kupokea Malipo:</strong>
+                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px;">
+                            <select name="payout_method" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                                <option value="Lipa Namba - M-Pesa">Lipa Namba - M-Pesa</option>
+                                <option value="Lipa Namba - Mixx by Yas">Lipa Namba - Mixx by Yas</option>
+                                <option value="Lipa Namba - Airtel Money">Lipa Namba - Airtel Money</option>
+                                <option value="Lipa Namba - Benki (TANQR)">Lipa Namba - Benki (TANQR)</option>
+                                <option value="Simu - M-Pesa">Simu - M-Pesa</option>
+                                <option value="Benki - CRDB">Benki - CRDB</option>
+                                <option value="Benki - NMB">Benki - NMB</option>
+                            </select>
+                            <input type="text" name="payout_account" value="{saved_phone}" placeholder="Lipa Namba / Simu / Akaunti" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                            <input type="text" name="payout_account_name" value="{saved_name}" placeholder="Jina la Mpokeaji" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        </div>
+                    </div>
+
+                    <div style="grid-column: 1 / -1; background:#f3e8ff; padding:14px; border-radius:8px; border:1.5px dashed #8e44ad;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                            <label style="font-size:13px; font-weight:bold; color:#2c3e50;">📸 Picha za Ukumbi (Angalau 3 — Nje, Ndani, Mabwawa/Maegesho):</label>
+                            <span id="hallCounterBadge" style="background:#e74c3c; color:white; padding:4px 10px; border-radius:12px; font-size:12px; font-weight:bold;">Picha: 0 (Zinahitajika 3+)</span>
+                        </div>
+                        <input type="file" id="hallHiddenPhotos" name="photos" accept="image/*" multiple style="display:none;">
+                        <input type="file" id="hallPickerBtn" accept="image/*" multiple style="display:none;">
+                        <button type="button" onclick="document.getElementById('hallPickerBtn').click()" style="background:#8e44ad; color:white; border:none; padding:9px 16px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:13px;">+ Chagua Picha (3+)</button>
+                        <div id="hallPreviewGrid" style="display:flex; flex-wrap:wrap; gap:10px; margin-top:10px;"></div>
+                    </div>
+
+                    <button type="submit" style="background:#2ecc71; color:white; border:none; padding:12px; border-radius:6px; font-weight:bold; cursor:pointer; grid-column: 1 / -1; font-size:15px;">Hifadhi Ukumbi Wangu</button>
+                </form>
+            </div>
+
+            <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
+                <h3 style="margin-top:0;">Kumbi Zako</h3>
+                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
+                    <thead><tr style="background:#f8f9fa;"><th style="padding:10px;">Ukumbi</th><th style="padding:10px;">Mahali</th><th style="padding:10px;">Bei</th><th style="padding:10px;">Hali</th></tr></thead>
+                    <tbody>{rows or '<tr><td colspan="4" style="padding:20px; text-align:center; color:#7f8c8d;">Bado hujasajili ukumbi.</td></tr>'}</tbody>
+                </table>
+            </div>
+        </div>
+
+        <script>
+        (function() {{
+            const picker = document.getElementById('hallPickerBtn');
+            const hiddenInput = document.getElementById('hallHiddenPhotos');
+            const grid = document.getElementById('hallPreviewGrid');
+            const badge = document.getElementById('hallCounterBadge');
+            let filesArr = [];
+            function render() {{
+                const dt = new DataTransfer();
+                filesArr.forEach(f => dt.items.add(f));
+                hiddenInput.files = dt.files;
+                badge.style.background = filesArr.length >= 3 ? '#27ae60' : '#e74c3c';
+                badge.textContent = filesArr.length >= 3 ? '✅ Picha: ' + filesArr.length + ' (Tayari!)' : 'Picha: ' + filesArr.length + ' (Zinahitajika 3+)';
+                grid.innerHTML = '';
+                filesArr.forEach((file, idx) => {{
+                    const d = document.createElement('div');
+                    d.style.cssText = 'position:relative; width:82px; height:82px; border-radius:8px; overflow:hidden; border:1px solid #ccc;';
+                    d.innerHTML = '<img src="' + URL.createObjectURL(file) + '" style="width:100%; height:100%; object-fit:cover;"><button type="button" style="position:absolute; top:2px; right:2px; background:#e74c3c; color:white; border:none; width:19px; height:19px; border-radius:50%; cursor:pointer; font-size:11px;">✕</button>';
+                    d.querySelector('button').onclick = () => {{ filesArr.splice(idx, 1); render(); }};
+                    grid.appendChild(d);
+                }});
+            }}
+            picker.addEventListener('change', () => {{
+                Array.from(picker.files).forEach(f => {{ if (filesArr.length < 8) filesArr.push(f); }});
+                picker.value = '';
+                render();
+            }});
+        }})();
+        </script>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@app.post("/author/availability/block")
+def author_block_availability(
+    request: Request,
+    product_id: int = Form(...),
+    start_date: str = Form(...),
+    end_date: str = Form(...),
+    units_blocked: int = Form(1),
+    note: str = Form("Walk-in Booking"),
+):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        prop = session.get(Product, product_id)
+        if author and prop and prop.author_id == author.id:
+            session.add(
+                AvailabilityBlock(
+                    product_id=prop.id,
+                    start_date=start_date,
+                    end_date=end_date if end_date >= start_date else start_date,
+                    units_blocked=max(1, units_blocked),
+                    source="walk_in",
+                    note=note.strip(),
+                )
+            )
+            session.commit()
+    return RedirectResponse(url="/author/halls", status_code=303)
+
+
+@app.post("/author/availability/unblock/{block_id}")
+def author_unblock_availability(request: Request, block_id: int):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+    with Session(engine) as session:
+        blk = session.get(AvailabilityBlock, block_id)
+        if blk:
+            session.delete(blk)
+            session.commit()
+    return RedirectResponse(url="/author/halls", status_code=303)
+
+
+@app.post("/author/halls/add")
+async def author_add_hall(
+    request: Request,
+    title: str = Form(...),
+    region_code: str = Form(...),
+    district: str = Form(""),
+    hall_capacity: int = Form(200),
+    price: float = Form(...),
+    deposit_percent: int = Form(30),
+    payout_method: str = Form(...),
+    payout_account: str = Form(...),
+    payout_account_name: str = Form(...),
+    photos: list[UploadFile] = File(...),
+):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/halls", status_code=303)
+
+    valid_photos = [p for p in photos if p.filename]
+    if len(valid_photos) < 3:
+        return HTMLResponse("<script>alert('Pakia picha zisizopungua 3 za ukumbi!'); window.history.back();</script>", status_code=400)
+
+    uploaded_urls = []
+    for photo in valid_photos[:8]:
+        up = cloudinary.uploader.upload(photo.file, folder="gophigo_halls", resource_type="image")
+        if up.get("secure_url"):
+            uploaded_urls.append(up["secure_url"])
+
+    region_names = {"DAR": "Dar es Salaam", "MWZ": "Mwanza", "ARU": "Arusha", "ZNZ": "Zanzibar", "KIG": "Kigoma"}
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login", status_code=303)
+
+        hall = Product(
+            author_id=author.id,
+            title=title.strip(),
+            ussd_short_name=title.strip()[:14],
+            category="Hall",
+            price=price,
+            cover_image=uploaded_urls[0],
+            gallery_images=json.dumps(uploaded_urls),
+            region=region_names.get(region_code, region_code),
+            region_code=region_code,
+            district=district.strip().title(),
+            payout_method=payout_method.strip(),
+            payout_account=payout_account.strip(),
+            payout_account_name=payout_account_name.strip().title(),
+            product_code=f"HALL-{uuid.uuid4().hex[:6].upper()}",
+            status="Pending Review",
+        )
+        session.add(hall)
+        session.commit()
+        session.refresh(hall)
+        session.execute(
+            text("UPDATE product SET hall_capacity = :cap, deposit_percent = :dep WHERE id = :pid"),
+            {"cap": hall_capacity, "dep": deposit_percent, "pid": hall.id},
+        )
+        session.commit()
+
+    return RedirectResponse(url="/author/halls", status_code=303)
+
+
+# --- CUSTOMER: VIEW & BOOK HALL (WITH LIVE AVAILABILITY CHECK) ---
+
+@app.get("/hall/{product_id}", response_class=HTMLResponse)
+def view_hall_page(request: Request, product_id: int, check_date: str = ""):
+    with Session(engine) as session:
+        hall = session.get(Product, product_id)
+        if not hall or hall.category != "Hall":
+            return HTMLResponse(f"{get_navbar(request)}<h2 style='text-align:center; padding:50px;'>Ukumbi haupatikani.</h2>{FOOTER}", status_code=404)
+
+        meta = session.execute(text("SELECT hall_capacity, deposit_percent FROM product WHERE id = :pid"), {"pid": hall.id}).first()
+        cap = int((meta[0] if meta else 200) or 200)
+        dep_pct = int((meta[1] if meta else 30) or 30)
+
+        pics = json.loads(hall.gallery_images or "[]") or ([hall.cover_image] if hall.cover_image else [])
+        gallery_html = "".join([f'<img src="{u}" style="width:100%; height:200px; object-fit:cover; border-radius:10px;">' for u in pics])
+
+        avail_banner = ""
+        is_blocked = False
+        if check_date:
+            booked = _get_booked_units_for_date(session, hall.id, check_date)
+            if booked >= 1:
+                is_blocked = True
+                avail_banner = f'<div style="background:#fee2e2; color:#991b1b; padding:12px; border-radius:8px; font-weight:bold; margin-bottom:14px;">🔴 Samahani, tarehe {check_date} ukumbi huu UMESHACHUKULIWA (Gophigo au Walk-in). Chagua tarehe nyingine.</div>'
+            else:
+                avail_banner = f'<div style="background:#dcfce7; color:#166534; padding:12px; border-radius:8px; font-weight:bold; margin-bottom:14px;">🟢 Hongera! Tarehe {check_date} ukumbi uko WAZI. Lipia sasa kuufunga!</div>'
+
+        dep_amt = round(float(hall.price) * (dep_pct / 100.0), 0)
+
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{hall.title} — Weka Nafasi ya Ukumbi</title></head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
+        {get_navbar(request)}
+        <div style="max-width:900px; margin:25px auto; padding:0 15px;">
+            <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
+                <span style="background:#8e44ad; color:white; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;">🏛️ EVENT HALL • UWEZO WA WATU {cap}</span>
+                <h1 style="margin:10px 0 4px;">{hall.title}</h1>
+                <p style="color:#7f8c8d; margin:0 0 14px;">📍 {hall.district or ''}, {hall.region or ''} • <strong>TZS {hall.price:,.0f} / siku</strong></p>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px;">{gallery_html}</div>
+            </div>
+
+            <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06);">
+                <h3 style="margin-top:0;">1. Kagua Upatikanaji wa Tarehe</h3>
+                <form method="GET" action="/hall/{hall.id}" style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px;">
+                    <input type="date" name="check_date" value="{check_date}" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
+                    <button type="submit" style="background:#2c3e50; color:white; border:none; padding:10px 16px; border-radius:8px; font-weight:bold; cursor:pointer;">🔍 Angalia Kama Uko Wazi</button>
+                </form>
+
+                {avail_banner}
+
+                <h3>2. Kamilisha Malipo Kufunga Tarehe</h3>
+                <form action="/hall/{hall.id}/book" method="POST" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px;">
+                    <div><label style="font-size:12px;">Tarehe ya Tukio:</label><input type="date" name="event_date" value="{check_date}" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:8px;"></div>
+                    <div>
+                        <label style="font-size:12px;">Chaguo la Malipo:</label>
+                        <select name="payment_plan" style="width:100%; padding:10px; border:1px solid #ccc; border-radius:8px;">
+                            <option value="full">Lipa Yote (100% — TZS {hall.price:,.0f})</option>
+                            <option value="deposit">Lipa Kianzio ({dep_pct}% — TZS {dep_amt:,.0f})</option>
+                        </select>
+                    </div>
+                    <div><label style="font-size:12px;">Jina Lako:</label><input type="text" name="customer_name" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:8px;"></div>
+                    <div><label style="font-size:12px;">Namba ya Simu (07...):</label><input type="tel" name="phone_number" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:8px;"></div>
+                    <button type="submit" {"disabled" if is_blocked else ""} style="grid-column: 1 / -1; background:{'#95a5a6' if is_blocked else '#27ae60'}; color:white; border:none; padding:13px; border-radius:8px; font-weight:bold; font-size:15px; cursor:pointer;">
+                        {"🚫 Tarehe Hii Imejaa" if is_blocked else "📲 Lipia & Funga Ukumbi Sasa"}
+                    </button>
+                </form>
+            </div>
+        </div>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@app.post("/hall/{product_id}/book")
+def submit_hall_booking(
+    request: Request,
+    product_id: int,
+    event_date: str = Form(...),
+    payment_plan: str = Form("full"),
+    customer_name: str = Form(...),
+    phone_number: str = Form(...),
+):
+    with Session(engine) as session:
+        hall = session.get(Product, product_id)
+        if not hall:
+            return RedirectResponse("/", status_code=303)
+
+        if _get_booked_units_for_date(session, hall.id, event_date) >= 1:
+            return HTMLResponse(
+                f"<script>alert('Samahani, tarehe {event_date} ukumbi umeshachukuliwa! Chagua tarehe nyingine.'); window.history.back();</script>",
+                status_code=400,
+            )
+
+        meta = session.execute(text("SELECT deposit_percent FROM product WHERE id = :pid"), {"pid": hall.id}).first()
+        dep_pct = int((meta[0] if meta else 30) or 30)
+        payable = float(hall.price) if payment_plan == "full" else round(float(hall.price) * (dep_pct / 100.0), 0)
+        fee = round(payable * 0.10, 2)
+        share = round(payable - fee, 2)
+        ref = f"HALL-{uuid.uuid4().hex[:6].upper()}"
+
+        p = Purchase(
+            author_id=hall.author_id,
+            book_title=f"{hall.title} ({event_date})",
+            format_bought="Hall",
+            amount_paid=payable,
+            gophigo_fee=fee,
+            partner_share=share,
+            reference=ref,
+            status="deposit_paid" if payment_plan == "deposit" else "pending",
+            region=hall.region,
+        )
+        session.add(p)
+        session.commit()
+        session.refresh(p)
+        session.execute(
+            text("UPDATE purchase SET product_id = :pid, event_date = :dt, payment_plan = :pp WHERE id = :id"),
+            {"pid": hall.id, "dt": event_date, "pp": payment_plan, "id": p.id},
+        )
+        session.commit()
+
+        snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
+        norm_phone = _normalize_tz_phone(phone_number)
+        if snippe_key and norm_phone:
+            import httpx
+            try:
+                httpx.post(
+                    "https://api.snippe.sh/v1/payments",
+                    json={
+                        "payment_type": "mobile",
+                        "details": {"amount": int(payable), "currency": "TZS"},
+                        "phone_number": norm_phone,
+                        "customer": {"firstname": customer_name.split()[0], "lastname": customer_name.split()[-1], "email": "halls@gophigo.co.tz"},
+                        "metadata": {"purchase_reference": ref},
+                    },
+                    headers={"Authorization": f"Bearer {snippe_key}", "Content-Type": "application/json"},
+                    timeout=15.0,
+                )
+            except Exception as e:
+                print("Snippe Hall error:", e)
+
+    return HTMLResponse(
+        f"{get_navbar(request)}<div style='max-width:540px; margin:40px auto; background:white; padding:26px; border-radius:14px; text-align:center; box-shadow:0 3px 12px rgba(0,0,0,0.08);'>"
+        f"<h2 style='color:#27ae60;'>✅ Tarehe {event_date} Imefungwa!</h2>"
+        f"<p>Kumbukumbu: <strong>{ref}</strong> • Kiasi: <strong>TZS {payable:,.0f}</strong></p>"
+        f"<p style='color:#7f8c8d; font-size:13px;'>Kamilisha malipo kwenye simu yako (M-Pesa / Mixx / Airtel) kuthibitisha ukumbi wako.</p>"
+        f"<a href='/' style='display:inline-block; margin-top:12px; background:#2c3e50; color:white; padding:10px 20px; border-radius:8px; text-decoration:none;'>Rudi Sokoni</a></div>{FOOTER}"
+    )
+
+
+# --- PARTNER & CUSTOMER: FUN, SWIMMING POOLS & KIDS PARKS (FUNCITY) ---
+
+@app.get("/author/fun", response_class=HTMLResponse)
+def author_manage_fun_parks(request: Request):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/fun", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login?next=/author/fun", status_code=303)
+
+        parks = session.exec(
+            select(Product).where(Product.author_id == author.id, Product.category == "Fun")
+        ).all()
+
+        park_opts = "".join([f'<option value="{p.id}">{p.title} ({p.district or p.region})</option>' for p in parks])
+        rows = ""
+        for p in parks:
+            tiers = session.exec(select(FunTicketTier).where(FunTicketTier.product_id == p.id)).all()
+            tier_txt = ", ".join([f"{t.tier_name} (TZS {t.price:,.0f})" for t in tiers]) or "-"
+            pics = json.loads(p.gallery_images or "[]")
+            st_color = "#27ae60" if p.status == "Approved" else "#e67e22"
+            rows += f"""
+            <tr>
+                <td style="padding:10px; border-bottom:1px solid #eee;"><strong>{p.title}</strong><div style="font-size:11px; color:#7f8c8d;">📸 Picha {len(pics)}</div></td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">{p.region} ({p.district or '-'})</td>
+                <td style="padding:10px; border-bottom:1px solid #eee; font-size:12.5px;">{tier_txt}</td>
+                <td style="padding:10px; border-bottom:1px solid #eee;"><span style="color:{st_color}; font-weight:bold;">{p.status}</span></td>
+            </tr>
+            """
+
+        saved_phone = author.payout_account or author.phone_number or ""
+        saved_name = author.payout_account_name or author.fullname or ""
+
+    tier_box = ""
+    if parks:
+        tier_box = f"""
+        <div style="background:white; padding:22px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px; border-left:4px solid #00a8ff;">
+            <h3 style="margin:0 0 8px;">🎟️ Ongeza Kifurushi cha Tiketi (Mtoto / Mtu Mzima / VIP)</h3>
+            <form action="/author/fun/add-tier" method="POST" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px;">
+                <select name="product_id" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">{park_opts}</select>
+                <input type="text" name="tier_name" placeholder="Mfano: Kuogelea Mtu Mzima / Kids All-Access" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                <input type="number" name="price" placeholder="Bei TZS (mfano: 10000)" min="500" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                <button type="submit" style="background:#00a8ff; color:white; border:none; padding:10px; border-radius:6px; font-weight:bold; cursor:pointer;">+ Ongeza Tiketi</button>
+            </form>
+        </div>
+        """
+
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Burudani, Kuogelea &amp; Michezo — Gophigo</title></head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0;">
+        {get_navbar(request)}
+        <div style="max-width:980px; margin:30px auto; padding:0 15px;">
+            <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
+                <h2 style="margin:0 0 6px; color:#2c3e50;">🎡 Sajili Eneo la Burudani, Kuogelea au Michezo ya Watoto (Fun &amp; Pools)</h2>
+                <form action="/author/fun/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px; margin-top:14px;">
+                    <input type="text" name="title" placeholder="Jina (mfano: Gophigo Swimming Pools & Kids Park)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <select name="region_code" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        <option value="DAR">Dar es Salaam / Kigamboni</option>
+                        <option value="MWZ">Mwanza</option>
+                        <option value="ARU">Arusha</option>
+                        <option value="ZNZ">Zanzibar</option>
+                        <option value="KIG">Kigoma</option>
+                    </select>
+                    <input type="text" name="district" placeholder="Wilaya / Eneo" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="text" name="first_tier" placeholder="Tiketi ya Kwanza (mfano: Kiingilio Mtoto)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="number" name="price" placeholder="Bei ya Kiingilio TZS (mfano: 5000)" min="500" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+
+                    <div style="grid-column: 1 / -1; background:#f8f9fa; padding:12px; border-radius:8px; border:1px solid #e1e8ed;">
+                        <strong style="font-size:13px; display:block; margin-bottom:8px;">💳 Lipa Namba / Akaunti ya Kupokea Malipo:</strong>
+                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px;">
+                            <select name="payout_method" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                                <option value="Lipa Namba - M-Pesa">Lipa Namba - M-Pesa</option>
+                                <option value="Lipa Namba - Mixx by Yas">Lipa Namba - Mixx by Yas</option>
+                                <option value="Lipa Namba - Airtel Money">Lipa Namba - Airtel Money</option>
+                                <option value="Simu - M-Pesa">Simu - M-Pesa</option>
+                                <option value="Benki - CRDB">Benki - CRDB</option>
+                                <option value="Benki - NMB">Benki - NMB</option>
+                            </select>
+                            <input type="text" name="payout_account" value="{saved_phone}" placeholder="Lipa Namba / Simu / Akaunti" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                            <input type="text" name="payout_account_name" value="{saved_name}" placeholder="Jina la Mpokeaji" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        </div>
+                    </div>
+
+                    <div style="grid-column: 1 / -1; background:#e0f7fa; padding:14px; border-radius:8px; border:1.5px dashed #00a8ff;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                            <label style="font-size:13px; font-weight:bold;">📸 Picha za Mabwawa / Michezo (Angalau 3):</label>
+                            <span id="funCounterBadge" style="background:#e74c3c; color:white; padding:4px 10px; border-radius:12px; font-size:12px; font-weight:bold;">Picha: 0 (Zinahitajika 3+)</span>
+                        </div>
+                        <input type="file" id="funHiddenPhotos" name="photos" accept="image/*" multiple style="display:none;">
+                        <input type="file" id="funPickerBtn" accept="image/*" multiple style="display:none;">
+                        <button type="button" onclick="document.getElementById('funPickerBtn').click()" style="background:#00a8ff; color:white; border:none; padding:9px 16px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:13px;">+ Chagua Picha (3+)</button>
+                        <div id="funPreviewGrid" style="display:flex; flex-wrap:wrap; gap:10px; margin-top:10px;"></div>
+                    </div>
+
+                    <button type="submit" style="background:#2ecc71; color:white; border:none; padding:12px; border-radius:6px; font-weight:bold; cursor:pointer; grid-column: 1 / -1; font-size:15px;">Hifadhi Eneo la Burudani</button>
+                </form>
+            </div>
+
+            {tier_box}
+
+            <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
+                <h3 style="margin-top:0;">Maeneo Yako ya Burudani</h3>
+                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
+                    <thead><tr style="background:#f8f9fa;"><th style="padding:10px;">Eneo</th><th style="padding:10px;">Mahali</th><th style="padding:10px;">Tiketi</th><th style="padding:10px;">Hali</th></tr></thead>
+                    <tbody>{rows or '<tr><td colspan="4" style="padding:20px; text-align:center; color:#7f8c8d;">Bado hujasajili eneo la burudani.</td></tr>'}</tbody>
+                </table>
+            </div>
+        </div>
+
+        <script>
+        (function() {{
+            const picker = document.getElementById('funPickerBtn');
+            const hiddenInput = document.getElementById('funHiddenPhotos');
+            const grid = document.getElementById('funPreviewGrid');
+            const badge = document.getElementById('funCounterBadge');
+            let filesArr = [];
+            function render() {{
+                const dt = new DataTransfer();
+                filesArr.forEach(f => dt.items.add(f));
+                hiddenInput.files = dt.files;
+                badge.style.background = filesArr.length >= 3 ? '#27ae60' : '#e74c3c';
+                badge.textContent = filesArr.length >= 3 ? '✅ Picha: ' + filesArr.length + ' (Tayari!)' : 'Picha: ' + filesArr.length + ' (Zinahitajika 3+)';
+                grid.innerHTML = '';
+                filesArr.forEach((file, idx) => {{
+                    const d = document.createElement('div');
+                    d.style.cssText = 'position:relative; width:82px; height:82px; border-radius:8px; overflow:hidden; border:1px solid #ccc;';
+                    d.innerHTML = '<img src="' + URL.createObjectURL(file) + '" style="width:100%; height:100%; object-fit:cover;"><button type="button" style="position:absolute; top:2px; right:2px; background:#e74c3c; color:white; border:none; width:19px; height:19px; border-radius:50%; cursor:pointer; font-size:11px;">✕</button>';
+                    d.querySelector('button').onclick = () => {{ filesArr.splice(idx, 1); render(); }};
+                    grid.appendChild(d);
+                }});
+            }}
+            picker.addEventListener('change', () => {{
+                Array.from(picker.files).forEach(f => {{ if (filesArr.length < 8) filesArr.push(f); }});
+                picker.value = '';
+                render();
+            }});
+        }})();
+        </script>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@app.post("/author/fun/add")
+async def author_add_fun_park(
+    request: Request,
+    title: str = Form(...),
+    region_code: str = Form(...),
+    district: str = Form(""),
+    first_tier: str = Form(...),
+    price: float = Form(...),
+    payout_method: str = Form(...),
+    payout_account: str = Form(...),
+    payout_account_name: str = Form(...),
+    photos: list[UploadFile] = File(...),
+):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    valid_photos = [p for p in photos if p.filename]
+    if len(valid_photos) < 3:
+        return HTMLResponse("<script>alert('Pakia picha zisizopungua 3!'); window.history.back();</script>", status_code=400)
+
+    uploaded_urls = []
+    for photo in valid_photos[:8]:
+        up = cloudinary.uploader.upload(photo.file, folder="gophigo_fun", resource_type="image")
+        if up.get("secure_url"):
+            uploaded_urls.append(up["secure_url"])
+
+    region_names = {"DAR": "Dar es Salaam", "MWZ": "Mwanza", "ARU": "Arusha", "ZNZ": "Zanzibar", "KIG": "Kigoma"}
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login", status_code=303)
+
+        park = Product(
+            author_id=author.id,
+            title=title.strip(),
+            ussd_short_name=title.strip()[:14],
+            category="Fun",
+            price=price,
+            cover_image=uploaded_urls[0],
+            gallery_images=json.dumps(uploaded_urls),
+            region=region_names.get(region_code, region_code),
+            region_code=region_code,
+            district=district.strip().title(),
+            payout_method=payout_method.strip(),
+            payout_account=payout_account.strip(),
+            payout_account_name=payout_account_name.strip().title(),
+            product_code=f"FUN-{uuid.uuid4().hex[:6].upper()}",
+            status="Pending Review",
+        )
+        session.add(park)
+        session.commit()
+        session.refresh(park)
+        session.add(FunTicketTier(product_id=park.id, tier_name=first_tier.strip(), price=float(price)))
+        session.commit()
+
+    return RedirectResponse(url="/author/fun", status_code=303)
+
+
+@app.post("/author/fun/add-tier")
+def author_add_fun_tier(request: Request, product_id: int = Form(...), tier_name: str = Form(...), price: float = Form(...)):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        park = session.get(Product, product_id)
+        if author and park and park.author_id == author.id:
+            session.add(FunTicketTier(product_id=park.id, tier_name=tier_name.strip(), price=float(price)))
+            session.commit()
+    return RedirectResponse(url="/author/fun", status_code=303)
+
+
+@app.get("/fun/{product_id}", response_class=HTMLResponse)
+def view_fun_park_page(request: Request, product_id: int):
+    with Session(engine) as session:
+        park = session.get(Product, product_id)
+        if not park or park.category != "Fun":
+            return HTMLResponse(f"{get_navbar(request)}<h2 style='text-align:center; padding:50px;'>Eneo halikupatikana.</h2>{FOOTER}", status_code=404)
+
+        pics = json.loads(park.gallery_images or "[]") or ([park.cover_image] if park.cover_image else [])
+        gallery_html = "".join([f'<img src="{u}" style="width:100%; height:195px; object-fit:cover; border-radius:10px;">' for u in pics])
+
+        tiers = session.exec(select(FunTicketTier).where(FunTicketTier.product_id == park.id, FunTicketTier.is_active == True)).all()
+        tier_rows = ""
+        for t in tiers:
+            tier_rows += f"""
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:12px; border-bottom:1px solid #eee;">
+                <div><strong>{t.tier_name}</strong><div style="color:#27ae60; font-weight:bold;">TZS {t.price:,.0f} / tiketi</div></div>
+                <input type="number" name="tier_{t.id}" value="0" min="0" max="50" style="width:65px; padding:8px; border:1px solid #ccc; border-radius:6px; text-align:center; font-weight:bold;">
+            </div>
+            """
+
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{park.title} — Tiketi za Burudani &amp; Kuogelea</title></head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
+        {get_navbar(request)}
+        <div style="max-width:900px; margin:25px auto; padding:0 15px;">
+            <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
+                <span style="background:#00a8ff; color:white; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;">🎡 FUN, POOLS &amp; KIDS PARK</span>
+                <h1 style="margin:10px 0 4px;">{park.title}</h1>
+                <p style="color:#7f8c8d; margin:0 0 14px;">📍 {park.district or ''}, {park.region or ''}</p>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px;">{gallery_html}</div>
+            </div>
+
+            <form action="/fun/{park.id}/buy" method="POST" style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06);">
+                <h3 style="margin-top:0;">Chagua Idadi ya Tiketi</h3>
+                <div style="border:1px solid #eee; border-radius:8px; margin-bottom:16px;">{tier_rows}</div>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; margin-bottom:14px;">
+                    <input type="date" name="visit_date" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
+                    <input type="text" name="customer_name" placeholder="Jina Lako" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
+                    <input type="tel" name="phone_number" placeholder="Namba ya Simu (07...)" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
+                </div>
+                <button type="submit" style="width:100%; background:#27ae60; color:white; border:none; padding:13px; border-radius:8px; font-weight:bold; font-size:15px; cursor:pointer;">🎟️ Lipia &amp; Pata Tiketi Yako ya Getini</button>
+            </form>
+        </div>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@app.post("/fun/{product_id}/buy")
+async def submit_fun_tickets(request: Request, product_id: int):
+    form = await request.form()
+    visit_date = str(form.get("visit_date") or "")
+    customer_name = str(form.get("customer_name") or "Mteja").strip()
+    phone_number = str(form.get("phone_number") or "").strip()
+
+    with Session(engine) as session:
+        park = session.get(Product, product_id)
+        if not park:
+            return RedirectResponse("/", status_code=303)
+
+        tiers = session.exec(select(FunTicketTier).where(FunTicketTier.product_id == park.id)).all()
+        total = 0.0
+        lines = []
+        for t in tiers:
+            raw = form.get(f"tier_{t.id}")
+            qty = int(raw) if (raw and str(raw).isdigit()) else 0
+            if qty > 0:
+                total += qty * float(t.price)
+                lines.append(f"{t.tier_name} x{qty}")
+
+        if total <= 0:
+            return HTMLResponse("<script>alert('Chagua angalau tiketi moja!'); window.history.back();</script>", status_code=400)
+
+        fee = round(total * 0.10, 2)
+        share = round(total - fee, 2)
+        ref = f"FUN-{uuid.uuid4().hex[:6].upper()}"
+        gate_pin = f"GP-{random.randint(10000, 99999)}"
+
+        p = Purchase(
+            author_id=park.author_id,
+            book_title=f"{park.title}: {', '.join(lines)}",
+            format_bought="Fun",
+            amount_paid=total,
+            gophigo_fee=fee,
+            partner_share=share,
+            reference=ref,
+            status="pending",
+            region=park.region,
+        )
+        session.add(p)
+        session.commit()
+        session.refresh(p)
+        session.execute(
+            text("UPDATE purchase SET product_id = :pid, event_date = :dt, ticket_code = :tc WHERE id = :id"),
+            {"pid": park.id, "dt": visit_date, "tc": gate_pin, "id": p.id},
+        )
+        session.commit()
+
+        snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
+        norm_phone = _normalize_tz_phone(phone_number)
+        if snippe_key and norm_phone:
+            import httpx
+            try:
+                httpx.post(
+                    "https://api.snippe.sh/v1/payments",
+                    json={
+                        "payment_type": "mobile",
+                        "details": {"amount": int(total), "currency": "TZS"},
+                        "phone_number": norm_phone,
+                        "customer": {"firstname": customer_name.split()[0], "lastname": customer_name.split()[-1], "email": "fun@gophigo.co.tz"},
+                        "metadata": {"purchase_reference": ref},
+                    },
+                    headers={"Authorization": f"Bearer {snippe_key}", "Content-Type": "application/json"},
+                    timeout=15.0,
+                )
+            except Exception as e:
+                print("Snippe Fun error:", e)
+
+    return HTMLResponse(
+        f"{get_navbar(request)}<div style='max-width:540px; margin:40px auto; background:white; padding:26px; border-radius:14px; text-align:center; box-shadow:0 3px 12px rgba(0,0,0,0.08);'>"
+        f"<h2 style='color:#00a8ff;'>🎟️ Tiketi Yako ya Getini Tayari!</h2>"
+        f"<div style='background:#f0f7ff; border:2px dashed #1677ff; padding:14px; border-radius:10px; margin:14px 0;'>"
+        f"<div style='font-size:12px; color:#0050b3;'>NAMBA YA TIKETI (ONYESHA GETINI):</div>"
+        f"<div style='font-size:28px; font-weight:900; letter-spacing:3px; color:#003a8c;'>{gate_pin}</div></div>"
+        f"<p><strong>{park.title}</strong> ({visit_date}) • Jumla: <strong>TZS {total:,.0f}</strong></p>"
+        f"<a href='/' style='display:inline-block; margin-top:10px; background:#2c3e50; color:white; padding:10px 20px; border-radius:8px; text-decoration:none;'>Rudi Sokoni</a></div>{FOOTER}"
+    )
+
+
+# --- ADMIN: APPROVE HALLS & FUN PARKS ---
+
+@app.get("/admin/venues", response_class=HTMLResponse)
+def admin_manage_venues(request: Request):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+
+    with Session(engine) as session:
+        venues = session.exec(
+            select(Product).where(Product.category.in_(["Hall", "Fun"])).order_by(Product.id.desc())
+        ).all()
+
+        rows = ""
+        for v in venues:
+            pics = json.loads(v.gallery_images or "[]")
+            is_app = (v.status == "Approved")
+            btn_txt = "⏸️ Ondoa Sokoni" if is_app else "✅ Approve (Ingiza Sokoni)"
+            btn_bg = "#f39c12" if is_app else "#27ae60"
+            badge_bg = "#8e44ad" if v.category == "Hall" else "#00a8ff"
+            rows += f"""
+            <tr>
+                <td style="padding:10px; border-bottom:1px solid #eee;">
+                    <span style="background:{badge_bg}; color:white; padding:2px 8px; border-radius:4px; font-size:11px;">{v.category}</span>
+                    <strong style="margin-left:6px;">{v.title}</strong>
+                    <div style="font-size:11px; color:#7f8c8d;">📸 Picha {len(pics)} • 💳 {v.payout_method}: {v.payout_account} • <strong>{v.status}</strong></div>
+                </td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">{v.region} ({v.district or '-'})</td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">TZS {v.price:,.0f}</td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">
+                    <form action="/admin/venues/approve/{v.id}" method="POST" style="margin:0;">
+                        <button type="submit" style="background:{btn_bg}; color:white; border:none; padding:6px 12px; border-radius:5px; font-weight:bold; cursor:pointer; font-size:12px;">{btn_txt}</button>
+                    </form>
+                </td>
+            </tr>
+            """
+
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Admin — Kumbi &amp; Burudani</title></head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0;">
+        {get_navbar(request)}
+        <div style="max-width:960px; margin:30px auto; padding:0 15px;">
+            <div style="background:white; padding:22px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
+                <h2 style="margin-top:0;">🏛️🎡 Simamia Kumbi (Halls) &amp; Burudani (Fun &amp; Pools)</h2>
+                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
+                    <thead><tr style="background:#f8f9fa;"><th style="padding:10px;">Jina &amp; Malipo</th><th style="padding:10px;">Mahali</th><th style="padding:10px;">Bei</th><th style="padding:10px;">Hatua</th></tr></thead>
+                    <tbody>{rows or '<tr><td colspan="4" style="padding:20px; text-align:center;">Hakuna ukumbi wala eneo la burudani bado.</td></tr>'}</tbody>
+                </table>
+            </div>
+        </div>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@app.post("/admin/venues/approve/{product_id}")
+def admin_approve_venue(request: Request, product_id: int):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+    with Session(engine) as session:
+        v = session.get(Product, product_id)
+        if v:
+            v.status = "Approved" if v.status != "Approved" else "Pending Review"
+            session.add(v)
+            session.commit()
+    return RedirectResponse(url="/admin/venues", status_code=303)
