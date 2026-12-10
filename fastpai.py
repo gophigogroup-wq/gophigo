@@ -5,7 +5,7 @@ from io import BytesIO
 import json
 import os 
 import random 
-from typing import Optional  
+from typing import Optional   
 import uuid
 
 import cloudinary
@@ -5891,9 +5891,9 @@ def stay_payment_checkout_page(request: Request, reference: str, msg: str = "", 
     </body>
     </html>
     """
-
 @app.post("/stays/pay/{reference}/charge")
 def trigger_stay_payment_charge(
+    request: Request,
     reference: str,
     pay_mode: str = Form("full"),
     pay_amount: float = Form(...),
@@ -5920,43 +5920,69 @@ def trigger_stay_payment_charge(
 
             norm_phone = _normalize_tz_phone(phone_number)
             snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
-            snippe_err = ""
+            webhook_url = f"{str(request.base_url).rstrip('/')}/payments/webhook"
 
-            if snippe_key and norm_phone:
-                try:
-                    resp = httpx.post(
-                        "https://api.snippe.sh/v1/payments",
-                        json={
-                            "payment_type": "mobile",
-                            "details": {"amount": int(amt), "currency": "TZS"},
-                            "phone_number": norm_phone,
-                            "customer": {
-                                "firstname": "Mgeni",
-                                "lastname": "Gophigo",
-                                "email": "stays@gophigo.co.tz",
-                            },
-                            "metadata": {"purchase_reference": f"{reference}-{int(amt)}"},
+            if not snippe_key:
+                session.add(p)
+                session.commit()
+                err = "SNIPPE_API_KEY haipo kwenye Environment Variables za Render! Weka API Key kwanza ili USSD Push ije kwenye simu."
+                return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
+
+            if not norm_phone or len(norm_phone) != 12:
+                session.add(p)
+                session.commit()
+                err = f"Namba ya simu ({phone_number}) si sahihi. Andika kama 0712345678 au 255712345678."
+                return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
+
+            try:
+                resp = httpx.post(
+                    "https://api.snippe.sh/v1/payments",
+                    json={
+                        "payment_type": "mobile",
+                        "details": {"amount": int(amt), "currency": "TZS"},
+                        "phone_number": norm_phone,
+                        "customer": {
+                            "firstname": "Mgeni",
+                            "lastname": "Gophigo",
+                            "email": "stays@gophigo.co.tz",
                         },
-                        headers={"Authorization": f"Bearer {snippe_key}", "Content-Type": "application/json"},
-                        timeout=15.0,
-                    )
-                    if resp.status_code in (200, 201):
-                        body = resp.json()
-                        data_obj = body.get("data") if isinstance(body.get("data"), dict) else body
-                        snippe_tx_ref = str(data_obj.get("reference") or data_obj.get("id") or "")
-                        if snippe_tx_ref:
-                            p.payout_ref = snippe_tx_ref
-                    else:
-                        snippe_err = f" (Snippe HTTP {resp.status_code})"
-                except Exception as e:
-                    snippe_err = f" ({e})"
-                    print("Snippe Stay charge error:", e)
+                        "webhook_url": webhook_url,
+                        "metadata": {"purchase_reference": reference, "chunk_amount": int(amt)},
+                    },
+                    headers={
+                        "Authorization": f"Bearer {snippe_key}",
+                        "Content-Type": "application/json",
+                        "Idempotency-Key": f"{reference}-{int(amt)}-{uuid.uuid4().hex[:6]}",
+                    },
+                    timeout=20.0,
+                )
+                body = {}
+                try:
+                    body = resp.json()
+                except Exception:
+                    body = {"raw": resp.text[:200]}
 
-            session.add(p)
-            session.commit()
+                if resp.status_code in (200, 201):
+                    data_obj = body.get("data") if isinstance(body.get("data"), dict) else body
+                    snippe_tx_ref = str(data_obj.get("reference") or data_obj.get("id") or "")
+                    p.payout_ref = snippe_tx_ref
+                    session.add(p)
+                    session.commit()
+                    msg = f"📲 USSD Push ya TZS {amt:,.0f} imetumwa kwenye {norm_phone}! Angalia simu yako uweke PIN (Ref: {snippe_tx_ref})."
+                    return RedirectResponse(url=f"/stays/pay/{reference}?msg={quote(msg)}", status_code=303)
+                else:
+                    session.add(p)
+                    session.commit()
+                    err_detail = body.get("message") or body.get("error") or str(body)[:180]
+                    err = f"Snippe imekataa ombi (HTTP {resp.status_code}): {err_detail}"
+                    return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
 
-        msg = f"Ombi la malipo la TZS {amt:,.0f} limetumwa kwenye simu {phone_number}{snippe_err}. Weka PIN yako kisha bonyeza 'Verify My Payment'!"
-        return RedirectResponse(url=f"/stays/pay/{reference}?msg={quote(msg)}", status_code=303)
+            except Exception as e:
+                session.add(p)
+                session.commit()
+                err = f"Tatizo la mtandao kuunganisha Snippe: {e}"
+                return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
+
     except Exception as exc:
         return HTMLResponse(
             f"<div style='max-width:600px; margin:40px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'><h3>Hitilafu ya Malipo:</h3><pre>{exc}</pre></div>",
@@ -5964,7 +5990,7 @@ def trigger_stay_payment_charge(
         )
 
 
-@app.post("/stays/pay/{reference}/confirm")
+@app.api_route("/stays/pay/{reference}/confirm", methods=["GET", "POST"])
 def confirm_stay_payment_step(reference: str):
     from urllib.parse import quote
     import httpx
@@ -5977,14 +6003,14 @@ def confirm_stay_payment_step(reference: str):
 
             pending_chunk = float(p.escrow_held or 0)
             if pending_chunk <= 0:
-                err = "Bonyeza kwanza 'Pay the Full Amount Now' au 'Pay Slowly Now' kutuma ombi la malipo kwenye simu yako."
+                err = "Bonyeza kwanza 'Lipa Kiasi Chote Sasa' au 'Lipa Polepole Sasa' kutuma ombi la malipo kwenye simu yako."
                 return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
 
             snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
             snippe_tx_ref = (p.payout_ref or "").strip()
 
             if not snippe_key or not snippe_tx_ref:
-                err = "Ombi la STK Push halikupata reference kutoka Snippe. Hakikisha namba ya simu iko sahihi (07...) na SNIPPE_API_KEY imewekwa kwenye Render."
+                err = "Hakuna muamala wa Snippe uliotumwa bado. Bonyeza 'Lipa Kiasi Chote' au 'Lipa Polepole' kwanza."
                 return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
 
             is_verified_paid = False
@@ -5993,7 +6019,7 @@ def confirm_stay_payment_step(reference: str):
                 check_res = httpx.get(
                     f"https://api.snippe.sh/v1/payments/{snippe_tx_ref}",
                     headers={"Authorization": f"Bearer {snippe_key}"},
-                    timeout=12.0,
+                    timeout=15.0,
                 )
                 if check_res.status_code == 200:
                     c_body = check_res.json()
@@ -6005,10 +6031,9 @@ def confirm_stay_payment_step(reference: str):
                     remote_state = f"HTTP_{check_res.status_code}"
             except Exception as e:
                 remote_state = f"ERR: {e}"
-                print("Snippe verify check error:", e)
 
             if not is_verified_paid:
-                err = f"Malipo bado hayajathibitishwa na mtandao (Hali: {remote_state.upper()}). Weka PIN kwenye simu yako kisha subiri sekunde 5 ubonyeze tena."
+                err = f"Malipo bado hayajathibitishwa (Hali: {remote_state.upper()}). Kama umeweka PIN kwenye simu yako, subiri sekunde 5 kisha bonyeza tena."
                 return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
 
             total_cost = float(p.total_price or 0)
