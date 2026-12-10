@@ -6033,9 +6033,13 @@ def confirm_stay_payment_step(reference: str):
             p.gophigo_fee = round(new_paid * 0.10, 2)
             p.partner_share = round(new_paid - p.gophigo_fee, 2)
             split_note = _auto_split_90_10_payout(session, p, pending_chunk)
+
             if new_bal <= 0:
-                 p.status = "paid"
-                 msg = f"Hongera! Malipo ya TZS {pending_chunk:,.0f} yamethibitishwa. {split_note} Umekamilisha 100%!"
+                p.status = "paid"
+                msg = f"Hongera! Malipo ya TZS {pending_chunk:,.0f} yamethibitishwa. {split_note} Umekamilisha 100%!"
+            else:
+                p.status = "partially_paid"
+                msg = f"Malipo ya awamu ya TZS {pending_chunk:,.0f} yamethibitishwa! {split_note} Salio lililobaki ni TZS {new_bal:,.0f}."
              else:
                  p.status = "partially_paid"
                  msg = f"Malipo ya awamu ya TZS {pending_chunk:,.0f} yamethibitishwa! {split_note} Salio lililobaki ni TZS {new_bal:,.0f}."
