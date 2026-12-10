@@ -2,7 +2,7 @@ from datetime import datetime
 import cloudinary.uploader
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
+from fastapi.templating import Jinja2Templates 
 from sqlmodel import Session, select
  
 from database import engine
@@ -654,3 +654,88 @@ def logout():
     res = RedirectResponse(url="/", status_code=303)
     res.delete_cookie("author_email")
     return res
+@router.get("/author/publish-digital", response_class=HTMLResponse)
+def publish_digital_page(request: Request):
+    get_navbar, FOOTER, _ = _shared_ui()
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/publish-digital", status_code=303)
+
+    return HTMLResponse(
+        content=f"""
+        <!DOCTYPE html>
+        <html>
+        <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Publish Digital Work — Gophigo</title></head>
+        <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
+            {get_navbar(request)}
+            <div style="max-width:560px; margin:30px auto; padding:0 15px;">
+                <div style="background:white; padding:26px; border-radius:14px; box-shadow:0 3px 12px rgba(0,0,0,0.07);">
+                    <h2 style="margin-top:0;">📚 Publish Book, Media, Manual or Newspaper</h2>
+                    <form action="/author/publish-digital" method="POST" enctype="multipart/form-data" style="display:grid; gap:12px;">
+                        <select name="category" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
+                            <option value="Book">Book (eBook / Paperback)</option>
+                            <option value="Media">Media (Music / Movie / Series)</option>
+                            <option value="Manual">Academic Manual / Notes</option>
+                            <option value="Newspaper">Newspaper / Magazine</option>
+                            <option value="Law">Law &amp; Policy Document</option>
+                            <option value="Ticket">Event Ticket</option>
+                        </select>
+                        <input type="text" name="title" placeholder="Title of Work" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
+                        <input type="number" name="price" placeholder="Price in TZS (e.g. 10000)" min="500" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
+                        <input type="text" name="cast_or_artist" placeholder="Author / Artist / Publisher Name (Optional)" style="padding:10px; border:1px solid #ccc; border-radius:8px;">
+                        <div><label style="font-size:12px; font-weight:bold;">Cover Image *</label><input type="file" name="cover" accept="image/*" required style="width:100%; margin-top:4px;"></div>
+                        <div><label style="font-size:12px; font-weight:bold;">Content File (PDF / MP3 / MP4) *</label><input type="file" name="content_file" required style="width:100%; margin-top:4px;"></div>
+                        <button type="submit" style="background:#27ae60; color:white; border:none; padding:12px; border-radius:8px; font-weight:bold; font-size:15px; cursor:pointer;">🚀 Publish Now</button>
+                    </form>
+                </div>
+            </div>
+            {FOOTER}
+        </body>
+        </html>
+        """
+    )
+
+
+@router.post("/author/publish-digital")
+def submit_digital_work(
+    request: Request,
+    category: str = Form(...),
+    title: str = Form(...),
+    price: float = Form(...),
+    cast_or_artist: str = Form(None),
+    cover: UploadFile = File(...),
+    content_file: UploadFile = File(...),
+):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    cover_url = cloudinary.uploader.upload(cover.file, folder="gophigo_covers", resource_type="auto").get("secure_url")
+    res_type = "video" if category == "Media" else "raw"
+    file_url = cloudinary.uploader.upload(content_file.file, folder="gophigo_files", resource_type=res_type).get("secure_url")
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login", status_code=303)
+
+        total_products = len(session.exec(select(Product)).all())
+        code = f"GOP-{datetime.now().year}-{total_products + 1:04d}"
+        status = "Approved" if author.kyc_status == "Verified" else "Pending KYC"
+
+        session.add(
+            Product(
+                author_id=author.id,
+                title=title.strip(),
+                category=category,
+                cast_or_artist=cast_or_artist.strip() if cast_or_artist else author.fullname,
+                price=float(price),
+                cover_image=cover_url,
+                file_url=file_url,
+                product_code=code,
+                status=status,
+            )
+        )
+        session.commit()
+
+    return RedirectResponse(url="/author-dashboard", status_code=303)
