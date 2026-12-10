@@ -6040,9 +6040,6 @@ def confirm_stay_payment_step(reference: str):
             else:
                 p.status = "partially_paid"
                 msg = f"Malipo ya awamu ya TZS {pending_chunk:,.0f} yamethibitishwa! {split_note} Salio lililobaki ni TZS {new_bal:,.0f}."
-             else:
-                 p.status = "partially_paid"
-                 msg = f"Malipo ya awamu ya TZS {pending_chunk:,.0f} yamethibitishwa! {split_note} Salio lililobaki ni TZS {new_bal:,.0f}."
             session.add(p)
             session.commit()
 
