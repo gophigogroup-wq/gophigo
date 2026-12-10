@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from typing import Optional
 from sqlmodel import SQLModel, Field
 class Author(SQLModel, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: Optional[int] = Field(default=None, primary_key=True) 
     fullname: str
     email: str
     password: str
@@ -230,8 +230,15 @@ class VipBid(SQLModel, table=True):
     bid_amount: float = Field(default=0.0)
     status: str = Field(default="pending")  # pending | paid | outbid | won
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
 class RestaurantMenuItem(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
+    product_id: int = Field(index=True)
+    item_name: str
+    category_tag: str = Field(default="Main Dish")
+    price: float
+    is_available: bool = Field(default=True)
+
 
 class BusSeatHold(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -241,11 +248,7 @@ class BusSeatHold(SQLModel, table=True):
     source: str = Field(default="walk_in")
     passenger_name: Optional[str] = Field(default=None)
     purchase_ref: Optional[str] = Field(default=None)
-    product_id: int = Field(index=True)
-    item_name: str
-    category_tag: str = Field(default="Main Dish")
-    price: float
-    is_available: bool = Field(default=True)
+
 
 class AvailabilityBlock(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -256,6 +259,7 @@ class AvailabilityBlock(SQLModel, table=True):
     units_blocked: int = Field(default=1)
     source: str = Field(default="walk_in")
     note: Optional[str] = Field(default=None)
+
 
 class FunTicketTier(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
