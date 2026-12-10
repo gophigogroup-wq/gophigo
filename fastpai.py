@@ -40,7 +40,7 @@ from sqlmodel import SQLModel, Field
 import random
 from fastapi import Request, Form, Depends
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlmodel import Session, select
+from sqlmodel import Session, select 
 
 app = FastAPI(title="GOPHIGO PLATFORM")
 templates = Jinja2Templates(directory="templates")
@@ -260,6 +260,11 @@ with engine.begin() as conn:
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS delivery_status VARCHAR DEFAULT 'preparing';",
         "ALTER TABLE product ADD COLUMN IF NOT EXISTS region VARCHAR;",
         "ALTER TABLE product ADD COLUMN IF NOT EXISTS district VARCHAR;",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS route_from VARCHAR;",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS route_to VARCHAR;",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS departure_time VARCHAR;",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS total_seats INTEGER DEFAULT 45;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS seat_numbers VARCHAR;",
     ]
     for stmt in alter_statements:
         try:
@@ -300,6 +305,7 @@ def get_navbar(request: Request) -> str:
                 partner_slug = author.author_reg_no or str(author.id)
 
         links += f'<a href="/author/dashboard" style="color: #3498db; font-weight: bold; {link_style}">Dashboard</a>'
+        links += f'<a href="/author/buses" style="color: #e74c3c; font-weight: bold; {link_style}">🚌 Mabasi</a>'
         links += f'<a href="/author/lipapolepole" style="color: #f1c40f; font-weight: bold; {link_style}">🎯 Malengo Makubwa</a>'
         links += f'<a href="/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💰 Wallet</a>'
         links += f'<a href="/promotions" style="color: #9b59b6; font-weight: bold; {link_style}">🎟️ Promos</a>'
@@ -4077,3 +4083,537 @@ def admin_approve_restaurant(request: Request, product_id: int):
             session.add(rest)
             session.commit()
     return RedirectResponse(url="/admin/restaurants", status_code=303)
+
+# ==============================================================================
+# BUSES & INTERCITY TICKETING (INTERACTIVE SEAT MAP + WALK-IN SEAT SYNC)
+# ==============================================================================
+
+def _generate_bus_seat_labels(total_seats: int = 45) -> list[str]:
+    rows = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O"]
+    labels = []
+    for r in rows:
+        for col in (1, 2, 3, 4):
+            labels.append(f"{r}{col}")
+            if len(labels) >= max(12, min(60, total_seats)):
+                return labels
+    return labels
+
+
+@app.get("/author/buses", response_class=HTMLResponse)
+def author_manage_buses(request: Request, check_bus_id: int = 0, check_date: str = ""):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/buses", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login?next=/author/buses", status_code=303)
+
+        buses = session.exec(
+            select(Product).where(Product.author_id == author.id, Product.category == "Bus")
+        ).all()
+
+        bus_opts = ""
+        rows = ""
+        for b in buses:
+            meta = session.execute(
+                text("SELECT route_from, route_to, departure_time, total_seats FROM product WHERE id = :pid"),
+                {"pid": b.id},
+            ).first()
+            r_from = (meta[0] if meta else "-") or "-"
+            r_to = (meta[1] if meta else "-") or "-"
+            dep_t = (meta[2] if meta else "06:00") or "06:00"
+            t_seats = int((meta[3] if meta else 45) or 45)
+            bus_opts += f'<option value="{b.id}" {"selected" if b.id == check_bus_id else ""}>{b.title}: {r_from} ➔ {r_to} ({dep_t})</option>'
+            pics = json.loads(b.gallery_images or "[]")
+            st_color = "#27ae60" if b.status == "Approved" else "#e67e22"
+            rows += f"""
+            <tr>
+                <td style="padding:10px; border-bottom:1px solid #eee;">
+                    <strong>{b.title}</strong>
+                    <div style="font-size:11px; color:#7f8c8d;">📸 Picha {len(pics)} • 💺 Viti {t_seats} • ⏰ Saa {dep_t}</div>
+                </td>
+                <td style="padding:10px; border-bottom:1px solid #eee;"><strong>{r_from} ➔ {r_to}</strong></td>
+                <td style="padding:10px; border-bottom:1px solid #eee; font-weight:bold;">TZS {b.price:,.0f}</td>
+                <td style="padding:10px; border-bottom:1px solid #eee;"><span style="color:{st_color}; font-weight:bold;">{b.status}</span></td>
+            </tr>
+            """
+
+        # Orodha ya viti vilivyofungwa kwa basi & tarehe iliyochaguliwa
+        seat_sync_grid = ""
+        if buses:
+            active_bus_id = check_bus_id if check_bus_id else buses[0].id
+            active_date = check_date if check_date else datetime.now().strftime("%Y-%m-%d")
+            s_meta = session.execute(text("SELECT total_seats FROM product WHERE id = :pid"), {"pid": active_bus_id}).first()
+            seat_count = int((s_meta[0] if s_meta else 45) or 45)
+            all_labels = _generate_bus_seat_labels(seat_count)
+
+            holds = session.exec(
+                select(BusSeatHold).where(
+                    BusSeatHold.product_id == active_bus_id,
+                    BusSeatHold.travel_date == active_date,
+                )
+            ).all()
+            hold_map = {h.seat_number: h for h in holds}
+
+            boxes = ""
+            for lbl in all_labels:
+                h = hold_map.get(lbl)
+                if h:
+                    bg = "#2980b9" if h.source == "gophigo" else "#e74c3c"
+                    tag = "Gophigo" if h.source == "gophigo" else "Stendi"
+                    boxes += f"""
+                    <form action="/author/buses/unblock-seat/{h.id}" method="POST" style="margin:0;">
+                        <input type="hidden" name="bus_id" value="{active_bus_id}">
+                        <input type="hidden" name="travel_date" value="{active_date}">
+                        <button type="submit" title="Bonyeza kufungua kiti {lbl} ({tag})" style="width:100%; background:{bg}; color:white; border:none; padding:7px 4px; border-radius:6px; font-weight:bold; font-size:11.5px; cursor:pointer;">
+                            {lbl}<br><span style="font-size:9px;">{tag}</span>
+                        </button>
+                    </form>
+                    """
+                else:
+                    boxes += f"""
+                    <form action="/author/buses/block-seat" method="POST" style="margin:0;">
+                        <input type="hidden" name="product_id" value="{active_bus_id}">
+                        <input type="hidden" name="travel_date" value="{active_date}">
+                        <input type="hidden" name="seat_number" value="{lbl}">
+                        <button type="submit" title="Bonyeza kufunga kiti {lbl} (Kimeuzwa Stendi)" style="width:100%; background:#27ae60; color:white; border:none; padding:7px 4px; border-radius:6px; font-weight:bold; font-size:11.5px; cursor:pointer;">
+                            {lbl}<br><span style="font-size:9px;">Wazi</span>
+                        </button>
+                    </form>
+                    """
+
+            seat_sync_grid = f"""
+            <div style="background:white; padding:22px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px; border-left:4px solid #e74c3c;">
+                <h3 style="margin:0 0 6px;">💺 Usawazishaji wa Viti (Gophigo + Tiketi za Stendi / Ofisini)</h3>
+                <p style="color:#7f8c8d; font-size:13px; margin-top:0;">Bonyeza kiti cha <strong>Kijani (Wazi)</strong> kukifunga kama abiria amekata tiketi ofisini kwako (bure, hakuna kamisheni). Viti vya <strong>Bluu</strong> vimeuzwa na Gophigo.</p>
+                <form method="GET" action="/author/buses" style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
+                    <select name="check_bus_id" style="padding:9px; border:1px solid #ccc; border-radius:6px;">{bus_opts}</select>
+                    <input type="date" name="check_date" value="{active_date}" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                    <button type="submit" style="background:#2c3e50; color:white; border:none; padding:9px 15px; border-radius:6px; font-weight:bold; cursor:pointer;">🔄 Onyesha Viti vya Tarehe Hii</button>
+                </form>
+                <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(58px, 1fr)); gap:7px; max-width:520px; background:#f8f9fa; padding:12px; border-radius:10px;">
+                    {boxes}
+                </div>
+            </div>
+            """
+
+        saved_phone = author.payout_account or author.phone_number or ""
+        saved_name = author.payout_account_name or author.fullname or ""
+
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Mabasi &amp; Viti — Gophigo</title></head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0;">
+        {get_navbar(request)}
+        <div style="max-width:980px; margin:30px auto; padding:0 15px;">
+
+            {seat_sync_grid}
+
+            <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
+                <h2 style="margin:0 0 6px; color:#2c3e50;">🚌 Sajili Basi &amp; Ruti ya Safari (Intercity Bus)</h2>
+                <form action="/author/buses/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(185px, 1fr)); gap:10px; margin-top:14px;">
+                    <input type="text" name="title" placeholder="Jina la Basi (mfano: Gophigo Luxury Coach)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="text" name="route_from" placeholder="Linatoka Wapi (mfano: Dar es Salaam)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <input type="text" name="route_to" placeholder="Linakwenda Wapi (mfano: Kigoma)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <div><label style="font-size:11px;">Muda wa Kuondoka:</label><input type="time" name="departure_time" value="06:00" required style="width:100%; padding:9px; border:1px solid #ccc; border-radius:6px;"></div>
+                    <input type="number" name="price" placeholder="Nauli TZS (mfano: 65000)" min="2000" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <select name="total_seats" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        <option value="45">Basi la Viti 45 (2x2)</option>
+                        <option value="52">Basi la Viti 52</option>
+                        <option value="60">Basi la Viti 60</option>
+                        <option value="32">Coaster / Mini-Bus (Viti 32)</option>
+                    </select>
+
+                    <div style="grid-column: 1 / -1; background:#f8f9fa; padding:12px; border-radius:8px; border:1px solid #e1e8ed;">
+                        <strong style="font-size:13px; display:block; margin-bottom:8px;">💳 Lipa Namba / Akaunti ya Kupokea Nauli:</strong>
+                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px;">
+                            <select name="payout_method" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                                <option value="Lipa Namba - M-Pesa">Lipa Namba - M-Pesa</option>
+                                <option value="Lipa Namba - Mixx by Yas">Lipa Namba - Mixx by Yas</option>
+                                <option value="Lipa Namba - Airtel Money">Lipa Namba - Airtel Money</option>
+                                <option value="Lipa Namba - Benki (TANQR)">Lipa Namba - Benki (TANQR)</option>
+                                <option value="Simu - M-Pesa">Simu - M-Pesa</option>
+                                <option value="Benki - CRDB">Benki - CRDB</option>
+                                <option value="Benki - NMB">Benki - NMB</option>
+                            </select>
+                            <input type="text" name="payout_account" value="{saved_phone}" placeholder="Lipa Namba / Simu / Akaunti" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                            <input type="text" name="payout_account_name" value="{saved_name}" placeholder="Jina la Mpokeaji" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        </div>
+                    </div>
+
+                    <div style="grid-column: 1 / -1; background:#fff5f5; padding:14px; border-radius:8px; border:1.5px dashed #e74c3c;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                            <label style="font-size:13px; font-weight:bold;">📸 Picha za Basi (Angalau 3 — Nje, Viti vya Ndani, Mizigo):</label>
+                            <span id="busCounterBadge" style="background:#e74c3c; color:white; padding:4px 10px; border-radius:12px; font-size:12px; font-weight:bold;">Picha: 0 (Zinahitajika 3+)</span>
+                        </div>
+                        <input type="file" id="busHiddenPhotos" name="photos" accept="image/*" multiple style="display:none;">
+                        <input type="file" id="busPickerBtn" accept="image/*" multiple style="display:none;">
+                        <button type="button" onclick="document.getElementById('busPickerBtn').click()" style="background:#e74c3c; color:white; border:none; padding:9px 16px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:13px;">+ Chagua Picha (3+)</button>
+                        <div id="busPreviewGrid" style="display:flex; flex-wrap:wrap; gap:10px; margin-top:10px;"></div>
+                    </div>
+
+                    <button type="submit" style="background:#2ecc71; color:white; border:none; padding:12px; border-radius:6px; font-weight:bold; cursor:pointer; grid-column: 1 / -1; font-size:15px;">Hifadhi Basi Langu</button>
+                </form>
+            </div>
+
+            <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
+                <h3 style="margin-top:0;">Mabasi Yako Yaliyosajiliwa</h3>
+                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
+                    <thead><tr style="background:#f8f9fa;"><th style="padding:10px;">Basi</th><th style="padding:10px;">Ruti</th><th style="padding:10px;">Nauli</th><th style="padding:10px;">Hali</th></tr></thead>
+                    <tbody>{rows or '<tr><td colspan="4" style="padding:20px; text-align:center; color:#7f8c8d;">Bado hujasajili basi lolote.</td></tr>'}</tbody>
+                </table>
+            </div>
+        </div>
+
+        <script>
+        (function() {{
+            const picker = document.getElementById('busPickerBtn');
+            const hiddenInput = document.getElementById('busHiddenPhotos');
+            const grid = document.getElementById('busPreviewGrid');
+            const badge = document.getElementById('busCounterBadge');
+            let filesArr = [];
+            function render() {{
+                const dt = new DataTransfer();
+                filesArr.forEach(f => dt.items.add(f));
+                hiddenInput.files = dt.files;
+                badge.style.background = filesArr.length >= 3 ? '#27ae60' : '#e74c3c';
+                badge.textContent = filesArr.length >= 3 ? '✅ Picha: ' + filesArr.length + ' (Tayari!)' : 'Picha: ' + filesArr.length + ' (Zinahitajika 3+)';
+                grid.innerHTML = '';
+                filesArr.forEach((file, idx) => {{
+                    const d = document.createElement('div');
+                    d.style.cssText = 'position:relative; width:82px; height:82px; border-radius:8px; overflow:hidden; border:1px solid #ccc;';
+                    d.innerHTML = '<img src="' + URL.createObjectURL(file) + '" style="width:100%; height:100%; object-fit:cover;"><button type="button" style="position:absolute; top:2px; right:2px; background:#e74c3c; color:white; border:none; width:19px; height:19px; border-radius:50%; cursor:pointer; font-size:11px;">✕</button>';
+                    d.querySelector('button').onclick = () => {{ filesArr.splice(idx, 1); render(); }};
+                    grid.appendChild(d);
+                }});
+            }}
+            picker.addEventListener('change', () => {{
+                Array.from(picker.files).forEach(f => {{ if (filesArr.length < 8) filesArr.push(f); }});
+                picker.value = '';
+                render();
+            }});
+        }})();
+        </script>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@app.post("/author/buses/block-seat")
+def author_block_bus_seat(
+    request: Request,
+    product_id: int = Form(...),
+    travel_date: str = Form(...),
+    seat_number: str = Form(...),
+):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+    with Session(engine) as session:
+        existing = session.exec(
+            select(BusSeatHold).where(
+                BusSeatHold.product_id == product_id,
+                BusSeatHold.travel_date == travel_date,
+                BusSeatHold.seat_number == seat_number,
+            )
+        ).first()
+        if not existing:
+            session.add(
+                BusSeatHold(
+                    product_id=product_id,
+                    travel_date=travel_date,
+                    seat_number=seat_number,
+                    source="walk_in",
+                    passenger_name="Stendi / Ofisini",
+                )
+            )
+            session.commit()
+    return RedirectResponse(url=f"/author/buses?check_bus_id={product_id}&check_date={travel_date}", status_code=303)
+
+
+@app.post("/author/buses/unblock-seat/{hold_id}")
+def author_unblock_bus_seat(
+    request: Request,
+    hold_id: int,
+    bus_id: int = Form(0),
+    travel_date: str = Form(""),
+):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+    with Session(engine) as session:
+        h = session.get(BusSeatHold, hold_id)
+        if h:
+            session.delete(h)
+            session.commit()
+    return RedirectResponse(url=f"/author/buses?check_bus_id={bus_id}&check_date={travel_date}", status_code=303)
+
+
+@app.post("/author/buses/add")
+async def author_add_bus(
+    request: Request,
+    title: str = Form(...),
+    route_from: str = Form(...),
+    route_to: str = Form(...),
+    departure_time: str = Form("06:00"),
+    price: float = Form(...),
+    total_seats: int = Form(45),
+    payout_method: str = Form(...),
+    payout_account: str = Form(...),
+    payout_account_name: str = Form(...),
+    photos: list[UploadFile] = File(...),
+):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/buses", status_code=303)
+
+    valid_photos = [p for p in photos if p.filename]
+    if len(valid_photos) < 3:
+        return HTMLResponse("<script>alert('Pakia picha zisizopungua 3 za basi!'); window.history.back();</script>", status_code=400)
+
+    uploaded_urls = []
+    for photo in valid_photos[:8]:
+        up = cloudinary.uploader.upload(photo.file, folder="gophigo_buses", resource_type="image")
+        if up.get("secure_url"):
+            uploaded_urls.append(up["secure_url"])
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login", status_code=303)
+
+        bus = Product(
+            author_id=author.id,
+            title=title.strip(),
+            ussd_short_name=title.strip()[:14],
+            category="Bus",
+            price=price,
+            cover_image=uploaded_urls[0],
+            gallery_images=json.dumps(uploaded_urls),
+            region=route_from.strip().title(),
+            region_code="DAR",
+            district=route_to.strip().title(),
+            payout_method=payout_method.strip(),
+            payout_account=payout_account.strip(),
+            payout_account_name=payout_account_name.strip().title(),
+            product_code=f"BUS-{uuid.uuid4().hex[:6].upper()}",
+            status="Pending Review",
+        )
+        session.add(bus)
+        session.commit()
+        session.refresh(bus)
+        session.execute(
+            text(
+                "UPDATE product SET route_from = :rf, route_to = :rt, departure_time = :dt, total_seats = :ts WHERE id = :pid"
+            ),
+            {
+                "rf": route_from.strip().title(),
+                "rt": route_to.strip().title(),
+                "dt": departure_time,
+                "ts": total_seats,
+                "pid": bus.id,
+            },
+        )
+        session.commit()
+
+    return RedirectResponse(url="/author/buses", status_code=303)
+
+
+# --- CUSTOMER: PICK SEAT ON INTERACTIVE BUS SEAT MAP & PAY ---
+
+@app.get("/bus/{product_id}", response_class=HTMLResponse)
+def view_bus_seat_map(request: Request, product_id: int, travel_date: str = ""):
+    active_date = travel_date if travel_date else datetime.now().strftime("%Y-%m-%d")
+    with Session(engine) as session:
+        bus = session.get(Product, product_id)
+        if not bus or bus.category != "Bus":
+            return HTMLResponse(f"{get_navbar(request)}<h2 style='text-align:center; padding:50px;'>Basi halikupatikana.</h2>{FOOTER}", status_code=404)
+
+        meta = session.execute(
+            text("SELECT route_from, route_to, departure_time, total_seats FROM product WHERE id = :pid"),
+            {"pid": bus.id},
+        ).first()
+        r_from = (meta[0] if meta else bus.region) or bus.region
+        r_to = (meta[1] if meta else bus.district) or bus.district
+        dep_t = (meta[2] if meta else "06:00") or "06:00"
+        t_seats = int((meta[3] if meta else 45) or 45)
+
+        pics = json.loads(bus.gallery_images or "[]") or ([bus.cover_image] if bus.cover_image else [])
+        gallery_html = "".join([f'<img src="{u}" style="width:100%; height:185px; object-fit:cover; border-radius:10px;">' for u in pics])
+
+        holds = session.exec(
+            select(BusSeatHold).where(BusSeatHold.product_id == bus.id, BusSeatHold.travel_date == active_date)
+        ).all()
+        taken_set = {h.seat_number for h in holds}
+
+        seat_buttons = ""
+        for lbl in _generate_bus_seat_labels(t_seats):
+            if lbl in taken_set:
+                seat_buttons += f'<div style="background:#e74c3c; color:white; padding:9px 4px; border-radius:6px; text-align:center; font-size:12px; font-weight:bold; opacity:0.85;">{lbl}<br><span style="font-size:9px;">Imejaa</span></div>'
+            else:
+                seat_buttons += f"""
+                <label style="background:#27ae60; color:white; padding:9px 4px; border-radius:6px; text-align:center; font-size:12px; font-weight:bold; cursor:pointer; display:block;">
+                    <input type="checkbox" name="seats" value="{lbl}" onchange="updateSeatSummary()" style="margin-bottom:2px;"><br>{lbl}
+                </label>
+                """
+
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{bus.title}: {r_from} ➔ {r_to}</title></head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
+        {get_navbar(request)}
+        <div style="max-width:900px; margin:25px auto; padding:0 15px;">
+            <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
+                <span style="background:#e74c3c; color:white; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;">🚌 INTERCITY BUS • KUONDOKA SAA {dep_t}</span>
+                <h1 style="margin:10px 0 4px;">{bus.title}: {r_from} ➔ {r_to}</h1>
+                <p style="color:#7f8c8d; margin:0 0 14px;">Nauli: <strong>TZS {bus.price:,.0f} / kiti</strong></p>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px;">{gallery_html}</div>
+            </div>
+
+            <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06);">
+                <h3 style="margin-top:0;">1. Chagua Tarehe ya Safari</h3>
+                <form method="GET" action="/bus/{bus.id}" style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:18px;">
+                    <input type="date" name="travel_date" value="{active_date}" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
+                    <button type="submit" style="background:#2c3e50; color:white; border:none; padding:10px 16px; border-radius:8px; font-weight:bold; cursor:pointer;">🔍 Onyesha Viti vya Tarehe Hii</button>
+                </form>
+
+                <form action="/bus/{bus.id}/book" method="POST">
+                    <input type="hidden" name="travel_date" value="{active_date}">
+                    <h3>2. Chagua Viti (🟢 Kijani = Wazi | 🔴 Nyekundu = Imejaa)</h3>
+                    <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; max-width:360px; background:#f8f9fa; padding:14px; border-radius:10px; border:1px solid #e1e8ed; margin-bottom:16px;">
+                        {seat_buttons}
+                    </div>
+
+                    <div id="seatSummaryBox" style="background:#eef9f1; padding:12px; border-radius:8px; font-weight:bold; color:#1b4332; margin-bottom:14px;">
+                        Viti ulivyochagua: Hakuna • Jumla: TZS 0
+                    </div>
+
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; margin-bottom:14px;">
+                        <input type="text" name="customer_name" placeholder="Jina Kamili la Abiria" required style="padding:11px; border:1px solid #ccc; border-radius:8px;">
+                        <input type="tel" name="phone_number" placeholder="Namba ya Simu (07...)" required style="padding:11px; border:1px solid #ccc; border-radius:8px;">
+                    </div>
+
+                    <button type="submit" style="width:100%; background:#27ae60; color:white; border:none; padding:13px; border-radius:8px; font-weight:bold; font-size:15px; cursor:pointer;">
+                        🎫 Lipia &amp; Pata Tiketi ya Basi Sasa
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <script>
+        const SEAT_PRICE = {float(bus.price)};
+        function updateSeatSummary() {{
+            const checked = Array.from(document.querySelectorAll('input[name="seats"]:checked')).map(el => el.value);
+            const total = checked.length * SEAT_PRICE;
+            document.getElementById('seatSummaryBox').textContent =
+                'Viti ulivyochagua: ' + (checked.length ? checked.join(', ') : 'Hakuna') + ' • Jumla: TZS ' + total.toLocaleString();
+        }}
+        </script>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@app.post("/bus/{product_id}/book")
+async def submit_bus_ticket(request: Request, product_id: int):
+    form = await request.form()
+    travel_date = str(form.get("travel_date") or "")
+    customer_name = str(form.get("customer_name") or "Abiria").strip()
+    phone_number = str(form.get("phone_number") or "").strip()
+    picked_seats = [str(s).strip() for s in form.getlist("seats") if str(s).strip()]
+
+    if not picked_seats:
+        return HTMLResponse("<script>alert('Tafadhali chagua angalau kiti kimoja!'); window.history.back();</script>", status_code=400)
+
+    with Session(engine) as session:
+        bus = session.get(Product, product_id)
+        if not bus:
+            return RedirectResponse("/", status_code=303)
+
+        # Hakikisha hakuna kiti kilichowahi kuchukuliwa sekunde hiyohiyo
+        conflict = session.exec(
+            select(BusSeatHold).where(
+                BusSeatHold.product_id == bus.id,
+                BusSeatHold.travel_date == travel_date,
+                BusSeatHold.seat_number.in_(picked_seats),
+            )
+        ).first()
+        if conflict:
+            return HTMLResponse(
+                f"<script>alert('Samahani, kiti {conflict.seat_number} kimeshachukuliwa! Chagua kiti kingine.'); window.history.back();</script>",
+                status_code=400,
+            )
+
+        total = len(picked_seats) * float(bus.price)
+        fee = round(total * 0.10, 2)
+        share = round(total - fee, 2)
+        ref = f"BUS-{uuid.uuid4().hex[:6].upper()}"
+        seats_str = ", ".join(picked_seats)
+
+        p = Purchase(
+            author_id=bus.author_id,
+            book_title=f"{bus.title} ({travel_date}) — Viti: {seats_str}",
+            format_bought="Bus",
+            amount_paid=total,
+            gophigo_fee=fee,
+            partner_share=share,
+            reference=ref,
+            status="pending",
+            region=bus.region,
+        )
+        session.add(p)
+        session.commit()
+        session.refresh(p)
+        session.execute(
+            text("UPDATE purchase SET product_id = :pid, event_date = :dt, seat_numbers = :sn, ticket_code = :tc WHERE id = :id"),
+            {"pid": bus.id, "dt": travel_date, "sn": seats_str, "tc": ref, "id": p.id},
+        )
+
+        for s_lbl in picked_seats:
+            session.add(
+                BusSeatHold(
+                    product_id=bus.id,
+                    travel_date=travel_date,
+                    seat_number=s_lbl,
+                    source="gophigo",
+                    passenger_name=customer_name,
+                    purchase_ref=ref,
+                )
+            )
+        session.commit()
+
+        snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
+        norm_phone = _normalize_tz_phone(phone_number)
+        if snippe_key and norm_phone:
+            import httpx
+            try:
+                httpx.post(
+                    "https://api.snippe.sh/v1/payments",
+                    json={
+                        "payment_type": "mobile",
+                        "details": {"amount": int(total), "currency": "TZS"},
+                        "phone_number": norm_phone,
+                        "customer": {"firstname": customer_name.split()[0], "lastname": customer_name.split()[-1], "email": "bus@gophigo.co.tz"},
+                        "metadata": {"purchase_reference": ref},
+                    },
+                    headers={"Authorization": f"Bearer {snippe_key}", "Content-Type": "application/json"},
+                    timeout=15.0,
+                )
+            except Exception as e:
+                print("Snippe Bus error:", e)
+
+    return HTMLResponse(
+        f"{get_navbar(request)}<div style='max-width:540px; margin:40px auto; background:white; padding:26px; border-radius:14px; text-align:center; box-shadow:0 3px 12px rgba(0,0,0,0.08);'>"
+        f"<h2 style='color:#27ae60;'>🎫 Tiketi Yako ya Basi Imehifadhiwa!</h2>"
+        f"<div style='background:#f0f7ff; border:2px dashed #1677ff; padding:14px; border-radius:10px; margin:14px 0;'>"
+        f"<div style='font-size:12px; color:#0050b3;'>NAMBA YA TIKETI &amp; VITI:</div>"
+        f"<div style='font-size:24px; font-weight:900; color:#003a8c;'>{ref} • Viti: {seats_str}</div></div>"
+        f"<p><strong>{bus.title}</strong> • Tarehe: <strong>{travel_date}</strong> • Jumla: <strong>TZS {total:,.0f}</strong></p>"
+        f"<a href='/' style='display:inline-block; margin-top:10px; background:#2c3e50; color:white; padding:10px 20px; border-radius:8px; text-decoration:none;'>Rudi Sokoni</a></div>{FOOTER}"
+    )
