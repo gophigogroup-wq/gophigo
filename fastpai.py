@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json
-import os
+import os 
 import random 
 from typing import Optional
 import uuid
@@ -5764,6 +5764,15 @@ def stay_payment_checkout_page(request: Request, reference: str, msg: str = "", 
         if not p:
             return HTMLResponse(f"{get_navbar(request)}<h2 style='text-align:center; padding:50px;'>Hifadhi haikupatikana.</h2>{FOOTER}", status_code=404)
 
+        # Vuta taarifa za Lipa Namba / Akaunti ya Mwenye Nyumba (kutoka Product au Author)
+        prod_row = session.execute(text("SELECT product_id FROM purchase WHERE id = :id"), {"id": p.id}).first()
+        stay_prod = session.get(Product, prod_row[0]) if (prod_row and prod_row[0]) else None
+        landlord = session.get(Author, p.author_id)
+
+        pay_method = (stay_prod.payout_method if (stay_prod and stay_prod.payout_method) else (landlord.payout_method if landlord else "Lipa Namba")) or "Lipa Namba"
+        pay_acc = (stay_prod.payout_account if (stay_prod and stay_prod.payout_account) else (landlord.payout_account if landlord else "-")) or "-"
+        pay_name = (stay_prod.payout_account_name if (stay_prod and stay_prod.payout_account_name) else (landlord.payout_account_name if landlord else (landlord.fullname if landlord else "Mwenye Nyumba"))) or "Mwenye Nyumba"
+
         total_cost = float(p.total_price or p.amount_paid or 0)
         paid_so_far = float(p.amount_paid or 0)
         balance = max(0.0, total_cost - paid_so_far)
@@ -5777,6 +5786,22 @@ def stay_payment_checkout_page(request: Request, reference: str, msg: str = "", 
         elif err:
             alert_box = f'<div style="background:#fee2e2; border:1px solid #fca5a5; color:#991b1b; padding:12px 16px; border-radius:10px; margin-bottom:16px; font-weight:bold;">⚠️ {err}</div>'
 
+        landlord_box = f"""
+        <div style="background:#f0f7ff; border:1.5px solid #3b82f6; padding:14px 16px; border-radius:12px; margin-bottom:16px;">
+            <div style="font-size:11.5px; font-weight:800; color:#1d4ed8; text-transform:uppercase; letter-spacing:0.5px;">🏦 Akaunti / Lipa Namba ya Mwenye Nyumba (Mpokeaji)</div>
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:6px;">
+                <div>
+                    <div style="font-size:13px; color:#334155;">Njia: <strong>{pay_method}</strong></div>
+                    <div style="font-size:18px; font-weight:900; color:#0f172a; letter-spacing:0.5px;">Namba / Akaunti: <span style="color:#16a34a;">{pay_acc}</span></div>
+                </div>
+                <div style="text-align:right;">
+                    <div style="font-size:12px; color:#64748b;">Jina la Mwenye Nyumba:</div>
+                    <strong style="font-size:15px; color:#0f172a;">{pay_name}</strong>
+                </div>
+            </div>
+        </div>
+        """
+
         if balance <= 0 or p.status == "paid":
             action_section = f"""
             <div style="background:#dcfce7; border:2px solid #22c55e; padding:22px; border-radius:12px; text-align:center;">
@@ -5787,20 +5812,21 @@ def stay_payment_checkout_page(request: Request, reference: str, msg: str = "", 
             """
         else:
             action_section = f"""
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:16px; margin-top:16px;">
+            {landlord_box}
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:16px; margin-top:12px;">
                 <!-- CHAGUO 1: LIPA KIASI CHOTE -->
                 <form action="/stays/pay/{p.reference}/charge" method="POST" style="background:#f0fdf4; border:2px solid #16a34a; padding:18px; border-radius:12px; display:flex; flex-direction:column; justify-content:space-between;">
                     <div>
                         <span style="background:#16a34a; color:white; padding:3px 10px; border-radius:20px; font-size:11px; font-weight:bold;">CHAGUO LA 1 • KAMILI</span>
                         <h3 style="margin:10px 0 6px; color:#14532d;">💳 Lipa Kiasi Chote</h3>
-                        <p style="font-size:13px; color:#166534; margin:0 0 12px;">Kamilisha malipo yote mara moja upate uthibitisho wa chumba papo hapo.</p>
+                        <p style="font-size:13px; color:#166534; margin:0 0 12px;">Kamilisha malipo yote mara moja kwenda akaunti ya mwenye nyumba upate uthibitisho papo hapo.</p>
                         <div style="font-size:20px; font-weight:900; color:#15803d; margin-bottom:12px;">TZS {balance:,.0f}</div>
                     </div>
                     <div>
                         <input type="hidden" name="pay_mode" value="full">
                         <input type="hidden" name="pay_amount" value="{int(balance)}">
-                        <label style="font-size:11.5px; font-weight:bold;">Namba ya Simu ya Kulipia:</label>
-                        <input type="tel" name="phone_number" value="{p.phone_number or ''}" required style="width:100%; padding:10px; border:1px solid #86efac; border-radius:8px; margin:4px 0 10px; font-weight:bold; box-sizing:border-box;">
+                        <label style="font-size:11.5px; font-weight:bold; color:#14532d;">Namba Yako ya Simu Itakayokatwa Pesa:</label>
+                        <input type="tel" name="phone_number" value="{p.phone_number or ''}" placeholder="07..." required style="width:100%; padding:10px; border:1px solid #86efac; border-radius:8px; margin:4px 0 10px; font-weight:bold; box-sizing:border-box;">
                         <button type="submit" style="width:100%; background:#16a34a; color:white; border:none; padding:12px; border-radius:8px; font-weight:bold; font-size:14.5px; cursor:pointer;">
                             📲 Lipa Kiasi Chote Sasa
                         </button>
@@ -5812,14 +5838,14 @@ def stay_payment_checkout_page(request: Request, reference: str, msg: str = "", 
                     <div>
                         <span style="background:#f59e0b; color:#0f172a; padding:3px 10px; border-radius:20px; font-size:11px; font-weight:bold;">CHAGUO LA 2 • AWAMU</span>
                         <h3 style="margin:10px 0 6px; color:#78350f;">🎯 Lipa Polepole</h3>
-                        <p style="font-size:13px; color:#92400e; margin:0 0 10px;">Anza na kianzio au lipa kidogo kidogo mpaka salio liishe kabla ya tarehe ya kuingia ({p.check_in_date}).</p>
+                        <p style="font-size:13px; color:#92400e; margin:0 0 10px;">Anza na kianzio au lipa kidogo kidogo kwenda akaunti ya mwenye nyumba kabla ya {p.check_in_date}.</p>
                     </div>
                     <div>
                         <input type="hidden" name="pay_mode" value="installment">
-                        <label style="font-size:11.5px; font-weight:bold;">Kiasi Unacholipa Sasa (TZS):</label>
+                        <label style="font-size:11.5px; font-weight:bold; color:#78350f;">Kiasi Unacholipa Sasa (TZS):</label>
                         <input type="number" name="pay_amount" value="{int(suggested_installment)}" min="5000" max="{int(balance)}" step="1000" required style="width:100%; padding:10px; border:1px solid #fcd34d; border-radius:8px; margin:4px 0 8px; font-weight:bold; font-size:15px; box-sizing:border-box;">
-                        <label style="font-size:11.5px; font-weight:bold;">Namba ya Simu ya Kulipia:</label>
-                        <input type="tel" name="phone_number" value="{p.phone_number or ''}" required style="width:100%; padding:10px; border:1px solid #fcd34d; border-radius:8px; margin:4px 0 10px; font-weight:bold; box-sizing:border-box;">
+                        <label style="font-size:11.5px; font-weight:bold; color:#78350f;">Namba Yako ya Simu Itakayokatwa Pesa:</label>
+                        <input type="tel" name="phone_number" value="{p.phone_number or ''}" placeholder="07..." required style="width:100%; padding:10px; border:1px solid #fcd34d; border-radius:8px; margin:4px 0 10px; font-weight:bold; box-sizing:border-box;">
                         <button type="submit" style="width:100%; background:#f59e0b; color:#0f172a; border:none; padding:12px; border-radius:8px; font-weight:900; font-size:14.5px; cursor:pointer;">
                             🎯 Lipa Polepole Sasa
                         </button>
@@ -5828,7 +5854,7 @@ def stay_payment_checkout_page(request: Request, reference: str, msg: str = "", 
             </div>
 
             <div style="margin-top:18px; text-align:center; background:#f8fafc; padding:14px; border-radius:10px; border:1px solid #e2e8f0;">
-                <p style="margin:0 0 8px; font-size:13px; color:#475569;">Umeshaweka PIN kwenye simu yako? Bonyeza hapa chini kuthibitisha muamala:</p>
+                <p style="margin:0 0 8px; font-size:13px; color:#475569;">Umeshaweka PIN kwenye simu yako au kulipa kwenye <strong>{pay_acc}</strong>? Thibitisha hapa:</p>
                 <form action="/stays/pay/{p.reference}/confirm" method="POST" style="margin:0;">
                     <button type="submit" style="background:#2c3e50; color:#f1c40f; border:none; padding:10px 20px; border-radius:8px; font-weight:bold; cursor:pointer; font-size:13.5px;">
                         🔄 Nimelipa — Hakiki Malipo Yangu
@@ -5843,7 +5869,7 @@ def stay_payment_checkout_page(request: Request, reference: str, msg: str = "", 
     <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Malipo ya Chumba ({p.reference}) — Gophigo</title></head>
     <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
         {get_navbar(request)}
-        <div style="max-width:720px; margin:30px auto; padding:0 15px;">
+        <div style="max-width:740px; margin:30px auto; padding:0 15px;">
             {alert_box}
             <div style="background:white; padding:24px; border-radius:14px; box-shadow:0 3px 14px rgba(0,0,0,0.08);">
                 <span style="background:#2c3e50; color:#f1c40f; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;">KUMBUKUMBU: {p.reference}</span>
@@ -5865,7 +5891,6 @@ def stay_payment_checkout_page(request: Request, reference: str, msg: str = "", 
     </body>
     </html>
     """
-
 
 @app.post("/stays/pay/{reference}/charge")
 def trigger_stay_payment_charge(
