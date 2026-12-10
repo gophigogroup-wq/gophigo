@@ -5,7 +5,7 @@ from models import Author, HotelRoom, Product
 import base64 
 import uuid
 from io import BytesIO       
-import os 
+import os  
 import cloudinary   
 import cloudinary.uploader   
 import qrcode 
@@ -321,19 +321,24 @@ def get_navbar(request: Request) -> str:
                 partner_slug = author.author_reg_no or str(author.id)
 
         links += f'<a href="/author/dashboard" style="color: #3498db; font-weight: bold; {link_style}">Dashboard</a>'
-        links += f'<a href="/author/buses" style="color: #e74c3c; font-weight: bold; {link_style}">🚌 Mabasi</a>'
-        links += f'<a href="/author/lipapolepole" style="color: #f1c40f; font-weight: bold; {link_style}">🎯 Malengo Makubwa</a>'
         links += f'<a href="/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💰 Wallet</a>'
-        links += f'<a href="/promotions" style="color: #9b59b6; font-weight: bold; {link_style}">🎟️ Promos</a>'
-        links += f'<a href="/analytics" style="color: #00cec9; font-weight: bold; {link_style}">📊 Analytics</a>'
-        links += f'<a href="/author/restaurants" style="color: #e67e22; font-weight: bold; {link_style}">🍽️ Mgahawa</a>'
-        links += f'<a href="/author/halls" style="color: #9b59b6; font-weight: bold; {link_style}">🏛️ Kumbi</a>'
-        links += f'<a href="/author/fun" style="color: #00a8ff; font-weight: bold; {link_style}">🎡 Burudani</a>'
-        links += f'<a href="/author/stays" style="color: #2ecc71; font-weight: bold; {link_style}">🏨 Hotel/Apt</a>'
+        links += f"""
+        <select onchange="if(this.value) window.location.href=this.value;" style="background:#1a252f; color:#2ecc71; border:1px solid #2ecc71; border-radius:6px; padding:4px 8px; font-weight:bold; font-size:12.5px; cursor:pointer;">
+            <option value="">🏨 Hotel, Food &amp; Halls ▾</option>
+            <option value="/author/stays">🏨 Hotels &amp; Apartments</option>
+            <option value="/author/restaurants">🍽️ Restaurants &amp; Delivery</option>
+            <option value="/author/halls">🏛️ Event Halls &amp; Walk-in</option>
+        </select>
+        <select onchange="if(this.value) window.location.href=this.value;" style="background:#1a252f; color:#f1c40f; border:1px solid #f1c40f; border-radius:6px; padding:4px 8px; font-weight:bold; font-size:12.5px; cursor:pointer;">
+            <option value="">🎫 Tickets &amp; Travel ▾</option>
+            <option value="/author/buses">🚌 Mabasi &amp; Seat Sync</option>
+            <option value="/author/fun">🎡 Fun, Pools &amp; Kids Park</option>
+            <option value="/author/lipapolepole">🎯 LipaPolepole Goals</option>
+        </select>
+        """
         if partner_slug:
             links += f'<a href="/partner/{partner_slug}" style="color: #1abc9c; font-weight: bold; {link_style}">🏪 My Store</a>'
-        links += f'<a href="/logout" style="color: #e74c3c; {link_style}">Logout</a>'
-        
+        links += f'<a href="/logout" style="color: #e74c3c; {link_style}">Logout</a>'       
     elif c:   
         links += f'<a href="/my-library" style="color: #2ecc71; font-weight: bold; {link_style}">My Library</a>'
         links += f'<a href="/payouts" style="color: #f1c40f; font-weight: bold; {link_style}">💸 Affiliate</a>'
@@ -343,14 +348,19 @@ def get_navbar(request: Request) -> str:
         links += f'<a href="/employee-dashboard" style="color: #f39c12; font-weight: bold; {link_style}">Staff Dashboard</a>'
         links += f'<a href="/employee-logout" style="color: #e74c3c; {link_style}">Logout</a>'
     elif ad:
-     links += f'<a href="/admin" style="color: #e74c3c; font-weight: bold; {link_style}">Admin Dashboard</a>'
-     links += f'<a href="/admin/venues" style="color: #9b59b6; font-weight: bold; {link_style}">🏛️ Halls/Fun</a>'   
-     links += f'<a href="/admin/stays" style="color: #3498db; font-weight: bold; {link_style}">🏨 Hotel/Apt</a>'
-     links += f'<a href="/admin/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Payouts</a>'
-     links += f'<a href="/admin/analytics" style="color: #00cec9; font-weight: bold; {link_style}">📈 Reports</a>'
-     links += f'<a href="/admin/lipapolepole" style="color: #f39c12; font-weight: bold; {link_style}">🎯 LipaPolepole</a>'
-     links += f'<a href="/admin-logout" style="color: #e74c3c; {link_style}">Logout</a>'
-     links += f'<a href="/admin/restaurants" style="color: #e67e22; font-weight: bold; {link_style}">🍽️ Restaurants</a>'
+        links += f'<a href="/admin" style="color: #e74c3c; font-weight: bold; {link_style}">Admin Home</a>'
+        links += f"""
+        <select onchange="if(this.value) window.location.href=this.value;" style="background:#1a252f; color:#f1c40f; border:1px solid #f1c40f; border-radius:6px; padding:4px 8px; font-weight:bold; font-size:12.5px; cursor:pointer;">
+            <option value="">🏢 Approve Services ▾</option>
+            <option value="/admin/stays">🏨 Hotels &amp; Apartments</option>
+            <option value="/admin/restaurants">🍽️ Restaurants</option>
+            <option value="/admin/venues">🏛️ Halls, Fun &amp; Buses</option>
+            <option value="/admin/lipapolepole">🎯 LipaPolepole</option>
+        </select>
+        """
+        links += f'<a href="/admin/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Payouts</a>'
+        links += f'<a href="/admin/reports" style="color: #3498db; font-weight: bold; {link_style}">📊 Reports</a>'
+        links += f'<a href="/admin-logout" style="color: #95a5a6; {link_style}">Logout</a>' 
     else:
         links += f'<a href="/author-portal" style="color: white; {link_style}">Author Portal</a>'
         links += f'<a href="/customer-login" style="color: white; {link_style}">Customer Login</a>'
