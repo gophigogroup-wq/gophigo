@@ -44,6 +44,7 @@ from sqlmodel import Session, select
 from models import (
     Author,
     AvailabilityBlock,
+    BusSeatHold,
     Customer,
     FunTicketTier,
     HotelRoom,
@@ -1591,7 +1592,7 @@ def author_lipapolepole_create(
                 folder="gophigo_lipapolepole",
                 resource_type="image",
             )
-            final_cover_url = up.get("secure_url")
+            final_cover_url = up.get("secure_url") 
 
         ev = LipaPolepoleEvent(
             organizer_id=author.id,
@@ -5707,7 +5708,16 @@ async def submit_stay_booking(request: Request, product_id: int):
         cust = session.exec(select(Customer).where(Customer.email == cust_email)).first() if cust_email else None
         if not cust:
             cust = session.exec(select(Customer)).first()
-        valid_cust_id = cust.id if cust else 1
+        if not cust:
+            cust = Customer(
+                fullname=customer_name,
+                email=f"guest_{uuid.uuid4().hex[:6]}@gophigo.co.tz",
+                password="guest_checkout_only",
+            )
+            session.add(cust)
+            session.commit()
+            session.refresh(cust)
+        valid_cust_id = cust.id
 
         fee = round(total * 0.10, 2)
         share = round(total - fee, 2)
