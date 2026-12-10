@@ -1,7 +1,18 @@
 from datetime import datetime, timezone
 from typing import Optional
 from sqlmodel import SQLModel, Field
-
+from models import (
+    Author,
+    AvailabilityBlock,
+    BusSeatHold,
+    Customer,
+    FunTicketTier,
+    HotelRoom,
+    Product,
+    Purchase,
+    RestaurantMenuItem,
+    Review,
+)
 
 class Author(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -234,6 +245,15 @@ class VipBid(SQLModel, table=True):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 class RestaurantMenuItem(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
+
+class BusSeatHold(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    product_id: int = Field(index=True)
+    travel_date: str = Field(index=True)
+    seat_number: str
+    source: str = Field(default="walk_in")
+    passenger_name: Optional[str] = Field(default=None)
+    purchase_ref: Optional[str] = Field(default=None)
     product_id: int = Field(index=True)
     item_name: str
     category_tag: str = Field(default="Main Dish")
