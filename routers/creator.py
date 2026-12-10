@@ -4,7 +4,7 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, select
-
+ 
 from database import engine
 from models import Author, Customer, Product, ProductTrack, Purchase
 from security import get_signed_cookie, hash_password, set_signed_cookie
@@ -37,188 +37,185 @@ def author_portal(request: Request):
 
 @router.get("/register", response_class=HTMLResponse)
 def register_page(request: Request):
-    get_navbar, FOOTER, TZ_REGIONS_DISTRICTS = _shared_ui()
+    get_navbar, FOOTER, _ = _shared_ui()
     author_email = get_signed_cookie(request, "author_email")
-    is_logged_in = False
-    author_name = ""
-    author_email_val = ""
-
     if author_email:
         with Session(engine) as session:
             author = session.exec(select(Author).where(Author.email == author_email)).first()
             if author:
-                is_logged_in = True
-                author_name = author.fullname
-                author_email_val = author.email
+                return RedirectResponse(url="/author-dashboard", status_code=303)
 
-    return templates.TemplateResponse(
-        request=request,
-        name="auth/register.html",
-        context={
-            "navbar": get_navbar(request),
-            "footer": FOOTER,
-            "is_logged_in": is_logged_in,
-            "author_name": author_name,
-            "author_email_val": author_email_val,
-            "regions": sorted(TZ_REGIONS_DISTRICTS.keys()),
-            "regions_districts": TZ_REGIONS_DISTRICTS,
-        },
+    return HTMLResponse(
+        content=f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <title>Partner &amp; Creator Registration — Gophigo</title>
+            <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+        </head>
+        <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
+            {get_navbar(request)}
+            <div style="padding:35px 15px;">
+                <div style="max-width:520px; margin:auto; background:white; padding:28px; border-radius:14px; box-shadow:0 4px 16px rgba(0,0,0,0.08);">
+                    <span style="background:#dcfce7; color:#166534; padding:4px 12px; border-radius:20px; font-size:11.5px; font-weight:bold;">
+                        PARTNER &amp; CREATOR ACCOUNT
+                    </span>
+                    <h2 style="margin:10px 0 4px; color:#2c3e50;">Create Your Partner Account</h2>
+                    <p style="color:#7f8c8d; font-size:13px; margin:0 0 18px;">
+                        Register once. Once inside your dashboard, you can list Books, Media, Hotels, Restaurants, Event Halls, Buses, or Fun Parks.
+                    </p>
+
+                    <form action="/register" method="POST" enctype="multipart/form-data" style="display:grid; gap:12px;">
+                        <div>
+                            <label style="font-size:12.5px; font-weight:bold;">Full Legal Name / Business Name *</label>
+                            <input type="text" name="fullname" required placeholder="e.g. Gophigo Group Company Limited" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
+                        </div>
+                        <div>
+                            <label style="font-size:12.5px; font-weight:bold;">Email Address *</label>
+                            <input type="email" name="email" required placeholder="partner@example.com" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
+                        </div>
+                        <div>
+                            <label style="font-size:12.5px; font-weight:bold;">Mobile Money / Phone Number (e.g. 0712...) *</label>
+                            <input type="tel" name="phone_number" required placeholder="0712345678" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
+                        </div>
+                        <div>
+                            <label style="font-size:12.5px; font-weight:bold;">Create Password *</label>
+                            <input type="password" name="password" required minlength="6" placeholder="Minimum 6 characters" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
+                        </div>
+
+                        <hr style="border:none; border-top:1px solid #e2e8f0; margin:6px 0;">
+                        <strong style="font-size:13.5px; color:#2c3e50;">Partner Verification (KYC)</strong>
+
+                        <div>
+                            <label style="font-size:12.5px; font-weight:bold;">NIDA National ID Number (20 digits) *</label>
+                            <input type="text" name="nida_number" required placeholder="19900101..." style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
+                        </div>
+                        <div>
+                            <label style="font-size:12.5px; font-weight:bold;">Upload NIDA ID / Passport *</label>
+                            <input type="file" name="nida_doc" accept="image/*,.pdf" required style="width:100%; font-size:13px; margin-top:4px;">
+                        </div>
+                        <div>
+                            <label style="font-size:12.5px; font-weight:bold;">TRA TIN Number (Optional)</label>
+                            <input type="text" name="tin_number" placeholder="123-456-789" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
+                        </div>
+                        <div>
+                            <label style="font-size:12.5px; font-weight:bold;">Upload TIN Certificate (Optional)</label>
+                            <input type="file" name="tin_doc" accept="image/*,.pdf" style="width:100%; font-size:13px; margin-top:4px;">
+                        </div>
+
+                        <label style="font-size:12.5px; color:#334155; display:flex; align-items:flex-start; gap:8px; margin-top:4px;">
+                            <input type="checkbox" name="agree_terms" value="yes" required style="margin-top:3px;">
+                            <span>I confirm that all registration details and KYC documents are authentic and I agree to Gophigo Partner Terms.</span>
+                        </label>
+
+                        <button type="submit" style="background:#27ae60; color:white; border:none; padding:13px; border-radius:8px; font-weight:bold; font-size:15px; cursor:pointer; margin-top:6px;">
+                            🚀 Complete Registration &amp; Open Dashboard
+                        </button>
+                    </form>
+
+                    <p style="text-align:center; margin-top:16px; font-size:13.5px;">
+                        Already have a partner account? <a href="/login" style="color:#3498db; font-weight:bold; text-decoration:none;">Sign In</a>
+                    </p>
+                </div>
+            </div>
+            {FOOTER}
+        </body>
+        </html>
+        """
     )
 
 
 @router.post("/register", response_class=HTMLResponse)
 def process_registration(
     request: Request,
-    fullname: str = Form(None),
-    email: str = Form(None),
-    phone_number: str = Form(None),
-    password: str = Form(None),
-    nida_number: str = Form(None),
+    fullname: str = Form(...),
+    email: str = Form(...),
+    phone_number: str = Form(...),
+    password: str = Form(...),
+    nida_number: str = Form(...),
     tin_number: str = Form(None),
-    nida_doc: UploadFile = File(None),
+    nida_doc: UploadFile = File(...),
     tin_doc: UploadFile = File(None),
-    book_title: str = Form(...),
-    category: str = Form(...),
-    institution: str = Form(None),
-    course_code: str = Form(None),
-    media_type: str = Form(None),
-    cast_or_artist: str = Form(None),
-    duration: str = Form(None),
-    venue_type: str = Form(None),
-    region: str = Form(None),
-    district: str = Form(None),
-    address: str = Form(None),
-    price: float = Form(...),
-    cover: UploadFile = File(...),
-    pdf_file: UploadFile = File(None),
-    trailer_file: UploadFile = File(None),
     agree_terms: str = Form(None),
 ):
     get_navbar, FOOTER, _ = _shared_ui()
     if not agree_terms:
         return HTMLResponse(
-            content=f"{get_navbar(request)}<div style='text-align:center; padding:50px;'><h2>Agreement Required</h2><p>You must agree to the Terms and Conditions and Owner Responsibility Declaration.</p><a href='/register'>Go Back</a></div>{FOOTER}",
+            content=f"{get_navbar(request)}<div style='text-align:center; padding:50px;'><h2>Agreement Required</h2><p>You must agree to the Partner Terms.</p><a href='/register'>Go Back</a></div>{FOOTER}",
             status_code=400,
         )
 
-    author_email = get_signed_cookie(request, "author_email")
-    current_year = datetime.now().year
-    cover_url = cloudinary.uploader.upload(cover.file, folder="gophigo_covers", resource_type="auto").get("secure_url")
-
-    file_url = None
-    if pdf_file and pdf_file.filename:
-        if category == "Media":
-            file_url = cloudinary.uploader.upload(pdf_file.file, folder="gophigo_media", resource_type="video").get("secure_url")
-        else:
-            file_url = cloudinary.uploader.upload(
-                pdf_file.file, folder="gophigo_pdfs", resource_type="raw", access_mode="public"
-            ).get("secure_url")
-
-    trailer_url = None
-    if trailer_file and trailer_file.filename:
-        trailer_url = cloudinary.uploader.upload(
-            trailer_file.file, folder="gophigo_trailers", resource_type="video"
-        ).get("secure_url")
-
-    with Session(engine) as session:
-        total_products = len(session.exec(select(Product)).all())
-        new_book_id = f"GOP-{current_year}-{total_products + 1:04d}"
-
-        if author_email:
-            author = session.exec(select(Author).where(Author.email == author_email)).first()
-            if not author:
-                return HTMLResponse(content="<h1>Error: Author session invalid. Please log in again.</h1>", status_code=400)
-            reg_no_display = author.author_reg_no or f"GOP-AUTH-{current_year}-{author.id:04d}"
-        else:
-            if not phone_number or not nida_number or not (nida_doc and nida_doc.filename):
-                return HTMLResponse(
-                    content=f"{get_navbar(request)}<div style='text-align:center; padding:50px;'><h2>Missing KYC Details</h2><p>Phone number, NIDA number, and NIDA document are mandatory.</p><a href='/register'>Go Back</a></div>{FOOTER}",
-                    status_code=400,
-                )
-
-            existing = session.exec(select(Author).where(Author.email == email)).first()
-            if existing:
-                return HTMLResponse(
-                    content=f"{get_navbar(request)}<div style='text-align:center; padding:50px;'><h2>Email Already Registered</h2><a href='/login'>Login here</a></div>{FOOTER}",
-                    status_code=400,
-                )
-
-            nida_url = cloudinary.uploader.upload(nida_doc.file, folder="gophigo_kyc", resource_type="auto").get("secure_url")
-            tin_url = (
-                cloudinary.uploader.upload(tin_doc.file, folder="gophigo_kyc", resource_type="auto").get("secure_url")
-                if (tin_doc and tin_doc.filename)
-                else None
-            )
-
-            total_authors = len(session.exec(select(Author)).all())
-            reg_no_display = f"GOP-AUTH-{current_year}-{total_authors + 1:04d}"
-
-            author = Author(
-                fullname=fullname,
-                email=email,
-                phone_number=phone_number.strip(),
-                password=hash_password(password),
-                author_reg_no=reg_no_display,
-                nida_number=nida_number.strip(),
-                nida_doc_url=nida_url,
-                tin_number=tin_number.strip() if tin_number else None,
-                tin_doc_url=tin_url,
-                kyc_status="Pending Verification",
-                book_title=book_title,
-                book_format=category,
-                ebook_price=price,
-                cover_image=cover_url,
-                pdf_file=file_url,
-                book_id=new_book_id,
-                membership_status="Pending",
-            )
-            session.add(author)
-            session.commit()
-            session.refresh(author)
-            author_email = email
-
-        product_status = "Approved" if author.kyc_status == "Verified" else "Pending KYC"
-
-        new_product = Product(
-            author_id=author.id,
-            title=book_title,
-            category=category,
-            institution=institution if institution else None,
-            course_code=course_code if course_code else None,
-            media_type=media_type if category == "Media" else None,
-            cast_or_artist=cast_or_artist if category == "Media" else None,
-            duration=duration if category == "Media" else None,
-            trailer_url=trailer_url if category == "Media" else None,
-            venue_type=venue_type if category == "Hotel" else None,
-            region=region if category == "Hotel" else None,
-            district=district if category == "Hotel" else None,
-            address=address if category == "Hotel" else None,
-            price=price,
-            cover_image=cover_url,
-            file_url=file_url,
-            product_code=new_book_id,
-            status=product_status,
+    clean_email = email.strip().lower()
+    if not phone_number or not nida_number or not (nida_doc and nida_doc.filename):
+        return HTMLResponse(
+            content=f"{get_navbar(request)}<div style='text-align:center; padding:50px;'><h2>Missing KYC Details</h2><p>Phone number, NIDA number, and NIDA document are mandatory.</p><a href='/register'>Go Back</a></div>{FOOTER}",
+            status_code=400,
         )
-        session.add(new_product)
-        session.commit()
 
-        success_html = f"""<html><body style="font-family:Poppins, Arial, sans-serif; text-align:center; background:#f4f4f4; margin:0;">
+    current_year = datetime.now().year
+    with Session(engine) as session:
+        existing = session.exec(select(Author).where(Author.email == clean_email)).first()
+        if existing:
+            return HTMLResponse(
+                content=f"{get_navbar(request)}<div style='text-align:center; padding:50px;'><h2>Email Already Registered</h2><p>Please sign in to manage your dashboard.</p><a href='/login'>Login here</a></div>{FOOTER}",
+                status_code=400,
+            )
+
+        nida_url = cloudinary.uploader.upload(nida_doc.file, folder="gophigo_kyc", resource_type="auto").get("secure_url")
+        tin_url = (
+            cloudinary.uploader.upload(tin_doc.file, folder="gophigo_kyc", resource_type="auto").get("secure_url")
+            if (tin_doc and tin_doc.filename)
+            else None
+        )
+
+        total_authors = len(session.exec(select(Author)).all())
+        reg_no_display = f"GOP-AUTH-{current_year}-{total_authors + 1:04d}"
+
+        author = Author(
+            fullname=fullname.strip(),
+            email=clean_email,
+            phone_number=phone_number.strip(),
+            payout_account=phone_number.strip(),
+            payout_account_name=fullname.strip().title(),
+            password=hash_password(password),
+            author_reg_no=reg_no_display,
+            nida_number=nida_number.strip(),
+            nida_doc_url=nida_url,
+            tin_number=tin_number.strip() if tin_number else None,
+            tin_doc_url=tin_url,
+            kyc_status="Pending Verification",
+            book_title="General Partner Account",
+            book_format="Partner",
+            ebook_price=0.0,
+            book_id=f"GOP-{current_year}-{total_authors + 1:04d}",
+            membership_status="Active",
+        )
+        session.add(author)
+        session.commit()
+        session.refresh(author)
+
+        success_html = f"""
+        <html>
+        <head><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+        <body style="font-family:Poppins, Arial, sans-serif; text-align:center; background:#f4f6f9; margin:0;">
             {get_navbar(request)}
-            <div style="text-align:center; padding:45px 30px; background:white; border-radius:10px; max-width:520px; margin:40px auto; box-shadow:0 4px 12px rgba(0,0,0,0.08);">
-                <h1 style="color:#2ecc71; margin-top:0;">Registration Complete!</h1>
-                <p style="margin:8px 0;">Official Creator / Owner Registration Number:</p>
+            <div style="text-align:center; padding:40px 26px; background:white; border-radius:12px; max-width:520px; margin:40px auto; box-shadow:0 4px 12px rgba(0,0,0,0.08);">
+                <h1 style="color:#27ae60; margin-top:0;">🎉 Registration Complete!</h1>
+                <p style="margin:8px 0;">Official Partner Registration Number:</p>
                 <div style="background:#2c3e50; color:#f1c40f; font-size:22px; font-weight:bold; padding:10px 18px; border-radius:6px; display:inline-block; margin-bottom:15px;">{reg_no_display}</div>
-                <p style="color:#e67e22; font-size:14px;"><strong>KYC Status:</strong> {author.kyc_status} (Your item <code>{new_product.title}</code> goes live automatically once KYC is verified.)</p>
+                <p style="color:#475569; font-size:14px;">Your account is now active. Go to your dashboard to add Hotels, Restaurants, Books, Media, Event Halls, Buses, or Fun Parks.</p>
                 <br>
-                <a href="/author-dashboard" style="background:#3498db; color:white; padding:12px 25px; text-decoration:none; border-radius:5px; font-weight:bold;">Go to My Dashboard</a>
+                <a href="/author-dashboard" style="background:#3498db; color:white; padding:13px 26px; text-decoration:none; border-radius:8px; font-weight:bold; display:inline-block;">Open My Dashboard →</a>
             </div>
             {FOOTER}
-        </body></html>"""
+        </body>
+        </html>
+        """
 
     response = HTMLResponse(content=success_html)
-    set_signed_cookie(response, "author_email", author_email)
+    set_signed_cookie(response, "author_email", clean_email)
     return response
-
 
 @router.get("/author-dashboard", response_class=HTMLResponse)
 def author_dashboard(request: Request):
