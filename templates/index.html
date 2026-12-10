@@ -114,7 +114,19 @@
     .modal-box { background: #1a252f; color: white; padding: 20px; border-radius: 12px; max-width: 650px; width: 100%; text-align: center; }
 </style>
 {% endblock %}
-{% set tabs = [
+
+{% block content %}
+<div class="store-header">
+    <h1 style="color: #2c3e50; margin: 0; font-size: 26px;">GOPHIGO STORE</h1>
+    <form action="/" method="GET" class="search-bar">
+        <input type="hidden" name="category" value="{{ category }}">
+        <input type="text" name="search" placeholder="Search books, courses, music, hotels, buses..." value="{{ search or '' }}">
+        <button type="submit">Search</button>
+    </form>
+</div>
+
+<div class="category-tabs">
+    {% set tabs = [
         ("Book", "Books"),
         ("Media", "Movies & Music"),
         ("Hotel", "Hotels & Apt"),
@@ -128,37 +140,16 @@
         ("Newspaper", "News & Articles"),
         ("Religious", "Religious")
     ] %}
-
-{% block content %}
-<div class="store-header">
-    <h1 style="color: #2c3e50; margin: 0; font-size: 26px;">GOPHIGO STORE</h1>
-    <form action="/" method="GET" class="search-bar">
-        <input type="hidden" name="category" value="{{ category }}">
-        <input type="text" name="search" placeholder="Search books, courses, music, hotels..." value="{{ search or '' }}">
-        <button type="submit">Search</button>
-    </form>
-</div>
-
-<div class="category-tabs">
-    {% set tabs = [
-        ("Book", "Books"),
-        ("Media", "Movies & Music"),
-        ("Hotel", "Hotel & Restaurant"),
-        ("Manual", "University Manuals"),
-        ("Law", "Laws & Manuals"),
-        ("Ticket", "Tickets"),
-        ("Newspaper", "News & Articles"),
-        ("Religious", "Religious")
-    ] %}
     {% for val, label in tabs %}
     <a href="/?category={{ val }}" class="cat-btn {{ 'active' if category == val else 'inactive' }}">{{ label }}</a>
     {% endfor %}
     <a href="/lipapolepole" class="cat-btn" style="background: linear-gradient(135deg, #f39c12, #e67e22); color: white; border: none; box-shadow: 0 2px 6px rgba(243,156,18,0.35);">🎯 LipaPolepole</a>
 </div>
-{% if category == "Hotel" %}
+
+{% if category in ["Hotel", "Restaurant", "Hall", "Fun"] %}
 <div style="max-width: 720px; margin: 0 auto 20px auto; background: white; padding: 16px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.06);">
     <form action="/" method="GET" style="display: flex; gap: 10px; flex-wrap: wrap; width: 100%;">
-        <input type="hidden" name="category" value="Hotel">
+        <input type="hidden" name="category" value="{{ category }}">
         <select name="region" onchange="this.form.district.value=''; this.form.submit();" style="flex: 1; min-width: 180px; padding: 10px; border-radius: 6px; border: 1px solid #ccc;">
             <option value="">All 31 Regions (Select Region)</option>
             {% for r in regions %}
@@ -211,7 +202,7 @@
                     <span style="background: #eef2f7; color: #2c3e50; padding: 4px 10px; border-radius: 20px; font-size: 11px; text-align: left;">
                         {{ item.extra_info }}
                     </span>
-{% if item.category in ['Hotel', 'Apartment'] %}
+                    {% if item.category in ['Hotel', 'Apartment'] %}
                         <a href="/stays/{{ item.id }}" class="btn-buy" style="background: #2ecc71;">View Rooms</a>
                     {% elif item.category == 'Restaurant' %}
                         <a href="/restaurant/{{ item.id }}" class="btn-buy" style="background: #e67e22;">Menu &amp; Order</a>
@@ -232,7 +223,7 @@
         {% endfor %}
     {% endif %}
 </div>
-                    
+
 <!-- Media Trailer Preview Modal -->
 <div id="previewModal" class="modal-backdrop" onclick="if(event.target===this) closePreview();">
     <div class="modal-box">
