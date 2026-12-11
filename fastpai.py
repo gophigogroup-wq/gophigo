@@ -6,7 +6,7 @@ import json
 import os  
 import random 
 from typing import Optional   
-import uuid
+import uuid  
 
 import cloudinary
 import cloudinary.uploader
@@ -3200,24 +3200,92 @@ def author_manage_restaurants(request: Request):
     if restaurants:
         menu_section = f"""
         <div style="background:white; padding:22px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px; border-left:4px solid #e67e22;">
-            <h3 style="margin:0 0 8px; color:#2c3e50;">🍲 Ongeza Chakula / Kinywaji Kwenye Menyu</h3>
-            <form action="/author/restaurants/add-menu" method="POST" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px;">
-                <select name="product_id" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                    {rest_options}
-                </select>
-                <input type="text" name="item_name" placeholder="Jina la Chakula (mfano: Pilau Kuku)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                <select name="category_tag" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                    <option value="Main Dish">Chakula Kikuu (Main Dish)</option>
-                    <option value="Nyama & Bites">Nyama Choma / Bites</option>
-                    <option value="Breakfast">Supu / Breakfast</option>
-                    <option value="Drinks">Vinywaji (Juice / Soda)</option>
-                </select>
-                <input type="number" name="price" placeholder="Bei TZS (mfano: 10000)" min="500" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                <button type="submit" style="background:#e67e22; color:white; border:none; padding:10px; border-radius:6px; font-weight:bold; cursor:pointer;">
-                    + Ongeza Kwenye Menyu
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                <div>
+                    <h3 style="margin:0; color:#2c3e50;">🍲 Pakia Menyu Yote ya Mgahawa / Hoteli (Vyakula &amp; Vinywaji)</h3>
+                    <small style="color:#7f8c8d;">Jaza vyakula vingi kwa mpigo mmoja (mistari mitupu itapuuzwa). Bonyeza "+ Ongeza Mstari" kuongeza vingine.</small>
+                </div>
+                <button type="button" onclick="addMenuBuilderRow()" style="background:#2c3e50; color:#f1c40f; border:none; padding:8px 14px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12.5px;">
+                    + Ongeza Mstari Mwingine
+                </button>
+            </div>
+            <form action="/author/restaurants/add-menu" method="POST">
+                <div style="margin-bottom:12px;">
+                    <label style="font-size:12.5px; font-weight:bold;">Chagua Mgahawa / Hoteli:</label>
+                    <select name="product_id" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; margin-top:4px;">
+                        {rest_options}
+                    </select>
+                </div>
+                <div id="menuRowsContainer" style="display:grid; gap:8px; margin-bottom:12px;">
+                    <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
+                        <input type="text" name="item_names" placeholder="1. Jina la Chakula (mfano: Pilau Kuku)" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                        <select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                            <option value="Main Dish">Chakula Kikuu</option>
+                            <option value="Nyama & Bites">Nyama &amp; Bites</option>
+                            <option value="Breakfast">Supu / Breakfast</option>
+                            <option value="Drinks">Vinywaji</option>
+                        </select>
+                        <input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                    </div>
+                    <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
+                        <input type="text" name="item_names" placeholder="2. Jina la Chakula (mfano: Chips Mayai)" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                        <select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                            <option value="Main Dish">Chakula Kikuu</option>
+                            <option value="Nyama & Bites">Nyama &amp; Bites</option>
+                            <option value="Breakfast">Supu / Breakfast</option>
+                            <option value="Drinks">Vinywaji</option>
+                        </select>
+                        <input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                    </div>
+                    <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
+                        <input type="text" name="item_names" placeholder="3. Jina la Chakula (mfano: Mishkaki / Nyama)" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                        <select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                            <option value="Nyama & Bites">Nyama &amp; Bites</option>
+                            <option value="Main Dish">Chakula Kikuu</option>
+                            <option value="Breakfast">Supu / Breakfast</option>
+                            <option value="Drinks">Vinywaji</option>
+                        </select>
+                        <input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                    </div>
+                    <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
+                        <input type="text" name="item_names" placeholder="4. Kinywaji (mfano: Fresh Mango Juice)" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                        <select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                            <option value="Drinks">Vinywaji</option>
+                            <option value="Main Dish">Chakula Kikuu</option>
+                            <option value="Nyama & Bites">Nyama &amp; Bites</option>
+                            <option value="Breakfast">Supu / Breakfast</option>
+                        </select>
+                        <input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                    </div>
+                    <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
+                        <input type="text" name="item_names" placeholder="5. Kinywaji / Ziada (mfano: Maji / Soda)" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                        <select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                            <option value="Drinks">Vinywaji</option>
+                            <option value="Main Dish">Chakula Kikuu</option>
+                            <option value="Nyama & Bites">Nyama &amp; Bites</option>
+                            <option value="Breakfast">Supu / Breakfast</option>
+                        </select>
+                        <input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                    </div>
+                </div>
+                <button type="submit" style="width:100%; background:#e67e22; color:white; border:none; padding:12px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:14.5px;">
+                    💾 Hifadhi Vyakula Vyote Kwenye Menyu
                 </button>
             </form>
         </div>
+        <script>
+        function addMenuBuilderRow() {{
+            const box = document.getElementById('menuRowsContainer');
+            const idx = box.children.length + 1;
+            const row = document.createElement('div');
+            row.style.cssText = 'display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;';
+            row.innerHTML =
+                '<input type="text" name="item_names" placeholder="' + idx + '. Jina la Chakula / Kinywaji" style="padding:9px; border:1px solid #ccc; border-radius:6px;">' +
+                '<select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;"><option value="Main Dish">Chakula Kikuu</option><option value="Nyama & Bites">Nyama &amp; Bites</option><option value="Breakfast">Supu / Breakfast</option><option value="Drinks">Vinywaji</option></select>' +
+                '<input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">';
+            box.appendChild(row);
+        }}
+        </script>
         """
 
     return f"""
@@ -3588,21 +3656,29 @@ def view_restaurant_page(request: Request, product_id: int):
             select(RestaurantMenuItem).where(RestaurantMenuItem.product_id == rest.id, RestaurantMenuItem.is_available == True)
         ).all()
 
-        menu_rows = ""
+        # Panga menyu kwa makundi (Main Dish, Nyama & Bites, Breakfast, Drinks)
+        grouped_menu = {}
         for m in menu_items:
-            menu_rows += f"""
-            <div style="display:flex; justify-content:space-between; align-items:center; padding:12px; border-bottom:1px solid #eee; gap:10px;">
-                <div>
-                    <strong style="font-size:15px; color:#2c3e50;">{m.item_name}</strong>
-                    <span style="background:#fff3e0; color:#e67e22; padding:2px 8px; border-radius:10px; font-size:11px; margin-left:6px;">{m.category_tag}</span>
-                    <div style="color:#27ae60; font-weight:bold; font-size:13.5px;">TZS {m.price:,.0f}</div>
+            tag = m.category_tag or "Main Dish"
+            grouped_menu.setdefault(tag, []).append(m)
+
+        menu_rows = ""
+        for tag, items_in_tag in grouped_menu.items():
+            menu_rows += f'<div style="background:#f8fafc; padding:8px 12px; font-weight:800; font-size:13px; color:#d35400; border-bottom:1px solid #e2e8f0; text-transform:uppercase;">🍽️ {tag}</div>'
+            for m in items_in_tag:
+                menu_rows += f"""
+                <div style="display:flex; justify-content:space-between; align-items:center; padding:12px; border-bottom:1px solid #eee; gap:10px;">
+                    <div>
+                        <strong style="font-size:15px; color:#2c3e50;">{m.item_name}</strong>
+                        <div style="color:#27ae60; font-weight:bold; font-size:14px;">TZS {m.price:,.0f}</div>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:6px;">
+                        <button type="button" onclick="stepMenuQty({m.id}, -1)" style="width:32px; height:32px; border-radius:8px; border:1px solid #cbd5e1; background:#f1f5f9; font-weight:900; font-size:16px; cursor:pointer;">−</button>
+                        <input type="number" id="qty_input_{m.id}" name="qty_{m.id}" class="menu-qty-input" data-price="{float(m.price)}" data-name="{m.item_name}" value="0" min="0" max="50" onchange="recalcOrderCart()" style="width:46px; padding:6px 2px; border:1px solid #cbd5e1; border-radius:8px; text-align:center; font-weight:900; font-size:14px;">
+                        <button type="button" onclick="stepMenuQty({m.id}, 1)" style="width:32px; height:32px; border-radius:8px; border:none; background:#27ae60; color:white; font-weight:900; font-size:16px; cursor:pointer;">+</button>
+                    </div>
                 </div>
-                <div style="display:flex; align-items:center; gap:6px;">
-                    <label style="font-size:12px; color:#7f8c8d;">Idadi:</label>
-                    <input type="number" name="qty_{m.id}" value="0" min="0" max="50" style="width:62px; padding:7px; border:1px solid #ccc; border-radius:6px; text-align:center; font-weight:bold;">
-                </div>
-            </div>
-            """
+                """
 
         wa_digits = _normalize_tz_phone(r_phone)
 
@@ -3619,7 +3695,7 @@ def view_restaurant_page(request: Request, product_id: int):
             <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                     <div>
-                        <span style="background:#d35400; color:white; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;">🍽️ RESTAURANT</span>
+                        <span style="background:#d35400; color:white; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;">🍽️ RESTAURANT MENU</span>
                         <h1 style="margin:8px 0 4px; font-size:24px;">{rest.title}</h1>
                         <p style="margin:0; color:#7f8c8d; font-size:14px;">📍 {rest.district or ''}, {rest.region or ''}</p>
                     </div>
@@ -3658,7 +3734,7 @@ def view_restaurant_page(request: Request, product_id: int):
                         </button>
                     </div>
                     <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px;">
-                        <select id="vehicleSelect" name="vehicle_type" onchange="recalcFareOnly()" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        <select id="vehicleSelect" name="vehicle_type" onchange="recalcOrderCart()" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
                             <option value="Bodaboda">🏍️ Bodaboda (Sahani 1-4)</option>
                             <option value="Bajaji">🛺 Bajaji (Mzigo wa Kati)</option>
                             <option value="Daladala">🚐 Daladala / Van (Oda Kubwa)</option>
@@ -3671,9 +3747,22 @@ def view_restaurant_page(request: Request, product_id: int):
                     </div>
                 </div>
 
-                <h3>2. Chagua Vyakula Kwenye Menyu</h3>
-                <div style="border:1px solid #eee; border-radius:8px; margin-bottom:18px;">
+                <h3>2. Chagua Vyakula &amp; Vinywaji (Bonyeza + Kuongeza Kwenye Kikapu)</h3>
+                <div style="border:1px solid #e2e8f0; border-radius:10px; overflow:hidden; margin-bottom:18px;">
                     {menu_rows or '<p style="padding:15px; color:#7f8c8d;">Hakuna menyu iliyowekwa bado.</p>'}
+                </div>
+
+                <!-- KIKAPU CHA MOJA KWA MOJA (LIVE CART SUMMARY) -->
+                <div style="background:#f0fdf4; border:2px solid #16a34a; padding:16px; border-radius:12px; margin-bottom:18px;">
+                    <div style="font-size:12px; font-weight:800; color:#166534; text-transform:uppercase; margin-bottom:6px;">🛒 Kikapu Chako (Muhtasari wa Oda)</div>
+                    <div id="cartItemsList" style="font-size:13px; color:#334155; margin-bottom:10px;">Bado hujachagua chakula chochote. Bonyeza <strong>+</strong> hapo juu.</div>
+                    <div style="display:flex; justify-content:space-between; font-size:13.5px; border-top:1px dashed #86efac; padding-top:8px;">
+                        <span>Jumla ya Vyakula: <strong id="foodSubtotalTxt">TZS 0</strong></span>
+                        <span>Nauli ya Usafiri: <strong id="deliveryFeeTxt">TZS 2,000</strong></span>
+                    </div>
+                    <div style="font-size:20px; font-weight:900; color:#15803d; margin-top:8px; text-align:right;">
+                        JUMLA KUU: <span id="grandTotalTxt">TZS 2,000</span>
+                    </div>
                 </div>
 
                 <h3>3. Taarifa Zako &amp; Malipo</h3>
@@ -3688,8 +3777,8 @@ def view_restaurant_page(request: Request, product_id: int):
                     <div><label style="font-size:12px;">Idadi ya Wageni:</label><input type="number" name="guests" value="2" min="1" style="width:100%; padding:9px; border:1px solid #ccc; border-radius:6px;"></div>
                 </div>
 
-                <button type="submit" style="width:100%; background:#27ae60; color:white; border:none; padding:14px; border-radius:8px; font-weight:bold; font-size:16px; cursor:pointer;">
-                    📲 Lipia Oda Yangu Sasa (M-Pesa / Mixx / Airtel)
+                <button type="submit" id="buyOrderBtn" style="width:100%; background:#16a34a; color:white; border:none; padding:15px; border-radius:10px; font-weight:900; font-size:16px; cursor:pointer;">
+                    🛒 Buy &amp; Place Order (TZS 2,000)
                 </button>
             </form>
         </div>
@@ -3697,8 +3786,18 @@ def view_restaurant_page(request: Request, product_id: int):
         <script>
         const REST_LAT = {r_lat};
         const REST_LNG = {r_lng};
+        let currentMode = 'Delivery';
 
-        function recalcFareOnly() {{
+        function stepMenuQty(itemId, delta) {{
+            const inp = document.getElementById('qty_input_' + itemId);
+            if (!inp) return;
+            const cur = parseInt(inp.value || '0', 10);
+            inp.value = Math.max(0, Math.min(50, cur + delta));
+            recalcOrderCart();
+        }}
+
+        function getCurrentDeliveryFare() {{
+            if (currentMode !== 'Delivery') return 0;
             const km = parseFloat(document.getElementById('distKmInput').value || '2.0');
             const v = document.getElementById('vehicleSelect').value;
             let base = 2000, perKm = 800;
@@ -3708,6 +3807,33 @@ def view_restaurant_page(request: Request, product_id: int):
             const fare = Math.round((base + extra * perKm) / 500) * 500;
             document.getElementById('farePreviewText').textContent =
                 'Umbali: ' + km.toFixed(1) + ' km • Nauli ya ' + v + ': TZS ' + fare.toLocaleString();
+            return fare;
+        }}
+
+        function recalcOrderCart() {{
+            const inputs = document.querySelectorAll('.menu-qty-input');
+            let foodSum = 0;
+            let pickedHtml = [];
+            inputs.forEach(function(inp) {{
+                const q = parseInt(inp.value || '0', 10);
+                const price = parseFloat(inp.getAttribute('data-price') || '0');
+                const name = inp.getAttribute('data-name') || '';
+                if (q > 0) {{
+                    const sub = q * price;
+                    foodSum += sub;
+                    pickedHtml.push('• <strong>' + name + '</strong> x' + q + ' = TZS ' + sub.toLocaleString());
+                }}
+            }});
+            const fare = getCurrentDeliveryFare();
+            const grand = foodSum + fare;
+
+            document.getElementById('cartItemsList').innerHTML = pickedHtml.length
+                ? pickedHtml.join('<br>')
+                : 'Bado hujachagua chakula chochote. Bonyeza <strong>+</strong> hapo juu.';
+            document.getElementById('foodSubtotalTxt').textContent = 'TZS ' + foodSum.toLocaleString();
+            document.getElementById('deliveryFeeTxt').textContent = 'TZS ' + fare.toLocaleString();
+            document.getElementById('grandTotalTxt').textContent = 'TZS ' + grand.toLocaleString();
+            document.getElementById('buyOrderBtn').textContent = '🛒 Buy & Place Order (TZS ' + grand.toLocaleString() + ')';
         }}
 
         function calcCustomerDistance() {{
@@ -3728,22 +3854,23 @@ def view_restaurant_page(request: Request, product_id: int):
                 const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
                 const roadKm = Math.max(0.5, R * c * 1.25);
                 document.getElementById('distKmInput').value = roadKm.toFixed(2);
-                recalcFareOnly();
+                recalcOrderCart();
             }}, function() {{
                 txt.textContent = '⚠️ Ruhusu GPS ili kupima umbali sahihi (sasa inatumia 2.0 km).';
             }});
         }}
 
         function toggleOrderMode(mode) {{
+            currentMode = mode;
             document.getElementById('deliveryBox').style.display = (mode === 'Delivery') ? 'block' : 'none';
             document.getElementById('tableFields').style.display = (mode === 'Table Booking') ? 'grid' : 'none';
+            recalcOrderCart();
         }}
         </script>
         {FOOTER}
     </body>
     </html>
     """
-
 
 @app.post("/restaurant/{product_id}/order")
 async def submit_restaurant_order(request: Request, product_id: int):
@@ -5977,6 +6104,40 @@ def trigger_stay_payment_charge(
 
 
 @app.api_route("/stays/pay/{reference}/confirm", methods=["GET", "POST"])
+def _auto_split_90_10_payout(session: Session, p: Purchase, paid_chunk: float) -> str:
+    import httpx
+    gophigo_10 = round(paid_chunk * 0.10, 2)
+    landlord_90 = round(paid_chunk - gophigo_10, 2)
+    prod_row = session.execute(text("SELECT product_id FROM purchase WHERE id = :id"), {"id": p.id}).first()
+    stay_prod = session.get(Product, prod_row[0]) if (prod_row and prod_row[0]) else None
+    landlord = session.get(Author, p.author_id)
+    pay_acc = (stay_prod.payout_account if (stay_prod and stay_prod.payout_account) else (landlord.payout_account if landlord else "")) or ""
+    pay_name = (stay_prod.payout_account_name if (stay_prod and stay_prod.payout_account_name) else (landlord.payout_account_name if landlord else "Partner")) or "Partner"
+    pay_method = (stay_prod.payout_method if (stay_prod and stay_prod.payout_method) else (landlord.payout_method if landlord else "")) or ""
+    snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
+    norm_dest = _normalize_tz_phone(pay_acc)
+    if snippe_key and norm_dest and len(norm_dest) == 12 and "lipa namba" not in pay_method.lower() and "benki" not in pay_method.lower():
+        try:
+            r = httpx.post(
+                "https://api.snippe.sh/v1/payouts/send",
+                json={
+                    "amount": int(landlord_90),
+                    "channel": "mobile",
+                    "recipient_phone": norm_dest,
+                    "recipient_name": pay_name,
+                    "narration": f"Gophigo 90% Payout {p.reference}",
+                    "idempotency_key": f"SPLIT-{p.reference}-{uuid.uuid4().hex[:6]}",
+                },
+                headers={"Authorization": f"Bearer {snippe_key}", "Content-Type": "application/json"},
+                timeout=15.0,
+            )
+            if r.status_code in (200, 201):
+                p.payout_status = "paid_out_90_10"
+                return f"90% (TZS {landlord_90:,.0f}) imetumwa papo hapo kwa {pay_name}."
+        except Exception as e:
+            print("Auto 90/10 payout note:", e)
+    p.payout_status = "split_90_10_queued"
+    return f"Mgao wa 90% (TZS {landlord_90:,.0f}) na 10% (TZS {gophigo_10:,.0f}) umerekodiwa."
 def confirm_stay_payment_step(reference: str):
     from urllib.parse import quote
     import httpx
@@ -6049,3 +6210,40 @@ def confirm_stay_payment_step(reference: str):
             f"<div style='max-width:600px; margin:40px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'><h3>Hitilafu Wakati wa Kuhakiki:</h3><pre>{exc}</pre></div>",
             status_code=500,
         )
+@app.post("/author/restaurants/add-menu")
+async def author_add_restaurant_menu_item(request: Request):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/restaurants", status_code=303)
+
+    form = await request.form()
+    product_id = int(form.get("product_id") or 0)
+    names = form.getlist("item_names")
+    tags = form.getlist("category_tags")
+    prices = form.getlist("prices")
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        rest = session.get(Product, product_id)
+        if author and rest and rest.author_id == author.id:
+            for idx, raw_name in enumerate(names):
+                clean_name = str(raw_name or "").strip()
+                raw_price = str(prices[idx] if idx < len(prices) else "").strip()
+                tag_val = str(tags[idx] if idx < len(tags) else "Main Dish").strip()
+                if clean_name and raw_price:
+                    try:
+                        p_val = float(raw_price)
+                        if p_val > 0:
+                            session.add(
+                                RestaurantMenuItem(
+                                    product_id=rest.id,
+                                    item_name=clean_name,
+                                    category_tag=tag_val or "Main Dish",
+                                    price=p_val,
+                                )
+                            )
+                    except ValueError:
+                        continue
+            session.commit()
+
+    return RedirectResponse(url="/author/restaurants", status_code=303)
