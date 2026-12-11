@@ -3482,128 +3482,6 @@ def author_manage_restaurants(request: Request):
     </html>
     """
 
-
-@app.post("/author/restaurants/add")
-async def author_add_restaurant(
-    request: Request,
-    title: str = Form(...),
-    region_code: str = Form(...),
-    district: str = Form(""),
-    contact_phone: str = Form(""),
-    first_dish: str = Form(...),
-    starting_price: float = Form(...),
-    latitude: str = Form(""),
-    longitude: str = Form(""),
-    payout_method: str = Form(...),
-    payout_account: str = Form(...),
-    payout_account_name: str = Form(...),
-    photos: list[UploadFile] = File(...),
-):
-    author_email = get_signed_cookie(request, "author_email")
-    if not author_email:
-        return RedirectResponse(url="/login?next=/author/restaurants", status_code=303)
-
-    valid_photos = [p for p in photos if p.filename]
-    if len(valid_photos) < 3:
-        return HTMLResponse(
-            "<script>alert('Tafadhali pakia picha zisizopungua 3 za mgahawa na vyakula!'); window.history.back();</script>",
-            status_code=400,
-        )
-
-    uploaded_urls: list[str] = []
-    for photo in valid_photos[:8]:
-        up = cloudinary.uploader.upload(photo.file, folder="gophigo_restaurants", resource_type="image")
-        if up.get("secure_url"):
-            uploaded_urls.append(up["secure_url"])
-
-    if len(uploaded_urls) < 3:
-        return HTMLResponse(
-            "<script>alert('Imeshindwa kupakia angalau picha 3. Jaribu tena.'); window.history.back();</script>",
-            status_code=500,
-        )
-
-    region_names = {"DAR": "Dar es Salaam", "MWZ": "Mwanza", "ARU": "Arusha", "ZNZ": "Zanzibar", "KIG": "Kigoma"}
-
-    with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == author_email)).first()
-        if not author:
-            return RedirectResponse(url="/login?next=/author/restaurants", status_code=303)
-
-        author.payout_method = payout_method.strip()
-        author.payout_account = payout_account.strip()
-        author.payout_account_name = payout_account_name.strip().title()
-        session.add(author)
-
-        rest = Product(
-            author_id=author.id,
-            title=title.strip(),
-            ussd_short_name=title.strip()[:14],
-            category="Restaurant",
-            price=starting_price,
-            cover_image=uploaded_urls[0],
-            gallery_images=json.dumps(uploaded_urls),
-            region=region_names.get(region_code, region_code),
-            region_code=region_code,
-            district=district.strip().title(),
-            payout_method=payout_method.strip(),
-            payout_account=payout_account.strip(),
-            payout_account_name=payout_account_name.strip().title(),
-            product_code=f"REST-{uuid.uuid4().hex[:6].upper()}",
-            status="Pending Review",
-        )
-        session.add(rest)
-        session.commit()
-        session.refresh(rest)
-
-        lat_val = float(latitude) if latitude.strip() else None
-        lng_val = float(longitude) if longitude.strip() else None
-        session.execute(
-            text("UPDATE product SET latitude = :lat, longitude = :lng, contact_phone = :cp WHERE id = :pid"),
-            {"lat": lat_val, "lng": lng_val, "cp": contact_phone.strip() or payout_account.strip(), "pid": rest.id},
-        )
-
-        session.add(
-            RestaurantMenuItem(
-                product_id=rest.id,
-                item_name=first_dish.strip(),
-                category_tag="Main Dish",
-                price=float(starting_price),
-            )
-        )
-        session.commit()
-
-    return RedirectResponse(url="/author/restaurants", status_code=303)
-
-
-@app.post("/author/restaurants/add-menu")
-def author_add_restaurant_menu_item(
-    request: Request,
-    product_id: int = Form(...),
-    item_name: str = Form(...),
-    category_tag: str = Form("Main Dish"),
-    price: float = Form(...),
-):
-    author_email = get_signed_cookie(request, "author_email")
-    if not author_email:
-        return RedirectResponse(url="/login?next=/author/restaurants", status_code=303)
-
-    with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == author_email)).first()
-        rest = session.get(Product, product_id)
-        if author and rest and rest.author_id == author.id:
-            session.add(
-                RestaurantMenuItem(
-                    product_id=rest.id,
-                    item_name=item_name.strip(),
-                    category_tag=category_tag.strip(),
-                    price=float(price),
-                )
-            )
-            session.commit()
-
-    return RedirectResponse(url="/author/restaurants", status_code=303)
-
-
 @app.post("/author/restaurants/dispatch/{purchase_id}")
 def dispatch_restaurant_rider(
     request: Request,
@@ -6102,8 +5980,6 @@ def trigger_stay_payment_charge(
             status_code=500,
         )
 
-
-@app.api_route("/stays/pay/{reference}/confirm", methods=["GET", "POST"])
 def _auto_split_90_10_payout(session: Session, p: Purchase, paid_chunk: float) -> str:
     import httpx
     gophigo_10 = round(paid_chunk * 0.10, 2)
