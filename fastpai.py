@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json
 import os  
-import random 
+import random  
 from typing import Optional   
 import uuid  
 
@@ -6138,6 +6138,9 @@ def _auto_split_90_10_payout(session: Session, p: Purchase, paid_chunk: float) -
             print("Auto 90/10 payout note:", e)
     p.payout_status = "split_90_10_queued"
     return f"Mgao wa 90% (TZS {landlord_90:,.0f}) na 10% (TZS {gophigo_10:,.0f}) umerekodiwa."
+
+
+@app.api_route("/stays/pay/{reference}/confirm", methods=["GET", "POST"])
 def confirm_stay_payment_step(reference: str):
     from urllib.parse import quote
     import httpx
@@ -6210,6 +6213,7 @@ def confirm_stay_payment_step(reference: str):
             f"<div style='max-width:600px; margin:40px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'><h3>Hitilafu Wakati wa Kuhakiki:</h3><pre>{exc}</pre></div>",
             status_code=500,
         )
+
 @app.post("/author/restaurants/add-menu")
 async def author_add_restaurant_menu_item(request: Request):
     author_email = get_signed_cookie(request, "author_email")
