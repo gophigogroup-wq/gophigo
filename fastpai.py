@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json
-import os   
+import os    
 import random   
 from typing import Optional    
 import uuid    
@@ -2903,7 +2903,14 @@ def author_manage_stays(request: Request):
 
                         <div id="photoPreviewGrid" style="display:flex; flex-wrap:wrap; gap:10px; margin-top:12px;"></div>
                     </div>
+                    <div style="grid-column: 1 / -1; background:#fff8e1; border:1.5px solid #f59e0b; padding:12px 14px; border-radius:8px; display:flex; align-items:flex-start; gap:10px;">
+                         <input type="checkbox" id="acceptStayTerms" name="accept_terms" value="yes" required style="margin-top:4px; width:18px; height:18px; cursor:pointer;">
+                         <label for="acceptStayTerms" style="font-size:12.5px; color:#78350f; line-height:1.5; cursor:pointer;">
+                                <strong>Mkataba &amp; Uwajibikaji (Terms &amp; Conditions):</strong> Ninakubali Vigezo na Masharti ya <strong>GOPHIGO</strong>. Ninathibitisha kuwa vyumba, bei, na picha nilizopakia ni halisi, na nitawajibika kikamilifu kwa hasara au usumbufu wowote utakaosababishwa na upande wangu kwa mgeni.
+                         </label>
+                    </div>
 
+ 
                     <button type="submit" style="background:#2ecc71; color:white; border:none; padding:12px; border-radius:6px; font-weight:bold; cursor:pointer; grid-column: 1 / -1; font-size:15px;">
                         Hifadhi Hotel / Apartment Yangu
                     </button>
@@ -2982,6 +2989,11 @@ def author_manage_stays(request: Request):
 
 @app.post("/author/stays/add")
 async def author_add_stay_property(
+    if accept_terms != "yes":
+        return HTMLResponse(
+            "<script>alert('❌ Lazima ukubali Vigezo na Masharti (Terms & Conditions) kabla ya kusajili Hotel au Apartment!'); window.history.back();</script>",
+            status_code=400,
+        )
     request: Request,
     category: str = Form(...),
     title: str = Form(...),
@@ -3766,6 +3778,11 @@ def view_restaurant_page(request: Request, product_id: int):
 @app.post("/restaurant/{product_id}/order")
 async def submit_restaurant_order(request: Request, product_id: int):
     form = await request.form()
+    if str(form.get("accept_terms") or "") != "yes":
+        return HTMLResponse(
+            "<script>alert('❌ Lazima ukubali Vigezo na Masharti (Terms & Conditions) kabla ya kusajili mgahawa!'); window.history.back();</script>",
+            status_code=400,
+        )
     fulfillment_type = str(form.get("fulfillment_type") or "Delivery")
     vehicle_type = str(form.get("vehicle_type") or "Bodaboda")
     customer_name = str(form.get("customer_name") or "Mteja").strip()
@@ -4070,21 +4087,24 @@ def admin_manage_restaurants(request: Request):
             menu_txt = ", ".join([f"{m.item_name} ({m.price:,.0f})" for m in menu_items]) or "-"
             pics = json.loads(r.gallery_images or "[]")
             pay_info = f"{r.payout_method or '-'}: {r.payout_account or '-'}"
-            is_app = (r.status == "Approved")
-            btn_txt = "⏸️ Ondoa Sokoni" if is_app else "✅ Approve (Ingiza Sokoni)"
-            btn_bg = "#f39c12" if is_app else "#27ae60"
+            st_color = "#27ae60" if r.status == "Approved" else ("#e74c3c" if r.status == "Rejected" else "#e67e22")
             rows += f"""
             <tr>
                 <td style="padding:10px; border-bottom:1px solid #eee;">
                     <strong>{r.title}</strong>
-                    <div style="font-size:11px; color:#7f8c8d;">📸 Picha {len(pics)} • 💳 {pay_info} • <strong>{r.status}</strong></div>
+                    <div style="font-size:11px; color:#7f8c8d;">📸 Picha {len(pics)} • 💳 {pay_info} • <span style="color:{st_color}; font-weight:bold;">{r.status}</span></div>
                 </td>
                 <td style="padding:10px; border-bottom:1px solid #eee;">{r.region} ({r.district or '-'})</td>
                 <td style="padding:10px; border-bottom:1px solid #eee; font-size:12.5px;">{menu_txt}</td>
                 <td style="padding:10px; border-bottom:1px solid #eee;">
-                    <form action="/admin/restaurants/approve/{r.id}" method="POST" style="margin:0;">
-                        <button type="submit" style="background:{btn_bg}; color:white; border:none; padding:6px 12px; border-radius:5px; font-weight:bold; cursor:pointer; font-size:12px;">{btn_txt}</button>
-                    </form>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <form action="/admin/restaurants/approve/{r.id}" method="POST" style="margin:0;">
+                            <button type="submit" style="background:#27ae60; color:white; border:none; padding:6px 12px; border-radius:5px; font-weight:bold; cursor:pointer; font-size:12px;">✅ Approve</button>
+                        </form>
+                        <form action="/admin/restaurants/reject/{r.id}" method="POST" style="margin:0;">
+                            <button type="submit" style="background:#e74c3c; color:white; border:none; padding:6px 12px; border-radius:5px; font-weight:bold; cursor:pointer; font-size:12px;">❌ Reject</button>
+                        </form>
+                    </div>
                 </td>
             </tr>
             """
@@ -4104,7 +4124,7 @@ def admin_manage_restaurants(request: Request):
                             <th style="padding:10px;">Mgahawa &amp; Lipa Namba</th>
                             <th style="padding:10px;">Mahali</th>
                             <th style="padding:10px;">Menyu</th>
-                            <th style="padding:10px;">Hatua</th>
+                            <th style="padding:10px;">Hatua (Approve / Reject)</th>
                         </tr>
                     </thead>
                     <tbody>{rows or '<tr><td colspan="4" style="padding:20px; text-align:center;">Hakuna mgahawa bado.</td></tr>'}</tbody>
@@ -4115,7 +4135,8 @@ def admin_manage_restaurants(request: Request):
     </body>
     </html>
     """
-    
+
+
 @app.post("/admin/restaurants/approve/{product_id}")
 def admin_approve_restaurant(request: Request, product_id: int):
     if not get_signed_cookie(request, "admin_session"):
@@ -4123,25 +4144,23 @@ def admin_approve_restaurant(request: Request, product_id: int):
     with Session(engine) as session:
         rest = session.get(Product, product_id)
         if rest:
-            rest.status = "Approved" if rest.status != "Approved" else "Pending Review"
+            rest.status = "Approved"
             session.add(rest)
             session.commit()
     return RedirectResponse(url="/admin/restaurants", status_code=303)
 
-# ==============================================================================
-# BUSES & INTERCITY TICKETING (INTERACTIVE SEAT MAP + WALK-IN SEAT SYNC)
-# ==============================================================================
 
-def _generate_bus_seat_labels(total_seats: int = 45) -> list[str]:
-    rows = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O"]
-    labels = []
-    for r in rows:
-        for col in (1, 2, 3, 4):
-            labels.append(f"{r}{col}")
-            if len(labels) >= max(12, min(60, total_seats)):
-                return labels
-    return labels
-
+@app.post("/admin/restaurants/reject/{product_id}")
+def admin_reject_restaurant(request: Request, product_id: int):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+    with Session(engine) as session:
+        rest = session.get(Product, product_id)
+        if rest:
+            rest.status = "Rejected"
+            session.add(rest)
+            session.commit()
+    return RedirectResponse(url="/admin/restaurants", status_code=303)
 
 @app.get("/author/buses", response_class=HTMLResponse)
 def author_manage_buses(request: Request, check_bus_id: int = 0, check_date: str = ""):
