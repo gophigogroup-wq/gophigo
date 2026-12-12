@@ -5,7 +5,7 @@ from io import BytesIO
 import json
 import os   
 import random  
-from typing import Optional   
+from typing import Optional    
 import uuid   
 
 import cloudinary
@@ -6411,3 +6411,41 @@ def author_delete_menu_item(request: Request, item_id: int):
                 session.commit()
                 return RedirectResponse(url=f"/author/restaurants/edit/{pid}", status_code=303)
     return RedirectResponse(url="/author/restaurants", status_code=303)
+
+    @app.post("/author/restaurants/add-menu")
+async def author_add_restaurant_menu_item(request: Request):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/restaurants", status_code=303)
+
+    form = await request.form()
+    product_id = int(form.get("product_id") or 0)
+    names = form.getlist("item_names")
+    tags = form.getlist("category_tags")
+    prices = form.getlist("prices")
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        rest = session.get(Product, product_id)
+        if author and rest and rest.author_id == author.id:
+            for idx, raw_name in enumerate(names):
+                clean_name = str(raw_name or "").strip()
+                raw_price = str(prices[idx] if idx < len(prices) else "").strip()
+                tag_val = str(tags[idx] if idx < len(tags) else "Main Dish").strip()
+                if clean_name and raw_price:
+                    try:
+                        p_val = float(raw_price)
+                        if p_val > 0:
+                            session.add(
+                                RestaurantMenuItem(
+                                    product_id=rest.id,
+                                    item_name=clean_name,
+                                    category_tag=tag_val or "Main Dish",
+                                    price=p_val,
+                                )
+                            )
+                    except ValueError:
+                        continue
+            session.commit()
+
+    return RedirectResponse(url=f"/author/restaurants/edit/{product_id}", status_code=303)
