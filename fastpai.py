@@ -2989,11 +2989,6 @@ def author_manage_stays(request: Request):
 
 @app.post("/author/stays/add")
 async def author_add_stay_property(
-    if accept_terms != "yes":
-        return HTMLResponse(
-            "<script>alert('❌ Lazima ukubali Vigezo na Masharti (Terms & Conditions) kabla ya kusajili Hotel au Apartment!'); window.history.back();</script>",
-            status_code=400,
-        )
     request: Request,
     category: str = Form(...),
     title: str = Form(...),
@@ -3007,6 +3002,11 @@ async def author_add_stay_property(
     payout_account_name: str = Form(...),
     photos: list[UploadFile] = File(...),
 ):
+    if accept_terms != "yes":
+        return HTMLResponse(
+            "<script>alert('❌ Lazima ukubali Vigezo na Masharti (Terms & Conditions) kabla ya kusajili Hotel au Apartment!'); window.history.back();</script>",
+            status_code=400,
+        )
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
         return RedirectResponse(url="/login?next=/author/stays", status_code=303)
