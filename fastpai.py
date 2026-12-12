@@ -6,7 +6,7 @@ import json
 import os    
 import random    
 from typing import Optional    
-import uuid    
+import uuid     
 
 import cloudinary
 import cloudinary.uploader
@@ -3000,6 +3000,7 @@ async def author_add_stay_property(
     payout_method: str = Form(...),
     payout_account: str = Form(...),
     payout_account_name: str = Form(...),
+    accept_terms: str = Form(""),
     photos: list[UploadFile] = File(...),
 ):
     if accept_terms != "yes":
@@ -3007,6 +3008,7 @@ async def author_add_stay_property(
             "<script>alert('❌ Lazima ukubali Vigezo na Masharti (Terms & Conditions) kabla ya kusajili Hotel au Apartment!'); window.history.back();</script>",
             status_code=400,
         )
+
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
         return RedirectResponse(url="/login?next=/author/stays", status_code=303)
@@ -3077,32 +3079,6 @@ async def author_add_stay_property(
         session.commit()
 
     return RedirectResponse(url="/author/stays", status_code=303)
-# ==============================================================================
-# RESTAURANT SYSTEM: 25% ADVANCE / 75% ESCROW, DISTANCE FARE, GPS & 4-DIGIT PIN
-# ==============================================================================
-
-def _calc_road_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    import math
-    r = 6371.0
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dp = math.radians(lat2 - lat1)
-    dl = math.radians(lon2 - lon1)
-    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    straight_km = 2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-    return round(max(0.5, straight_km * 1.25), 2)
-
-
-def _calc_transport_fare(distance_km: float, vehicle_type: str) -> float:
-    v = (vehicle_type or "Bodaboda").strip().lower()
-    if v == "bajaji":
-        base, per_km = 3000.0, 1200.0
-    elif v in ("daladala", "van"):
-        base, per_km = 5000.0, 1800.0
-    else:
-        base, per_km = 2000.0, 800.0
-    extra_km = max(0.0, distance_km - 2.0)
-    raw_fare = base + (extra_km * per_km)
-    return float(round(raw_fare / 500.0) * 500)
 
 @app.get("/author/restaurants", response_class=HTMLResponse)
 def author_manage_restaurants(request: Request):
@@ -3778,11 +3754,7 @@ def view_restaurant_page(request: Request, product_id: int):
 @app.post("/restaurant/{product_id}/order")
 async def submit_restaurant_order(request: Request, product_id: int):
     form = await request.form()
-    if str(form.get("accept_terms") or "") != "yes":
-        return HTMLResponse(
-            "<script>alert('❌ Lazima ukubali Vigezo na Masharti (Terms & Conditions) kabla ya kusajili mgahawa!'); window.history.back();</script>",
-            status_code=400,
-        )
+    fulfillment_type = str(form.get("fulfillment_type") or "Delivery")
     fulfillment_type = str(form.get("fulfillment_type") or "Delivery")
     vehicle_type = str(form.get("vehicle_type") or "Bodaboda")
     customer_name = str(form.get("customer_name") or "Mteja").strip()
@@ -5792,21 +5764,6 @@ def admin_reject_venue(request: Request, product_id: int):
             session.commit()
     return RedirectResponse(url="/admin/venues", status_code=303)
 
-@app.post("/admin/venues/approve/{product_id}")
-def admin_approve_venue(request: Request, product_id: int):
-    if not get_signed_cookie(request, "admin_session"):
-        return RedirectResponse(url="/admin-login", status_code=303)
-    with Session(engine) as session:
-        v = session.get(Product, product_id)
-        if v:
-            v.status = "Approved" if v.status != "Approved" else "Pending Review"
-            session.add(v)
-            session.commit()
-    return RedirectResponse(url="/admin/venues", status_code=303)
-
-# ==============================================================================
-# CUSTOMER: VIEW HOTEL / APARTMENT ROOMS & BOOK STAY (WITH WALK-IN SYNC)
-# ==============================================================================
 
 @app.get("/stays/{product_id}", response_class=HTMLResponse)
 def view_stay_rooms(
@@ -6339,6 +6296,12 @@ async def author_add_restaurant(request: Request):
     if not author_email:
         return RedirectResponse(url="/login?next=/author/restaurants", status_code=303)
 
+    form = await request.form()
+    if str(form.get("accept_terms") or "") != "yes":
+        return HTMLResponse(
+            "<script>alert('❌ Lazima ukubali Vigezo na Masharti (Terms & Conditions) kabla ya kusajili mgahawa!'); window.history.back();</script>",
+            status_code=400,
+        )
     form = await request.form()
     title = str(form.get("title") or "").strip()
     region = str(form.get("region") or "").strip()
