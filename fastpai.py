@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json
 import os   
-import random  
+import random   
 from typing import Optional    
 import uuid   
 
@@ -6412,7 +6412,7 @@ def author_delete_menu_item(request: Request, item_id: int):
                 return RedirectResponse(url=f"/author/restaurants/edit/{pid}", status_code=303)
     return RedirectResponse(url="/author/restaurants", status_code=303)
 
-    @app.post("/author/restaurants/add-menu")
+@app.post("/author/restaurants/add-menu")
 async def author_add_restaurant_menu_item(request: Request):
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
