@@ -6,7 +6,7 @@ import json
 import os   
 import random   
 from typing import Optional    
-import uuid   
+import uuid    
 
 import cloudinary
 import cloudinary.uploader
@@ -3356,7 +3356,13 @@ def author_manage_restaurants(request: Request):
                         </button>
                         <div id="restPreviewGrid" style="display:flex; flex-wrap:wrap; gap:10px; margin-top:12px;"></div>
                     </div>
-
+                    <div style="grid-column: 1 / -1; background:#fff8e1; border:1.5px solid #f59e0b; padding:12px 14px; border-radius:8px; display:flex; align-items:flex-start; gap:10px;">
+                        <input type="checkbox" id="acceptRestTerms" name="accept_terms" value="yes" required style="margin-top:4px; width:18px; height:18px; cursor:pointer;">
+                        <label for="acceptRestTerms" style="font-size:12.5px; color:#78350f; line-height:1.5; cursor:pointer;">
+                            <strong>Mkataba &amp; Uwajibikaji (Terms &amp; Conditions):</strong> Ninakubali Vigezo na Masharti ya <strong>GOPHIGO</strong>. Ninathibitisha kuwa taarifa, bei, na picha nilizopakia ni sahihi, na nitawajibika kikamilifu kwa hasara, ucheleweshaji, au kasoro yoyote itakayosababishwa na upande wangu kwa mteja.
+                        </label>
+                    </div>
+                    
                     <button type="submit" id="saveRestSubmitBtn" style="background:#2ecc71; color:white; border:none; padding:13px; border-radius:6px; font-weight:bold; cursor:pointer; grid-column: 1 / -1; font-size:15px;">
                         Hifadhi Mgahawa &amp; Menyu Yangu
                     </button>
