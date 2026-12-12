@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json
 import os    
-import random   
+import random    
 from typing import Optional    
 import uuid    
 
@@ -4727,7 +4727,6 @@ def author_manage_halls(request: Request):
         if not author:
             return RedirectResponse(url="/login?next=/author/halls", status_code=303)
 
-        # Kumbi + Hotels + Apartments za mshirika kwa ajili ya kufunga tarehe za walk-in
         syncable_props = session.exec(
             select(Product).where(
                 Product.author_id == author.id,
@@ -4748,7 +4747,7 @@ def author_manage_halls(request: Request):
             cap = int((cap_row[0] if cap_row else 0) or 0)
             dep = int((cap_row[1] if cap_row else 30) or 30)
             pics = json.loads(h.gallery_images or "[]")
-            st_color = "#27ae60" if h.status == "Approved" else "#e67e22"
+            st_color = "#27ae60" if h.status == "Approved" else ("#e74c3c" if h.status == "Rejected" else "#e67e22")
             rows += f"""
             <tr>
                 <td style="padding:10px; border-bottom:1px solid #eee;">
@@ -4757,7 +4756,15 @@ def author_manage_halls(request: Request):
                 </td>
                 <td style="padding:10px; border-bottom:1px solid #eee;">{h.region} ({h.district or '-'})</td>
                 <td style="padding:10px; border-bottom:1px solid #eee; font-weight:bold;">TZS {h.price:,.0f} / siku</td>
-                <td style="padding:10px; border-bottom:1px solid #eee;"><span style="color:{st_color}; font-weight:bold;">{h.status}</span></td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">
+                    <div style="color:{st_color}; font-weight:bold; margin-bottom:6px;">{h.status}</div>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <a href="/author/halls/edit/{h.id}" style="background:#2980b9; color:white; padding:5px 10px; border-radius:5px; text-decoration:none; font-size:11.5px; font-weight:bold;">✏️ Edit Ukumbi</a>
+                        <form action="/author/halls/delete/{h.id}" method="POST" onsubmit="return confirm('Una uhakika unataka kufuta ukumbi huu?');" style="margin:0;">
+                            <button type="submit" style="background:#e74c3c; color:white; border:none; padding:5px 9px; border-radius:5px; font-size:11.5px; font-weight:bold; cursor:pointer;">🗑️ Futa</button>
+                        </form>
+                    </div>
+                </td>
             </tr>
             """
 
@@ -4784,6 +4791,16 @@ def author_manage_halls(request: Request):
 
         saved_phone = author.payout_account or author.phone_number or ""
         saved_name = author.payout_account_name or author.fullname or ""
+
+    region_options = "".join(
+        f'<option value="{reg}" {"selected" if reg == "Dar es Salaam" else ""}>{reg}</option>'
+        for reg in sorted(TZ_REGIONS_DISTRICTS.keys())
+    )
+    default_districts = "".join(
+        f'<option value="{d}">{d}</option>'
+        for d in TZ_REGIONS_DISTRICTS.get("Dar es Salaam", [])
+    )
+    regions_json = json.dumps(TZ_REGIONS_DISTRICTS)
 
     return f"""
     <!DOCTYPE html>
@@ -4819,14 +4836,13 @@ def author_manage_halls(request: Request):
                 <h2 style="margin:0 0 6px; color:#2c3e50;">🏛️ Sajili Ukumbi wa Harusi, Sherehe au Mikutano (Hall)</h2>
                 <form action="/author/halls/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px; margin-top:14px;">
                     <input type="text" name="title" placeholder="Jina la Ukumbi (mfano: Gophigo Outdoor Wedding Hall)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                    <select name="region_code" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                        <option value="DAR">Dar es Salaam / Kigamboni</option>
-                        <option value="MWZ">Mwanza</option>
-                        <option value="ARU">Arusha</option>
-                        <option value="ZNZ">Zanzibar</option>
-                        <option value="KIG">Kigoma</option>
+                    <select name="region" id="hallRegionSelect" onchange="updateHallDistricts()" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        {region_options}
                     </select>
-                    <input type="text" name="district" placeholder="Wilaya / Mtaa (mfano: Kigamboni)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <select name="district" id="hallDistrictSelect" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        {default_districts}
+                    </select>
+                    <input type="text" name="street_landmark" placeholder="Mtaa / Kata (mfano: Kigamboni / Mjimwema)" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
                     <input type="number" name="hall_capacity" placeholder="Uwezo wa Watu (mfano: 400)" min="10" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
                     <input type="number" name="price" placeholder="Bei kwa Siku TZS (mfano: 1500000)" min="10000" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
                     <select name="deposit_percent" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
@@ -4863,6 +4879,13 @@ def author_manage_halls(request: Request):
                         <div id="hallPreviewGrid" style="display:flex; flex-wrap:wrap; gap:10px; margin-top:10px;"></div>
                     </div>
 
+                    <div style="grid-column: 1 / -1; background:#fff8e1; border:1.5px solid #f59e0b; padding:12px 14px; border-radius:8px; display:flex; align-items:flex-start; gap:10px;">
+                        <input type="checkbox" id="acceptHallTerms" name="accept_terms" value="yes" required style="margin-top:4px; width:18px; height:18px; cursor:pointer;">
+                        <label for="acceptHallTerms" style="font-size:12.5px; color:#78350f; line-height:1.5; cursor:pointer;">
+                            <strong>Mkataba &amp; Uwajibikaji (Terms &amp; Conditions):</strong> Ninakubali Vigezo na Masharti ya <strong>GOPHIGO</strong>. Ninathibitisha kuwa tarehe, bei, na picha za ukumbi nilizoweka ni sahihi, na nitawajibika kikamilifu kwa hasara au usumbufu wowote utakaosababishwa na upande wangu kwa mteja.
+                        </label>
+                    </div>
+
                     <button type="submit" style="background:#2ecc71; color:white; border:none; padding:12px; border-radius:6px; font-weight:bold; cursor:pointer; grid-column: 1 / -1; font-size:15px;">Hifadhi Ukumbi Wangu</button>
                 </form>
             </div>
@@ -4870,13 +4893,26 @@ def author_manage_halls(request: Request):
             <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
                 <h3 style="margin-top:0;">Kumbi Zako</h3>
                 <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
-                    <thead><tr style="background:#f8f9fa;"><th style="padding:10px;">Ukumbi</th><th style="padding:10px;">Mahali</th><th style="padding:10px;">Bei</th><th style="padding:10px;">Hali</th></tr></thead>
+                    <thead><tr style="background:#f8f9fa;"><th style="padding:10px;">Ukumbi</th><th style="padding:10px;">Mahali</th><th style="padding:10px;">Bei</th><th style="padding:10px;">Hali &amp; Hariri</th></tr></thead>
                     <tbody>{rows or '<tr><td colspan="4" style="padding:20px; text-align:center; color:#7f8c8d;">Bado hujasajili ukumbi.</td></tr>'}</tbody>
                 </table>
             </div>
         </div>
 
         <script>
+        const HALL_TZ_DATA = {regions_json};
+        function updateHallDistricts() {{
+            const reg = document.getElementById('hallRegionSelect').value;
+            const distSel = document.getElementById('hallDistrictSelect');
+            distSel.innerHTML = '';
+            (HALL_TZ_DATA[reg] || []).forEach(function(d) {{
+                const opt = document.createElement('option');
+                opt.value = d;
+                opt.textContent = d;
+                distSel.appendChild(opt);
+            }});
+        }}
+
         (function() {{
             const picker = document.getElementById('hallPickerBtn');
             const hiddenInput = document.getElementById('hallHiddenPhotos');
@@ -4909,7 +4945,6 @@ def author_manage_halls(request: Request):
     </body>
     </html>
     """
-
 
 @app.post("/author/availability/block")
 def author_block_availability(
@@ -4958,16 +4993,24 @@ def author_unblock_availability(request: Request, block_id: int):
 async def author_add_hall(
     request: Request,
     title: str = Form(...),
-    region_code: str = Form(...),
+    region: str = Form(...),
     district: str = Form(""),
+    street_landmark: str = Form(""),
     hall_capacity: int = Form(200),
     price: float = Form(...),
     deposit_percent: int = Form(30),
     payout_method: str = Form(...),
     payout_account: str = Form(...),
     payout_account_name: str = Form(...),
+    accept_terms: str = Form(""),
     photos: list[UploadFile] = File(...),
 ):
+    if accept_terms != "yes":
+        return HTMLResponse(
+            "<script>alert('❌ Lazima ukubali Vigezo na Masharti (Terms & Conditions) kabla ya kusajili ukumbi!'); window.history.back();</script>",
+            status_code=400,
+        )
+
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
         return RedirectResponse(url="/login?next=/author/halls", status_code=303)
@@ -4982,12 +5025,22 @@ async def author_add_hall(
         if up.get("secure_url"):
             uploaded_urls.append(up["secure_url"])
 
-    region_names = {"DAR": "Dar es Salaam", "MWZ": "Mwanza", "ARU": "Arusha", "ZNZ": "Zanzibar", "KIG": "Kigoma"}
+    full_district = f"{district.strip()} ({street_landmark.strip()})".strip(" ()") if street_landmark.strip() else district.strip()
 
     with Session(engine) as session:
         author = session.exec(select(Author).where(Author.email == author_email)).first()
         if not author:
             return RedirectResponse(url="/login", status_code=303)
+
+        dup = session.exec(
+            select(Product).where(
+                Product.author_id == author.id,
+                Product.category == "Hall",
+                Product.title == title.strip(),
+            )
+        ).first()
+        if dup:
+            return RedirectResponse(url="/author/halls", status_code=303)
 
         hall = Product(
             author_id=author.id,
@@ -4997,9 +5050,9 @@ async def author_add_hall(
             price=price,
             cover_image=uploaded_urls[0],
             gallery_images=json.dumps(uploaded_urls),
-            region=region_names.get(region_code, region_code),
-            region_code=region_code,
-            district=district.strip().title(),
+            region=region.strip(),
+            region_code=region.strip()[:3].upper(),
+            district=full_district,
             payout_method=payout_method.strip(),
             payout_account=payout_account.strip(),
             payout_account_name=payout_account_name.strip().title(),
@@ -5018,7 +5071,137 @@ async def author_add_hall(
     return RedirectResponse(url="/author/halls", status_code=303)
 
 
-# --- CUSTOMER: VIEW & BOOK HALL (WITH LIVE AVAILABILITY CHECK) ---
+@app.post("/author/halls/delete/{product_id}")
+def author_delete_hall(request: Request, product_id: int):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        hall = session.get(Product, product_id)
+        if author and hall and hall.author_id == author.id and hall.category == "Hall":
+            session.delete(hall)
+            session.commit()
+    return RedirectResponse(url="/author/halls", status_code=303)
+
+
+@app.get("/author/halls/edit/{product_id}", response_class=HTMLResponse)
+def author_edit_hall_page(request: Request, product_id: int):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        hall = session.get(Product, product_id)
+        if not author or not hall or hall.author_id != author.id or hall.category != "Hall":
+            return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
+
+        meta = session.execute(text("SELECT hall_capacity, deposit_percent FROM product WHERE id = :pid"), {"pid": hall.id}).first()
+        cap = int((meta[0] if meta else 200) or 200)
+        dep = int((meta[1] if meta else 30) or 30)
+
+        region_opts = "".join(
+            f'<option value="{reg}" {"selected" if hall.region == reg else ""}>{reg}</option>'
+            for reg in sorted(TZ_REGIONS_DISTRICTS.keys())
+        )
+        cur_districts = TZ_REGIONS_DISTRICTS.get(hall.region or "Dar es Salaam", [])
+        dist_opts = "".join(
+            f'<option value="{d}" {"selected" if (hall.district or "").startswith(d) else ""}>{d}</option>'
+            for d in cur_districts
+        )
+        regions_json = json.dumps(TZ_REGIONS_DISTRICTS)
+
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Edit {hall.title} — Gophigo</title></head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
+        {get_navbar(request)}
+        <div style="max-width:860px; margin:25px auto; padding:0 15px;">
+            <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06);">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+                    <h2 style="margin:0;">✏️ Hariri Ukumbi: {hall.title}</h2>
+                    <a href="/author/halls" style="color:#2980b9; font-weight:bold; text-decoration:none; font-size:13px;">← Rudi Nyuma</a>
+                </div>
+                <form action="/author/halls/edit/{hall.id}" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px;">
+                    <div><label style="font-size:12px; font-weight:bold;">Jina la Ukumbi:</label><input type="text" name="title" value="{hall.title}" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
+                    <div><label style="font-size:12px; font-weight:bold;">Mkoa:</label><select name="region" id="editHallRegSel" onchange="loadEditHallDists()" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px;">{region_opts}</select></div>
+                    <div><label style="font-size:12px; font-weight:bold;">Wilaya:</label><select name="district" id="editHallDistSel" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px;">{dist_opts}</select></div>
+                    <div><label style="font-size:12px; font-weight:bold;">Uwezo wa Watu:</label><input type="number" name="hall_capacity" value="{cap}" min="10" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
+                    <div><label style="font-size:12px; font-weight:bold;">Bei kwa Siku (TZS):</label><input type="number" name="price" value="{int(hall.price)}" min="10000" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
+                    <div><label style="font-size:12px; font-weight:bold;">Kianzio (%):</label><input type="number" name="deposit_percent" value="{dep}" min="10" max="100" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
+                    <div><label style="font-size:12px; font-weight:bold;">Njia ya Malipo:</label><input type="text" name="payout_method" value="{hall.payout_method or ''}" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
+                    <div><label style="font-size:12px; font-weight:bold;">Lipa Namba / Akaunti:</label><input type="text" name="payout_account" value="{hall.payout_account or ''}" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
+                    <div><label style="font-size:12px; font-weight:bold;">Jina la Mpokeaji:</label><input type="text" name="payout_account_name" value="{hall.payout_account_name or ''}" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
+                    <div><label style="font-size:12px; font-weight:bold;">Ongeza Picha Mpya (Hiari):</label><input type="file" name="new_photos" accept="image/*" multiple style="width:100%; padding:8px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
+                    <button type="submit" style="grid-column:1 / -1; background:#27ae60; color:white; border:none; padding:12px; border-radius:8px; font-weight:bold; cursor:pointer; font-size:15px;">💾 Hifadhi Mabadiliko ya Ukumbi</button>
+                </form>
+            </div>
+        </div>
+        <script>
+        const EDIT_HALL_TZ = {regions_json};
+        function loadEditHallDists() {{
+            const reg = document.getElementById('editHallRegSel').value;
+            const dSel = document.getElementById('editHallDistSel');
+            dSel.innerHTML = '';
+            (EDIT_HALL_TZ[reg] || []).forEach(d => {{
+                const o = document.createElement('option');
+                o.value = d; o.textContent = d;
+                dSel.appendChild(o);
+            }});
+        }}
+        </script>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
+@app.post("/author/halls/edit/{product_id}")
+async def author_save_edited_hall(request: Request, product_id: int):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    form = await request.form()
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        hall = session.get(Product, product_id)
+        if author and hall and hall.author_id == author.id and hall.category == "Hall":
+            hall.title = str(form.get("title") or hall.title).strip()
+            hall.region = str(form.get("region") or hall.region).strip()
+            hall.district = str(form.get("district") or hall.district).strip()
+            hall.price = float(form.get("price") or hall.price)
+            hall.payout_method = str(form.get("payout_method") or hall.payout_method).strip()
+            hall.payout_account = str(form.get("payout_account") or hall.payout_account).strip()
+            hall.payout_account_name = str(form.get("payout_account_name") or hall.payout_account_name).strip()
+
+            new_photos = [p for p in form.getlist("new_photos") if getattr(p, "filename", None)]
+            if new_photos:
+                cur_pics = json.loads(hall.gallery_images or "[]")
+                for np in new_photos[:5]:
+                    up = cloudinary.uploader.upload(np.file, folder="gophigo_halls", resource_type="image")
+                    if up.get("secure_url"):
+                        cur_pics.append(up["secure_url"])
+                hall.gallery_images = json.dumps(cur_pics)
+                if cur_pics:
+                    hall.cover_image = cur_pics[0]
+
+            session.add(hall)
+            session.execute(
+                text("UPDATE product SET hall_capacity = :cap, deposit_percent = :dep WHERE id = :pid"),
+                {
+                    "cap": int(form.get("hall_capacity") or 200),
+                    "dep": int(form.get("deposit_percent") or 30),
+                    "pid": hall.id,
+                },
+            )
+            session.commit()
+
+    return RedirectResponse(url="/author/halls", status_code=303)
+    
+    # --- CUSTOMER: VIEW & BOOK HALL (WITH LIVE AVAILABILITY CHECK) ---
 
 @app.get("/hall/{product_id}", response_class=HTMLResponse)
 def view_hall_page(request: Request, product_id: int, check_date: str = ""):
@@ -5539,23 +5722,26 @@ def admin_manage_venues(request: Request):
         rows = ""
         for v in venues:
             pics = json.loads(v.gallery_images or "[]")
-            is_app = (v.status == "Approved")
-            btn_txt = "⏸️ Ondoa Sokoni" if is_app else "✅ Approve (Ingiza Sokoni)"
-            btn_bg = "#f39c12" if is_app else "#27ae60"
+            st_color = "#27ae60" if v.status == "Approved" else ("#e74c3c" if v.status == "Rejected" else "#e67e22")
             badge_bg = "#8e44ad" if v.category == "Hall" else "#00a8ff"
             rows += f"""
             <tr>
                 <td style="padding:10px; border-bottom:1px solid #eee;">
                     <span style="background:{badge_bg}; color:white; padding:2px 8px; border-radius:4px; font-size:11px;">{v.category}</span>
                     <strong style="margin-left:6px;">{v.title}</strong>
-                    <div style="font-size:11px; color:#7f8c8d;">📸 Picha {len(pics)} • 💳 {v.payout_method}: {v.payout_account} • <strong>{v.status}</strong></div>
+                    <div style="font-size:11px; color:#7f8c8d;">📸 Picha {len(pics)} • 💳 {v.payout_method}: {v.payout_account} • <span style="color:{st_color}; font-weight:bold;">{v.status}</span></div>
                 </td>
                 <td style="padding:10px; border-bottom:1px solid #eee;">{v.region} ({v.district or '-'})</td>
                 <td style="padding:10px; border-bottom:1px solid #eee;">TZS {v.price:,.0f}</td>
                 <td style="padding:10px; border-bottom:1px solid #eee;">
-                    <form action="/admin/venues/approve/{v.id}" method="POST" style="margin:0;">
-                        <button type="submit" style="background:{btn_bg}; color:white; border:none; padding:6px 12px; border-radius:5px; font-weight:bold; cursor:pointer; font-size:12px;">{btn_txt}</button>
-                    </form>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <form action="/admin/venues/approve/{v.id}" method="POST" style="margin:0;">
+                            <button type="submit" style="background:#27ae60; color:white; border:none; padding:6px 12px; border-radius:5px; font-weight:bold; cursor:pointer; font-size:12px;">✅ Approve</button>
+                        </form>
+                        <form action="/admin/venues/reject/{v.id}" method="POST" style="margin:0;">
+                            <button type="submit" style="background:#e74c3c; color:white; border:none; padding:6px 12px; border-radius:5px; font-weight:bold; cursor:pointer; font-size:12px;">❌ Reject</button>
+                        </form>
+                    </div>
                 </td>
             </tr>
             """
@@ -5570,7 +5756,7 @@ def admin_manage_venues(request: Request):
             <div style="background:white; padding:22px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
                 <h2 style="margin-top:0;">🏛️🎡 Simamia Kumbi (Halls) &amp; Burudani (Fun &amp; Pools)</h2>
                 <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
-                    <thead><tr style="background:#f8f9fa;"><th style="padding:10px;">Jina &amp; Malipo</th><th style="padding:10px;">Mahali</th><th style="padding:10px;">Bei</th><th style="padding:10px;">Hatua</th></tr></thead>
+                    <thead><tr style="background:#f8f9fa;"><th style="padding:10px;">Jina &amp; Malipo</th><th style="padding:10px;">Mahali</th><th style="padding:10px;">Bei</th><th style="padding:10px;">Hatua (Approve / Reject)</th></tr></thead>
                     <tbody>{rows or '<tr><td colspan="4" style="padding:20px; text-align:center;">Hakuna ukumbi wala eneo la burudani bado.</td></tr>'}</tbody>
                 </table>
             </div>
@@ -5580,6 +5766,31 @@ def admin_manage_venues(request: Request):
     </html>
     """
 
+
+@app.post("/admin/venues/approve/{product_id}")
+def admin_approve_venue(request: Request, product_id: int):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+    with Session(engine) as session:
+        v = session.get(Product, product_id)
+        if v:
+            v.status = "Approved"
+            session.add(v)
+            session.commit()
+    return RedirectResponse(url="/admin/venues", status_code=303)
+
+
+@app.post("/admin/venues/reject/{product_id}")
+def admin_reject_venue(request: Request, product_id: int):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+    with Session(engine) as session:
+        v = session.get(Product, product_id)
+        if v:
+            v.status = "Rejected"
+            session.add(v)
+            session.commit()
+    return RedirectResponse(url="/admin/venues", status_code=303)
 
 @app.post("/admin/venues/approve/{product_id}")
 def admin_approve_venue(request: Request, product_id: int):
