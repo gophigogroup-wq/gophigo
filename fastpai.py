@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json
-import os  
+import os   
 import random  
 from typing import Optional   
 import uuid  
@@ -3130,7 +3130,6 @@ def author_manage_restaurants(request: Request):
             </tr>
             """
 
-        # Oda za chakula zinazoendelea za mshirika huyu
         orders_rows = ""
         raw_orders = session.exec(
             select(Purchase)
@@ -3196,97 +3195,96 @@ def author_manage_restaurants(request: Request):
         saved_phone = author.payout_account or author.phone_number or ""
         saved_name = author.payout_account_name or author.fullname or ""
 
-    menu_section = ""
-    if restaurants:
-        menu_section = f"""
-        <div style="background:white; padding:22px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px; border-left:4px solid #e67e22;">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-                <div>
-                    <h3 style="margin:0; color:#2c3e50;">🍲 Pakia Menyu Yote ya Mgahawa / Hoteli (Vyakula &amp; Vinywaji)</h3>
-                    <small style="color:#7f8c8d;">Jaza vyakula vingi kwa mpigo mmoja (mistari mitupu itapuuzwa). Bonyeza "+ Ongeza Mstari" kuongeza vingine.</small>
-                </div>
-                <button type="button" onclick="addMenuBuilderRow()" style="background:#2c3e50; color:#f1c40f; border:none; padding:8px 14px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12.5px;">
-                    + Ongeza Mstari Mwingine
-                </button>
+    region_options = "".join(
+        f'<option value="{reg}" {"selected" if reg == "Dar es Salaam" else ""}>{reg}</option>'
+        for reg in sorted(TZ_REGIONS_DISTRICTS.keys())
+    )
+    default_districts = "".join(
+        f'<option value="{d}">{d}</option>'
+        for d in TZ_REGIONS_DISTRICTS.get("Dar es Salaam", [])
+    )
+    regions_json = json.dumps(TZ_REGIONS_DISTRICTS)
+
+    menu_select_html = (
+        f'<select name="product_id" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; margin-top:4px;">{rest_options}</select>'
+        if rest_options
+        else '<div style="background:#fff3cd; color:#856404; padding:10px; border-radius:6px; font-size:12.5px; margin-top:4px;">⚠️ Sajili kwanza mgahawa wako hapo juu (na picha 3+), kisha jina lake litatokea hapa ili uhifadhi menyu hii.</div>'
+    )
+
+    menu_section = f"""
+    <div style="background:white; padding:22px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px; border-left:4px solid #e67e22;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+            <div>
+                <h3 style="margin:0; color:#2c3e50;">🍲 Pakia Menyu Yote ya Mgahawa / Hoteli (Vyakula &amp; Vinywaji)</h3>
+                <small style="color:#7f8c8d;">Jaza vyakula vingi kwa mpigo mmoja (mistari mitupu itapuuzwa). Bonyeza "+ Ongeza Mstari" kuongeza vingine.</small>
             </div>
-            <form action="/author/restaurants/add-menu" method="POST">
-                <div style="margin-bottom:12px;">
-                    <label style="font-size:12.5px; font-weight:bold;">Chagua Mgahawa / Hoteli:</label>
-                    <select name="product_id" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; margin-top:4px;">
-                        {rest_options}
-                    </select>
-                </div>
-                <div id="menuRowsContainer" style="display:grid; gap:8px; margin-bottom:12px;">
-                    <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
-                        <input type="text" name="item_names" placeholder="1. Jina la Chakula (mfano: Pilau Kuku)" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                        <select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                            <option value="Main Dish">Chakula Kikuu</option>
-                            <option value="Nyama & Bites">Nyama &amp; Bites</option>
-                            <option value="Breakfast">Supu / Breakfast</option>
-                            <option value="Drinks">Vinywaji</option>
-                        </select>
-                        <input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                    </div>
-                    <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
-                        <input type="text" name="item_names" placeholder="2. Jina la Chakula (mfano: Chips Mayai)" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                        <select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                            <option value="Main Dish">Chakula Kikuu</option>
-                            <option value="Nyama & Bites">Nyama &amp; Bites</option>
-                            <option value="Breakfast">Supu / Breakfast</option>
-                            <option value="Drinks">Vinywaji</option>
-                        </select>
-                        <input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                    </div>
-                    <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
-                        <input type="text" name="item_names" placeholder="3. Jina la Chakula (mfano: Mishkaki / Nyama)" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                        <select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                            <option value="Nyama & Bites">Nyama &amp; Bites</option>
-                            <option value="Main Dish">Chakula Kikuu</option>
-                            <option value="Breakfast">Supu / Breakfast</option>
-                            <option value="Drinks">Vinywaji</option>
-                        </select>
-                        <input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                    </div>
-                    <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
-                        <input type="text" name="item_names" placeholder="4. Kinywaji (mfano: Fresh Mango Juice)" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                        <select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                            <option value="Drinks">Vinywaji</option>
-                            <option value="Main Dish">Chakula Kikuu</option>
-                            <option value="Nyama & Bites">Nyama &amp; Bites</option>
-                            <option value="Breakfast">Supu / Breakfast</option>
-                        </select>
-                        <input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                    </div>
-                    <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
-                        <input type="text" name="item_names" placeholder="5. Kinywaji / Ziada (mfano: Maji / Soda)" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                        <select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                            <option value="Drinks">Vinywaji</option>
-                            <option value="Main Dish">Chakula Kikuu</option>
-                            <option value="Nyama & Bites">Nyama &amp; Bites</option>
-                            <option value="Breakfast">Supu / Breakfast</option>
-                        </select>
-                        <input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                    </div>
-                </div>
-                <button type="submit" style="width:100%; background:#e67e22; color:white; border:none; padding:12px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:14.5px;">
-                    💾 Hifadhi Vyakula Vyote Kwenye Menyu
-                </button>
-            </form>
+            <button type="button" onclick="addMenuBuilderRow()" style="background:#2c3e50; color:#f1c40f; border:none; padding:8px 14px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12.5px;">
+                + Ongeza Mstari Mwingine
+            </button>
         </div>
-        <script>
-        function addMenuBuilderRow() {{
-            const box = document.getElementById('menuRowsContainer');
-            const idx = box.children.length + 1;
-            const row = document.createElement('div');
-            row.style.cssText = 'display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;';
-            row.innerHTML =
-                '<input type="text" name="item_names" placeholder="' + idx + '. Jina la Chakula / Kinywaji" style="padding:9px; border:1px solid #ccc; border-radius:6px;">' +
-                '<select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;"><option value="Main Dish">Chakula Kikuu</option><option value="Nyama & Bites">Nyama &amp; Bites</option><option value="Breakfast">Supu / Breakfast</option><option value="Drinks">Vinywaji</option></select>' +
-                '<input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">';
-            box.appendChild(row);
-        }}
-        </script>
-        """
+        <form action="/author/restaurants/add-menu" method="POST">
+            <div style="margin-bottom:12px;">
+                <label style="font-size:12.5px; font-weight:bold;">Chagua Mgahawa / Hoteli:</label>
+                {menu_select_html}
+            </div>
+            <div id="menuRowsContainer" style="display:grid; gap:8px; margin-bottom:12px;">
+                <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
+                    <input type="text" name="item_names" placeholder="1. Jina la Chakula (mfano: Pilau Kuku)" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                    <select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                        <option value="Main Dish">Chakula Kikuu</option>
+                        <option value="Nyama & Bites">Nyama &amp; Bites</option>
+                        <option value="Breakfast">Supu / Breakfast</option>
+                        <option value="Drinks">Vinywaji</option>
+                    </select>
+                    <input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                </div>
+                <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
+                    <input type="text" name="item_names" placeholder="2. Jina la Chakula (mfano: Chips Mayai)" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                    <select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                        <option value="Main Dish">Chakula Kikuu</option>
+                        <option value="Nyama & Bites">Nyama &amp; Bites</option>
+                        <option value="Breakfast">Supu / Breakfast</option>
+                        <option value="Drinks">Vinywaji</option>
+                    </select>
+                    <input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                </div>
+                <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
+                    <input type="text" name="item_names" placeholder="3. Jina la Chakula (mfano: Mishkaki / Nyama)" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                    <select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                        <option value="Nyama & Bites">Nyama &amp; Bites</option>
+                        <option value="Main Dish">Chakula Kikuu</option>
+                        <option value="Breakfast">Supu / Breakfast</option>
+                        <option value="Drinks">Vinywaji</option>
+                    </select>
+                    <input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                </div>
+                <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
+                    <input type="text" name="item_names" placeholder="4. Kinywaji (mfano: Fresh Mango Juice)" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                    <select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                        <option value="Drinks">Vinywaji</option>
+                        <option value="Main Dish">Chakula Kikuu</option>
+                        <option value="Nyama & Bites">Nyama &amp; Bites</option>
+                        <option value="Breakfast">Supu / Breakfast</option>
+                    </select>
+                    <input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                </div>
+                <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
+                    <input type="text" name="item_names" placeholder="5. Kinywaji / Ziada (mfano: Maji / Soda)" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                    <select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                        <option value="Drinks">Vinywaji</option>
+                        <option value="Main Dish">Chakula Kikuu</option>
+                        <option value="Nyama & Bites">Nyama &amp; Bites</option>
+                        <option value="Breakfast">Supu / Breakfast</option>
+                    </select>
+                    <input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                </div>
+            </div>
+            <button type="submit" {"disabled" if not rest_options else ""} style="width:100%; background:{'#e67e22' if rest_options else '#95a5a6'}; color:white; border:none; padding:12px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:14.5px;">
+                💾 Hifadhi Vyakula Vyote Kwenye Menyu
+            </button>
+        </form>
+    </div>
+    """
 
     return f"""
     <!DOCTYPE html>
@@ -3303,14 +3301,13 @@ def author_manage_restaurants(request: Request):
                 <p style="color:#7f8c8d; font-size:13px; margin-top:0;">Unapokea <strong>25% Advance</strong> mara oda ikilipwa na <strong>75%</strong> mteja akipokea chakula (PIN ya tarakimu 4).</p>
                 <form action="/author/restaurants/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px; margin-top:16px;">
                     <input type="text" name="title" placeholder="Jina la Mgahawa (mfano: Gophigo Kitchen)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                    <select name="region_code" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                        <option value="DAR">Dar es Salaam / Kigamboni</option>
-                        <option value="MWZ">Mwanza</option>
-                        <option value="ARU">Arusha</option>
-                        <option value="ZNZ">Zanzibar</option>
-                        <option value="KIG">Kigoma</option>
+                    <select name="region" id="restRegionSelect" onchange="updateRestDistricts()" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        {region_options}
                     </select>
-                    <input type="text" name="district" placeholder="Eneo / Wilaya (mfano: Kigamboni)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <select name="district" id="restDistrictSelect" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        {default_districts}
+                    </select>
+                    <input type="text" name="street_landmark" placeholder="Mtaa / Kata (mfano: Mjimwema / Kariakoo)" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
                     <input type="tel" name="contact_phone" value="{saved_phone}" placeholder="Simu ya Mgahawa (Kwa Wateja)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
                     <input type="text" name="first_dish" placeholder="Chakula Maarufu (mfano: Biryani Kuku)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
                     <input type="number" name="starting_price" placeholder="Bei ya Chakula TZS (mfano: 10000)" min="500" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
@@ -3412,6 +3409,31 @@ def author_manage_restaurants(request: Request):
         </div>
 
         <script>
+        const TZ_DATA = {regions_json};
+        function updateRestDistricts() {{
+            const reg = document.getElementById('restRegionSelect').value;
+            const distSel = document.getElementById('restDistrictSelect');
+            distSel.innerHTML = '';
+            (TZ_DATA[reg] || []).forEach(function(d) {{
+                const opt = document.createElement('option');
+                opt.value = d;
+                opt.textContent = d;
+                distSel.appendChild(opt);
+            }});
+        }}
+
+        function addMenuBuilderRow() {{
+            const box = document.getElementById('menuRowsContainer');
+            const idx = box.children.length + 1;
+            const row = document.createElement('div');
+            row.style.cssText = 'display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;';
+            row.innerHTML =
+                '<input type="text" name="item_names" placeholder="' + idx + '. Jina la Chakula / Kinywaji" style="padding:9px; border:1px solid #ccc; border-radius:6px;">' +
+                '<select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;"><option value="Main Dish">Chakula Kikuu</option><option value="Nyama & Bites">Nyama &amp; Bites</option><option value="Breakfast">Supu / Breakfast</option><option value="Drinks">Vinywaji</option></select>' +
+                '<input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">';
+            box.appendChild(row);
+        }}
+
         function captureRestGps() {{
             const st = document.getElementById('restGpsStatus');
             if (!navigator.geolocation) {{
@@ -3481,7 +3503,6 @@ def author_manage_restaurants(request: Request):
     </body>
     </html>
     """
-
 @app.post("/author/restaurants/dispatch/{purchase_id}")
 def dispatch_restaurant_rider(
     request: Request,
@@ -6090,40 +6111,94 @@ def confirm_stay_payment_step(reference: str):
             status_code=500,
         )
 
-@app.post("/author/restaurants/add-menu")
-async def author_add_restaurant_menu_item(request: Request):
+@app.post("/author/restaurants/add")
+async def author_add_restaurant(
+    request: Request,
+    title: str = Form(...),
+    region: str = Form(...),
+    district: str = Form(""),
+    street_landmark: str = Form(""),
+    contact_phone: str = Form(""),
+    first_dish: str = Form(...),
+    starting_price: float = Form(...),
+    latitude: str = Form(""),
+    longitude: str = Form(""),
+    payout_method: str = Form(...),
+    payout_account: str = Form(...),
+    payout_account_name: str = Form(...),
+    photos: list[UploadFile] = File(...),
+):
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
         return RedirectResponse(url="/login?next=/author/restaurants", status_code=303)
 
-    form = await request.form()
-    product_id = int(form.get("product_id") or 0)
-    names = form.getlist("item_names")
-    tags = form.getlist("category_tags")
-    prices = form.getlist("prices")
+    valid_photos = [p for p in photos if p.filename]
+    if len(valid_photos) < 3:
+        return HTMLResponse(
+            "<script>alert('Tafadhali pakia picha zisizopungua 3 za mgahawa na vyakula!'); window.history.back();</script>",
+            status_code=400,
+        )
+
+    uploaded_urls: list[str] = []
+    for photo in valid_photos[:8]:
+        up = cloudinary.uploader.upload(photo.file, folder="gophigo_restaurants", resource_type="image")
+        if up.get("secure_url"):
+            uploaded_urls.append(up["secure_url"])
+
+    if len(uploaded_urls) < 3:
+        return HTMLResponse(
+            "<script>alert('Imeshindwa kupakia angalau picha 3. Jaribu tena.'); window.history.back();</script>",
+            status_code=500,
+        )
+
+    full_district = f"{district.strip()} ({street_landmark.strip()})".strip(" ()") if street_landmark.strip() else district.strip()
 
     with Session(engine) as session:
         author = session.exec(select(Author).where(Author.email == author_email)).first()
-        rest = session.get(Product, product_id)
-        if author and rest and rest.author_id == author.id:
-            for idx, raw_name in enumerate(names):
-                clean_name = str(raw_name or "").strip()
-                raw_price = str(prices[idx] if idx < len(prices) else "").strip()
-                tag_val = str(tags[idx] if idx < len(tags) else "Main Dish").strip()
-                if clean_name and raw_price:
-                    try:
-                        p_val = float(raw_price)
-                        if p_val > 0:
-                            session.add(
-                                RestaurantMenuItem(
-                                    product_id=rest.id,
-                                    item_name=clean_name,
-                                    category_tag=tag_val or "Main Dish",
-                                    price=p_val,
-                                )
-                            )
-                    except ValueError:
-                        continue
-            session.commit()
+        if not author:
+            return RedirectResponse(url="/login?next=/author/restaurants", status_code=303)
+
+        author.payout_method = payout_method.strip()
+        author.payout_account = payout_account.strip()
+        author.payout_account_name = payout_account_name.strip().title()
+        session.add(author)
+
+        rest = Product(
+            author_id=author.id,
+            title=title.strip(),
+            ussd_short_name=title.strip()[:14],
+            category="Restaurant",
+            price=starting_price,
+            cover_image=uploaded_urls[0],
+            gallery_images=json.dumps(uploaded_urls),
+            region=region.strip(),
+            region_code=region.strip()[:3].upper(),
+            district=full_district,
+            payout_method=payout_method.strip(),
+            payout_account=payout_account.strip(),
+            payout_account_name=payout_account_name.strip().title(),
+            product_code=f"REST-{uuid.uuid4().hex[:6].upper()}",
+            status="Pending Review",
+        )
+        session.add(rest)
+        session.commit()
+        session.refresh(rest)
+
+        lat_val = float(latitude) if latitude.strip() else None
+        lng_val = float(longitude) if longitude.strip() else None
+        session.execute(
+            text("UPDATE product SET latitude = :lat, longitude = :lng, contact_phone = :cp WHERE id = :pid"),
+            {"lat": lat_val, "lng": lng_val, "cp": contact_phone.strip() or payout_account.strip(), "pid": rest.id},
+        )
+
+        session.add(
+            RestaurantMenuItem(
+                product_id=rest.id,
+                item_name=first_dish.strip(),
+                category_tag="Main Dish",
+                price=float(starting_price),
+            )
+        )
+        session.commit()
 
     return RedirectResponse(url="/author/restaurants", status_code=303)
