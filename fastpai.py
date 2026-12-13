@@ -2144,8 +2144,8 @@ def initiate_vip_mobile_payment(
                     },
                     timeout=20.0,
                 )
-                data = resp.json() if resp.status_code in (200, 201) else {}
-                pay_rec.snippe_reference = (data.get("data") or {}).get("reference") or data.get("reference")
+                  data = resp.json() if resp.status_code in (200, 201) else {}
+                  pay_rec.snippe_reference = (data.get("data") or {}).get("reference") or data.get("reference")
             except Exception as e:
                 print("Snippe VIP push error:", e)
 
