@@ -2107,54 +2107,22 @@ def initiate_vip_mobile_payment(
                     "webhook_url": webhook_url,
                     "metadata": {"payment_ref": pay_ref, "account_number": acc_no},
                 }
-                cust_obj = session.get(Customer, p.customer_id) if p.customer_id else None
-                cust_email = (
-                cust_obj.email
-                if (cust_obj and cust_obj.email and "@" in cust_obj.email and not cust_obj.email.startswith("guest_"))
-                else "payments@gophigo.co.tz"
-            )
-                cust_full = (cust_obj.fullname if (cust_obj and cust_obj.fullname) else "Mteja Gophigo").strip()
-                name_parts = cust_full.split()
-                first_name = name_parts[0] if name_parts else "Mteja"
-                last_name = name_parts[-1] if len(name_parts) > 1 else "Gophigo"
-
-                try:
-                    resp = httpx.post(
+                resp = httpx.post(
                     "https://api.snippe.sh/v1/payments",
-                    json={
-                        "payment_type": "mobile",
-                        "details": {
-                            "amount": int(round(amt)),
-                            "currency": "TZS",
-                        },
-                        "phone_number": norm_phone,
-                        "customer": {
-                            "firstname": first_name,
-                            "lastname": last_name,
-                            "email": cust_email,
-                        },
-                        "metadata": {
-                            "purchase_reference": str(reference),
-                            "chunk_amount": str(int(round(amt))),
-                        },
-                    },
-                    headers={
-                        "Authorization": f"Bearer {snippe_key}",
-                        "Content-Type": "application/json",
-                    },
-                    timeout=20.0,
+                    json=payload,
+                    headers={"Authorization": f"Bearer {snippe_key}", "Content-Type": "application/json"},
+                    timeout=15.0,
                 )
-                  data = resp.json() if resp.status_code in (200, 201) else {}
-                  pay_rec.snippe_reference = (data.get("data") or {}).get("reference") or data.get("reference")
-                  except Exception as e:
-                  print("Snippe VIP push error:", e)
+                data = resp.json() if resp.status_code in (200, 201) else {}
+                pay_rec.snippe_reference = (data.get("data") or {}).get("reference") or data.get("reference")
+            except Exception as e:
+                print("Snippe VIP push error:", e)
 
         session.add(pay_rec)
         session.commit()
 
     info_msg = f"Ombi la malipo la TZS {pay_amount:,.0f} (Akaunti {acc_no}) limetumwa kwenye simu {pay_phone}. Weka PIN — yakisoma tu, dau lako linapanda ubaoni!"
     return RedirectResponse(f"/vip-bidding?acc={acc_no}&msg={quote(info_msg)}&ref={pay_ref}", status_code=303)
-
 
 @app.post("/vip-bidding/pay-bank")
 def submit_vip_bank_payment(
@@ -2224,7 +2192,7 @@ async def vip_bidding_webhook(request: Request):
     event_status = str(
         payload.get("status")
         or data.get("status")
-        or payload.get("event")
+        or payload.get("event") 
         or ""
     ).lower()
 
