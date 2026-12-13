@@ -2108,7 +2108,7 @@ def initiate_vip_mobile_payment(
                     "metadata": {"payment_ref": pay_ref, "account_number": acc_no},
                 }
                 cust_obj = session.get(Customer, p.customer_id) if p.customer_id else None
-            cust_email = (
+                cust_email = (
                 cust_obj.email
                 if (cust_obj and cust_obj.email and "@" in cust_obj.email and not cust_obj.email.startswith("guest_"))
                 else "payments@gophigo.co.tz"
