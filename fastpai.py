@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json
 import os      
-import random        
+import random         
 from typing import Optional    
 import uuid     
 
@@ -6191,25 +6191,25 @@ def trigger_stay_payment_charge(
             last_name = name_parts[-1] if len(name_parts) > 1 else "Gophigo"
 
             try:
+                snippe_payload = {
+                    "payment_type": "mobile",
+                    "details": {
+                        "amount": int(round(amt)),
+                        "currency": "TZS",
+                    },
+                    "phone_number": norm_phone,
+                    "customer": {
+                        "firstname": first_name,
+                        "lastname": last_name,
+                        "email": cust_email,
+                    },
+                    "metadata": {
+                        "purchase_reference": str(reference),
+                    },
+                }
                 resp = httpx.post(
                     "https://api.snippe.sh/v1/payments",
-                    json={
-                        "payment_type": "mobile",
-                        "details": {
-                            "amount": int(round(amt)),
-                            "currency": "TZS",
-                        },
-                        "phone_number": norm_phone,
-                        "customer": {
-                            "firstname": first_name,
-                            "lastname": last_name,
-                            "email": cust_email,
-                        },
-                        "metadata": {
-                            "purchase_reference": str(reference),
-                            "chunk_amount": str(int(round(amt))),
-                        },
-                    },
+                    json=snippe_payload,
                     headers={
                         "Authorization": f"Bearer {snippe_key}",
                         "Content-Type": "application/json",
@@ -6220,11 +6220,20 @@ def trigger_stay_payment_charge(
                 try:
                     body = resp.json()
                 except Exception:
-                    body = {"raw": resp.text[:200]}
+                    body = {"raw": resp.text[:250]}
 
                 if resp.status_code in (200, 201):
                     data_obj = body.get("data") if isinstance(body.get("data"), dict) else body
                     snippe_tx_ref = str(data_obj.get("reference") or data_obj.get("id") or "")
+                    tx_status = str(data_obj.get("status") or "").lower()
+                    fail_reason = data_obj.get("failure_reason") or data_obj.get("message") or ""
+
+                    if tx_status in ("failed", "cancelled", "rejected"):
+                        session.add(p)
+                        session.commit()
+                        err = f"Snippe ilikataa muamala ({tx_status.upper()}): {fail_reason or str(data_obj)[:180]}"
+                        return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
+
                     p.payout_ref = snippe_tx_ref
                     session.add(p)
                     session.commit()
@@ -6233,8 +6242,8 @@ def trigger_stay_payment_charge(
                 else:
                     session.add(p)
                     session.commit()
-                    err_detail = body.get("message") or body.get("error") or str(body)[:180]
-                    err = f"Snippe imekataa ombi (HTTP {resp.status_code}): {err_detail}"
+                    err_detail = body.get("message") or body.get("error") or str(body)[:220]
+                    err = f"Snippe Error (HTTP {resp.status_code}): {err_detail}"
                     return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
 
             except Exception as e:
@@ -6248,7 +6257,6 @@ def trigger_stay_payment_charge(
             f"<div style='max-width:600px; margin:40px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'><h3>Hitilafu ya Malipo:</h3><pre>{exc}</pre></div>",
             status_code=500,
         )
-
 
 def _auto_split_90_10_payout(session: Session, p: Purchase, paid_chunk: float) -> str:
     import httpx
