@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json
-import os     
+import os      
 import random       
 from typing import Optional    
 import uuid     
@@ -6191,25 +6191,25 @@ def trigger_stay_payment_charge(
             last_name = name_parts[-1] if len(name_parts) > 1 else "Gophigo"
 
             try:
+                snippe_payload = {
+                    "payment_type": "mobile",
+                    "details": {
+                        "amount": int(round(amt)),
+                        "currency": "TZS",
+                    },
+                    "phone_number": norm_phone,
+                    "customer": {
+                        "firstname": first_name,
+                        "lastname": last_name,
+                        "email": "bookings@gophigo.co.tz",
+                    },
+                    "metadata": {
+                        "purchase_reference": str(reference),
+                    },
+                }
                 resp = httpx.post(
                     "https://api.snippe.sh/v1/payments",
-                    json={
-                        "payment_type": "mobile",
-                        "details": {
-                            "amount": int(round(amt)),
-                            "currency": "TZS",
-                        },
-                        "phone_number": norm_phone,
-                        "customer": {
-                            "firstname": first_name,
-                            "lastname": last_name,
-                            "email": cust_email,
-                        },
-                        "metadata": {
-                            "purchase_reference": str(reference),
-                            "chunk_amount": str(int(round(amt))),
-                        },
-                    },
+                    json=snippe_payload,
                     headers={
                         "Authorization": f"Bearer {snippe_key}",
                         "Content-Type": "application/json",
@@ -6234,14 +6234,13 @@ def trigger_stay_payment_charge(
                     session.add(p)
                     session.commit()
                     err_detail = body.get("message") or body.get("error") or str(body)[:180]
-                    err = f"Snippe imekataa ombi (HTTP {resp.status_code}): {err_detail}"
+                    err = f"Snippe imekataa ombi (HTTP {resp.status_code} | Simu: {norm_phone} | Kiasi: {int(round(amt))}): {err_detail}"
                     return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
-
-            except Exception as e:
-                session.add(p)
-                session.commit()
-                err = f"Tatizo la mtandao kuunganisha Snippe: {e}"
-                return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
+                except Exception as e:
+                   session.add(p)
+                   session.commit()
+                   err = f"Tatizo la mtandao kuunganisha Snippe: {e}"
+                   return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
 
     except Exception as exc:
         return HTMLResponse(
