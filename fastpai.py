@@ -6,7 +6,7 @@ import json
 import os      
 import random         
 from typing import Optional    
-import uuid     
+import uuid      
 
 import cloudinary
 import cloudinary.uploader
@@ -6203,10 +6203,11 @@ def trigger_stay_payment_charge(
                         "lastname": last_name,
                         "email": cust_email,
                     },
+                    "webhook_url": "https://www.gophigo.co.tz/payments/webhook",
                     "metadata": {
                         "purchase_reference": str(reference),
                     },
-                }
+                }                
                 resp = httpx.post(
                     "https://api.snippe.sh/v1/payments",
                     json=snippe_payload,
