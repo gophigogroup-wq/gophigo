@@ -6200,14 +6200,14 @@ def trigger_stay_payment_charge(
                     err = f"Snippe imekataa ombi (HTTP {resp.status_code}): {err_detail}"
                     return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
 
-                except Exception as e:
+                 except Exception as e:
                    session.add(p)
                    session.commit()
                    err = f"Tatizo la mtandao kuunganisha Snippe: {e}"
                    return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
 
-    except Exception as exc:
-        return HTMLResponse(
+               except Exception as exc:
+               return HTMLResponse(
             f"<div style='max-width:600px; margin:40px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'><h3>Hitilafu ya Malipo:</h3><pre>{exc}</pre></div>",
             status_code=500,
         )
