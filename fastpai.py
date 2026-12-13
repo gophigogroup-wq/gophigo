@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json
 import os       
-import random            
+import random             
 from typing import Optional    
 import uuid       
 
@@ -519,7 +519,7 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
                 extra_info = "News & Article"
             elif p.category == "Ticket":
                 extra_info = "Event Ticket"
-            elif category in ("Hall", "Fun", "shop"): 
+            elif category in ("Hall", "Fun", "Shop"): 
                 extra_info = f"{p.category} • {p.district or ''}, {p.region or ''}".strip(" •,")
             elif p.category in ("Hotel", "Apartment"):
                 extra_info = f"{p.category} • {p.district or ''}, {p.region or ''}".strip(" •,")
@@ -6747,7 +6747,6 @@ def download_shop_csv_template():
         headers={"Content-Disposition": "attachment; filename=gophigo_shop_template.csv"},
     )
 
-
 @app.get("/author/shops", response_class=HTMLResponse)
 def author_manage_shops(request: Request):
     author_email = get_signed_cookie(request, "author_email")
@@ -6876,27 +6875,7 @@ def author_manage_shops(request: Request):
             <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
                 <h2 style="margin:0 0 6px;">🛒 Sajili Supermarket au Duka Lako</h2>
                 <p style="color:#7f8c8d; font-size:13px; margin-top:0;">Uza bidhaa za rejareja au jumla. Baada ya kusajili duka, utaweza kupakia mamia ya bidhaa kwa <strong>CSV/Excel Template</strong> au moja moja pamoja na picha na rangi/saizi.</p>
-                <div style="grid-column: 1 / -1; background:#f0fdf4; padding:14px; border-radius:8px; border:1.5px dashed #16a34a;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-                            <label style="font-size:13px; font-weight:bold; color:#14532d;">📸 Picha za Duka / Supermarket (Angalau 3 — Nje, Rafu za Ndani, Bidhaa):</label>
-                            <span id="shopCounterBadge" style="background:#e74c3c; color:white; padding:4px 10px; border-radius:12px; font-size:12px; font-weight:bold;">
-                                Picha zilizochaguliwa: 0 (Zinahitajika 3+)
-                            </span>
-                        </div>
-                        <input type="file" id="shopHiddenPhotos" name="photos" accept="image/*" multiple style="display:none;">
-                        <input type="file" id="shopPickerBtn" accept="image/*" multiple style="display:none;">
-                        <button type="button" onclick="document.getElementById('shopPickerBtn').click()" style="background:#16a34a; color:white; border:none; padding:9px 16px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:13px;">
-                            + Chagua / Ongeza Picha (Moja moja au Nyingi)
-                        </button>
-                        <div id="shopPreviewGrid" style="display:flex; flex-wrap:wrap; gap:10px; margin-top:12px;"></div>
-                    </div>
-                        <input type="file" id="shopHiddenPhotos" name="photos" accept="image/*" multiple style="display:none;">
-                        <input type="file" id="shopPickerBtn" accept="image/*" multiple style="display:none;">
-                        <button type="button" onclick="document.getElementById('shopPickerBtn').click()" style="background:#16a34a; color:white; border:none; padding:9px 16px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:13px;">
-                            + Chagua / Ongeza Picha (Moja moja au Nyingi)
-                        </button>
-                        <div id="shopPreviewGrid" style="display:flex; flex-wrap:wrap; gap:10px; margin-top:12px;"></div>
-                    </div>
+                <form action="/author/shops/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px; margin-top:14px;">
                     <input type="text" name="title" placeholder="Jina la Supermarket / Duka" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
                     <select name="region" id="shopRegSel" onchange="updateShopDists()" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">{region_options}</select>
                     <select name="district" id="shopDistSel" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">{default_districts}</select>
@@ -6911,56 +6890,7 @@ def author_manage_shops(request: Request):
                         <input type="hidden" name="latitude" id="shopLatInput">
                         <input type="hidden" name="longitude" id="shopLngInput">
                         <button type="button" onclick="captureShopGps()" style="background:#2d6a4f; color:white; border:none; padding:9px 14px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12.5px;">📍 Chukua GPS ya Duka</button>
-                    (function() {{
-            const picker = document.getElementById('shopPickerBtn');
-            const hiddenInput = document.getElementById('shopHiddenPhotos');
-            const grid = document.getElementById('shopPreviewGrid');
-            const badge = document.getElementById('shopCounterBadge');
-            let storedFiles = [];
-
-            function syncAndRender() {{
-                const dt = new DataTransfer();
-                storedFiles.forEach(function(f) {{ dt.items.add(f); }});
-                hiddenInput.files = dt.files;
-
-                const count = storedFiles.length;
-                if (count >= 3) {{
-                    badge.style.background = '#27ae60';
-                    badge.textContent = '✅ Picha zilizochaguliwa: ' + count + ' (Tayari kuhifadhi!)';
-                }} else {{
-                    badge.style.background = '#e74c3c';
-                    badge.textContent = 'Picha zilizochaguliwa: ' + count + ' (Bado ' + (3 - count) + ' kufika 3)';
-                }}
-
-                grid.innerHTML = '';
-                storedFiles.forEach(function(file, idx) {{
-                    const url = URL.createObjectURL(file);
-                    const card = document.createElement('div');
-                    card.style.cssText = 'position:relative; width:88px; height:88px; border-radius:8px; overflow:hidden; border:1px solid #cbd5e1; background:white;';
-                    card.innerHTML =
-                        '<img src="' + url + '" style="width:100%; height:100%; object-fit:cover;">' +
-                        '<span style="position:absolute; bottom:2px; left:4px; background:rgba(0,0,0,0.65); color:white; font-size:10px; padding:1px 5px; border-radius:4px;">#' + (idx + 1) + '</span>' +
-                        '<button type="button" style="position:absolute; top:2px; right:2px; background:#e74c3c; color:white; border:none; width:20px; height:20px; border-radius:50%; font-size:11px; cursor:pointer; line-height:1;">✕</button>';
-                    card.querySelector('button').onclick = function() {{
-                        storedFiles.splice(idx, 1);
-                        syncAndRender();
-                    }};
-                    grid.appendChild(card);
-                }});
-            }}
-
-            picker.addEventListener('change', function() {{
-                Array.from(picker.files).forEach(function(file) {{
-                    if (storedFiles.length < 8) {{
-                        storedFiles.push(file);
-                    }}
-                }});
-                picker.value = '';
-                syncAndRender();
-            }});
-        }})();    
-                        
-                    <div>
+                    </div>
 
                     <div style="grid-column: 1 / -1; background:#f8f9fa; padding:12px; border-radius:8px; border:1px solid #e1e8ed;">
                         <strong style="font-size:13px; display:block; margin-bottom:8px;">💳 Lipa Namba / Akaunti ya Kupokea Malipo:</strong>
@@ -6980,8 +6910,18 @@ def author_manage_shops(request: Request):
                     </div>
 
                     <div style="grid-column: 1 / -1; background:#f0fdf4; padding:14px; border-radius:8px; border:1.5px dashed #16a34a;">
-                        <label style="font-size:13px; font-weight:bold; display:block; margin-bottom:6px;">📸 Picha za Duka / Supermarket (Angalau 3 — Nje, Rafu za Ndani, Bidhaa):</label>
-                        <input type="file" name="photos" accept="image/*" multiple required style="width:100%; font-size:13px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                            <label style="font-size:13px; font-weight:bold; color:#14532d;">📸 Picha za Duka / Supermarket (Angalau 3 — Nje, Rafu za Ndani, Bidhaa):</label>
+                            <span id="shopCounterBadge" style="background:#e74c3c; color:white; padding:4px 10px; border-radius:12px; font-size:12px; font-weight:bold;">
+                                Picha zilizochaguliwa: 0 (Zinahitajika 3+)
+                            </span>
+                        </div>
+                        <input type="file" id="shopHiddenPhotos" name="photos" accept="image/*" multiple style="display:none;">
+                        <input type="file" id="shopPickerBtn" accept="image/*" multiple style="display:none;">
+                        <button type="button" onclick="document.getElementById('shopPickerBtn').click()" style="background:#16a34a; color:white; border:none; padding:9px 16px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:13px;">
+                            + Chagua / Ongeza Picha (Moja moja au Nyingi)
+                        </button>
+                        <div id="shopPreviewGrid" style="display:flex; flex-wrap:wrap; gap:10px; margin-top:12px;"></div>
                     </div>
 
                     <div style="grid-column: 1 / -1; background:#fff8e1; border:1.5px solid #f59e0b; padding:12px 14px; border-radius:8px; display:flex; align-items:flex-start; gap:10px;">
@@ -7086,6 +7026,8 @@ def author_manage_shops(request: Request):
     </body>
     </html>
     """
+
+
 
 @app.post("/author/shops/add")
 async def author_add_shop(request: Request):
@@ -7630,6 +7572,14 @@ def view_shop_storefront(request: Request, product_id: int, q: str = "", cat: st
                 media_block = f'''
                 <div style="width:100%; height:145px; background:#ffffff; border:1px solid #e5e7eb; border-radius:8px; margin-bottom:8px; display:flex; align-items:center; justify-content:center; overflow:hidden;">
                     <img src="{it.image_url}" alt="{it.item_name}" loading="lazy" style="width:100%; height:100%; object-fit:contain;">
+                </div>
+                '''
+            else:
+                initials = "".join([w[0].upper() for w in it.item_name.split()[:2]]) or "GP"
+                media_block = f'''
+                <div style="width:100%; height:115px; border-radius:8px; margin-bottom:8px; background:linear-gradient(135deg, #ecfdf5, #d1fae5); border:1px dashed #6ee7b7; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#065f46;">
+                    <div style="font-size:24px; font-weight:900; letter-spacing:1px;">{initials}</div>
+                    <div style="font-size:10.5px; font-weight:700; opacity:0.8;">{it.category_tag}</div>
                 </div>
                 '''
                 
