@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json
 import os    
-import random     
+import random      
 from typing import Optional    
 import uuid     
 
@@ -3755,7 +3755,6 @@ def view_restaurant_page(request: Request, product_id: int):
 async def submit_restaurant_order(request: Request, product_id: int):
     form = await request.form()
     fulfillment_type = str(form.get("fulfillment_type") or "Delivery")
-    fulfillment_type = str(form.get("fulfillment_type") or "Delivery")
     vehicle_type = str(form.get("vehicle_type") or "Bodaboda")
     customer_name = str(form.get("customer_name") or "Mteja").strip()
     phone_number = str(form.get("phone_number") or "").strip()
@@ -4133,6 +4132,19 @@ def admin_reject_restaurant(request: Request, product_id: int):
             session.add(rest)
             session.commit()
     return RedirectResponse(url="/admin/restaurants", status_code=303)
+def _generate_bus_seat_labels(total_seats: int = 45) -> list[str]:
+    """Inatengeneza namba za viti vya basi (mfano: 1A, 1B, 1C, 1D ...) kulingana na ukubwa wa basi."""
+    cols = ["A", "B", "C", "D"]
+    labels: list[str] = []
+    seat_count = max(12, min(80, int(total_seats or 45)))
+    row_num = 1
+    while len(labels) < seat_count:
+        for col in cols:
+            if len(labels) >= seat_count:
+                break
+            labels.append(f"{row_num}{col}")
+        row_num += 1
+    return labels
 
 @app.get("/author/buses", response_class=HTMLResponse)
 def author_manage_buses(request: Request, check_bus_id: int = 0, check_date: str = ""):
@@ -6332,7 +6344,6 @@ async def author_add_restaurant(request: Request):
             "<script>alert('❌ Lazima ukubali Vigezo na Masharti (Terms & Conditions) kabla ya kusajili mgahawa!'); window.history.back();</script>",
             status_code=400,
         )
-    form = await request.form()
     title = str(form.get("title") or "").strip()
     region = str(form.get("region") or "").strip()
     district = str(form.get("district") or "").strip()
