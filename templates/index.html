@@ -2,7 +2,7 @@
 
 {% block title %}Gophigo Store — Books, Media, Events & Hospitality{% endblock %}
 
-{% block extra_head %} 
+{% block extra_head %}  
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
     body { font-family: 'Poppins', Arial, sans-serif; }
@@ -128,6 +128,7 @@
     <a href="/?category=Book" class="cat-btn {{ 'active' if category == 'Book' else 'inactive' }}">📚 Books</a>
     <a href="/?category=Media" class="cat-btn {{ 'active' if category == 'Media' else 'inactive' }}">🎬 Movies &amp; Music</a>
     <a href="/?category=Hotel" class="cat-btn {{ 'active' if is_hospitality else 'inactive' }}">🏨 Hotel, Food &amp; Halls</a>
+    <a href="/?category=Shop" class="cat-tab {% if category == 'Shop' %}active{% endif %}">🛒 Supermarkets &amp; Maduka</a>
     <a href="/?category=Ticket" class="cat-btn {{ 'active' if is_tickets else 'inactive' }}">🎫 Tickets &amp; Travel</a>
     <a href="/?category=Manual" class="cat-btn {{ 'active' if category == 'Manual' else 'inactive' }}">🎓 Manuals</a>
     <a href="/?category=Newspaper" class="cat-btn {{ 'active' if category == 'Newspaper' else 'inactive' }}">📰 Magazeti</a>
@@ -140,6 +141,7 @@
 <div class="sub-tabs">
     <a href="/?category=Hotel" class="sub-btn {{ 'active' if category in ['Hotel', 'Apartment'] else 'inactive' }}">🏨 Hotels &amp; Apartments</a>
     <a href="/?category=Restaurant" class="sub-btn {{ 'active' if category == 'Restaurant' else 'inactive' }}">🍽️ Restaurants &amp; Delivery</a>
+    <a href="/?category=Shop" class="cat-tab {% if category == 'Shop' %}active{% endif %}">🛒 Supermarkets &amp; Maduka</a>
     <a href="/?category=Hall" class="sub-btn {{ 'active' if category == 'Hall' else 'inactive' }}">🏛️ Event &amp; Wedding Halls</a>
 </div>
 {% endif %}
