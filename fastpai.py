@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json
 import os     
-import random      
+import random       
 from typing import Optional    
 import uuid     
 
@@ -2107,11 +2107,42 @@ def initiate_vip_mobile_payment(
                     "webhook_url": webhook_url,
                     "metadata": {"payment_ref": pay_ref, "account_number": acc_no},
                 }
+                cust_obj = session.get(Customer, p.customer_id) if p.customer_id else None
+            cust_email = (
+                cust_obj.email
+                if (cust_obj and cust_obj.email and "@" in cust_obj.email and not cust_obj.email.startswith("guest_"))
+                else "payments@gophigo.co.tz"
+            )
+            cust_full = (cust_obj.fullname if (cust_obj and cust_obj.fullname) else "Mteja Gophigo").strip()
+            name_parts = cust_full.split()
+            first_name = name_parts[0] if name_parts else "Mteja"
+            last_name = name_parts[-1] if len(name_parts) > 1 else "Gophigo"
+
+            try:
                 resp = httpx.post(
                     "https://api.snippe.sh/v1/payments",
-                    json=payload,
-                    headers={"Authorization": f"Bearer {snippe_key}", "Content-Type": "application/json"},
-                    timeout=15.0,
+                    json={
+                        "payment_type": "mobile",
+                        "details": {
+                            "amount": int(round(amt)),
+                            "currency": "TZS",
+                        },
+                        "phone_number": norm_phone,
+                        "customer": {
+                            "firstname": first_name,
+                            "lastname": last_name,
+                            "email": cust_email,
+                        },
+                        "metadata": {
+                            "purchase_reference": str(reference),
+                            "chunk_amount": str(int(round(amt))),
+                        },
+                    },
+                    headers={
+                        "Authorization": f"Bearer {snippe_key}",
+                        "Content-Type": "application/json",
+                    },
+                    timeout=20.0,
                 )
                 data = resp.json() if resp.status_code in (200, 201) else {}
                 pay_rec.snippe_reference = (data.get("data") or {}).get("reference") or data.get("reference")
@@ -6180,27 +6211,7 @@ def trigger_stay_payment_charge(
                 err = f"Namba ya simu ({phone_number}) si sahihi. Andika kama 0712345678."
                 return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
 
-            try:
-                resp = httpx.post(
-                    "https://api.snippe.sh/v1/payments",
-                    json={
-                        "payment_type": "mobile",
-                        "details": {"amount": int(amt), "currency": "TZS"},
-                        "phone_number": norm_phone,
-                        "customer": {
-                            "firstname": "Mteja",
-                            "lastname": "Gophigo",
-                            "email": "bookings@gophigo.co.tz",
-                        },
-                        "metadata": {"purchase_reference": reference, "chunk_amount": int(amt)},
-                    },
-                    headers={
-                        "Authorization": f"Bearer {snippe_key}",
-                        "Content-Type": "application/json",
-                    },
-                    timeout=20.0,
-                )
-                body = {}
+            
                 try:
                     body = resp.json()
                 except Exception:
@@ -6237,7 +6248,43 @@ def trigger_stay_payment_charge(
 def confirm_stay_payment_step(reference: str):
     from urllib.parse import quote
     import httpx
+   cust_obj = session.get(Customer, p.customer_id) if p.customer_id else None
+            cust_email = (
+                cust_obj.email
+                if (cust_obj and cust_obj.email and "@" in cust_obj.email and not cust_obj.email.startswith("guest_"))
+                else "payments@gophigo.co.tz"
+            )
+            cust_full = (cust_obj.fullname if (cust_obj and cust_obj.fullname) else "Mteja Gophigo").strip()
+            name_parts = cust_full.split()
+            first_name = name_parts[0] if name_parts else "Mteja"
+            last_name = name_parts[-1] if len(name_parts) > 1 else "Gophigo"
 
+            try:
+                resp = httpx.post(
+                    "https://api.snippe.sh/v1/payments",
+                    json={
+                        "payment_type": "mobile",
+                        "details": {
+                            "amount": int(round(amt)),
+                            "currency": "TZS",
+                        },
+                        "phone_number": norm_phone,
+                        "customer": {
+                            "firstname": first_name,
+                            "lastname": last_name,
+                            "email": cust_email,
+                        },
+                        "metadata": {
+                            "purchase_reference": str(reference),
+                            "chunk_amount": str(int(round(amt))),
+                        },
+                    },
+                    headers={
+                        "Authorization": f"Bearer {snippe_key}",
+                        "Content-Type": "application/json",
+                    },
+                    timeout=20.0,
+                )
     try:
         with Session(engine) as session:
             p = session.exec(select(Purchase).where(Purchase.reference == reference)).first()
