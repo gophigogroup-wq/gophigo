@@ -6252,7 +6252,7 @@ def trigger_stay_payment_charge(
 def confirm_stay_payment_step(reference: str):
     from urllib.parse import quote
     import httpx
-   cust_obj = session.get(Customer, p.customer_id) if p.customer_id else None
+            cust_obj = session.get(Customer, p.customer_id) if p.customer_id else None
             cust_email = (
                 cust_obj.email
                 if (cust_obj and cust_obj.email and "@" in cust_obj.email and not cust_obj.email.startswith("guest_"))
