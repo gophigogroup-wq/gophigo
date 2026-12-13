@@ -2118,8 +2118,8 @@ def initiate_vip_mobile_payment(
                 first_name = name_parts[0] if name_parts else "Mteja"
                 last_name = name_parts[-1] if len(name_parts) > 1 else "Gophigo"
 
-            try:
-                resp = httpx.post(
+                try:
+                    resp = httpx.post(
                     "https://api.snippe.sh/v1/payments",
                     json={
                         "payment_type": "mobile",
