@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json
 import os      
-import random       
+import random        
 from typing import Optional    
 import uuid     
 
@@ -6137,116 +6137,6 @@ def stay_payment_checkout_page(request: Request, reference: str, msg: str = "", 
     </html>
     """
 
-@app.post("/stays/pay/{reference}/charge")
-def trigger_stay_payment_charge(
-    request: Request,
-    reference: str,
-    pay_mode: str = Form("full"),
-    pay_amount: float = Form(...),
-    phone_number: str = Form(...),
-):
-    from urllib.parse import quote
-    import httpx
-
-    try:
-        with Session(engine) as session:
-            p = session.exec(select(Purchase).where(Purchase.reference == reference)).first()
-            if not p:
-                return RedirectResponse("/", status_code=303)
-
-            total_cost = float(p.total_price or 0)
-            paid_so_far = float(p.amount_paid or 0)
-            balance = max(0.0, total_cost - paid_so_far)
-            amt = min(balance, max(1000.0, float(pay_amount)))
-
-            p.phone_number = phone_number.strip()
-            p.is_installment = (pay_mode == "installment")
-            p.escrow_held = amt
-            p.payout_ref = ""
-
-            norm_phone = _normalize_tz_phone(phone_number)
-            snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
-
-            if not snippe_key:
-                session.add(p)
-                session.commit()
-                err = "SNIPPE_API_KEY haipo kwenye Environment Variables za Render!"
-                return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
-
-            if not norm_phone or len(norm_phone) != 12:
-                session.add(p)
-                session.commit()
-                err = f"Namba ya simu ({phone_number}) si sahihi. Andika kama 0712345678."
-                return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
-
-            cust_obj = session.get(Customer, p.customer_id) if p.customer_id else None
-            cust_email = (
-                cust_obj.email
-                if (cust_obj and cust_obj.email and "@" in cust_obj.email and not cust_obj.email.startswith("guest_"))
-                else "payments@gophigo.co.tz"
-            )
-            cust_full = (cust_obj.fullname if (cust_obj and cust_obj.fullname) else "Mteja Gophigo").strip()
-            name_parts = cust_full.split()
-            first_name = name_parts[0] if name_parts else "Mteja"
-            last_name = name_parts[-1] if len(name_parts) > 1 else "Gophigo"
-
-            try:
-                snippe_payload = {
-                    "payment_type": "mobile",
-                    "details": {
-                        "amount": int(round(amt)),
-                        "currency": "TZS",
-                    },
-                    "phone_number": norm_phone,
-                    "customer": {
-                        "firstname": first_name,
-                        "lastname": last_name,
-                        "email": "bookings@gophigo.co.tz",
-                    },
-                    "metadata": {
-                        "purchase_reference": str(reference),
-                    },
-                }
-                resp = httpx.post(
-                    "https://api.snippe.sh/v1/payments",
-                    json=snippe_payload,
-                    headers={
-                        "Authorization": f"Bearer {snippe_key}",
-                        "Content-Type": "application/json",
-                    },
-                    timeout=20.0,
-                )
-                body = {}
-                try:
-                    body = resp.json()
-                except Exception:
-                    body = {"raw": resp.text[:200]}
-
-                if resp.status_code in (200, 201):
-                    data_obj = body.get("data") if isinstance(body.get("data"), dict) else body
-                    snippe_tx_ref = str(data_obj.get("reference") or data_obj.get("id") or "")
-                    p.payout_ref = snippe_tx_ref
-                    session.add(p)
-                    session.commit()
-                    msg = f"📲 USSD Push ya TZS {amt:,.0f} imetumwa kwenye {norm_phone}! Angalia simu yako uweke PIN (Ref: {snippe_tx_ref})."
-                    return RedirectResponse(url=f"/stays/pay/{reference}?msg={quote(msg)}", status_code=303)
-                else:
-                    session.add(p)
-                    session.commit()
-                    err_detail = body.get("message") or body.get("error") or str(body)[:180]
-                    err = f"Snippe imekataa ombi (HTTP {resp.status_code} | Simu: {norm_phone} | Kiasi: {int(round(amt))}): {err_detail}"
-                    return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
-                except Exception as e:
-                   session.add(p)
-                   session.commit()
-                   err = f"Tatizo la mtandao kuunganisha Snippe: {e}"
-                   return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
-
-    except Exception as exc:
-        return HTMLResponse(
-            f"<div style='max-width:600px; margin:40px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'><h3>Hitilafu ya Malipo:</h3><pre>{exc}</pre></div>",
-            status_code=500,
-        )
 @app.post("/stays/pay/{reference}/charge")
 def trigger_stay_payment_charge(
     request: Request,
