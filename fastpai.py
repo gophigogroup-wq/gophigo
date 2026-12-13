@@ -6,7 +6,7 @@ import json
 import os      
 import random          
 from typing import Optional    
-import uuid      
+import uuid       
 
 import cloudinary
 import cloudinary.uploader
@@ -7019,75 +7019,83 @@ def author_manage_shops(request: Request):
     </html>
     """
 
-
 @app.post("/author/shops/add")
 async def author_add_shop(request: Request):
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
         return RedirectResponse(url="/login?next=/author/shops", status_code=303)
 
-    form = await request.form()
-    if str(form.get("accept_terms") or "") != "yes":
-        return HTMLResponse("<script>alert('❌ Lazima ukubali Vigezo na Masharti!'); window.history.back();</script>", status_code=400)
+    try:
+        form = await request.form()
+        if str(form.get("accept_terms") or "") != "yes":
+            return HTMLResponse("<script>alert('❌ Lazima ukubali Vigezo na Masharti!'); window.history.back();</script>", status_code=400)
 
-    photos = [p for p in form.getlist("photos") if getattr(p, "filename", None)]
-    if len(photos) < 3:
-        return HTMLResponse("<script>alert('Pakia picha zisizopungua 3 za duka!'); window.history.back();</script>", status_code=400)
+        photos = [p for p in form.getlist("photos") if getattr(p, "filename", None)]
+        if len(photos) < 3:
+            return HTMLResponse("<script>alert('Pakia picha zisizopungua 3 za duka!'); window.history.back();</script>", status_code=400)
 
-    uploaded_urls = []
-    for ph in photos[:8]:
-        up = cloudinary.uploader.upload(ph.file, folder="gophigo_shops", resource_type="image")
-        if up.get("secure_url"):
-            uploaded_urls.append(up["secure_url"])
+        uploaded_urls = []
+        for ph in photos[:8]:
+            up = cloudinary.uploader.upload(ph.file, folder="gophigo_shops", resource_type="image")
+            if up.get("secure_url"):
+                uploaded_urls.append(up["secure_url"])
 
-    title = str(form.get("title") or "").strip()
-    region = str(form.get("region") or "").strip()
-    district = str(form.get("district") or "").strip()
-    street = str(form.get("street_landmark") or "").strip()
-    full_district = f"{district} ({street})".strip(" ()") if street else district
+        if len(uploaded_urls) < 3:
+            return HTMLResponse("<script>alert('Imeshindwa kupakia picha 3. Jaribu tena.'); window.history.back();</script>", status_code=500)
 
-    with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == author_email)).first()
-        if not author:
-            return RedirectResponse(url="/login", status_code=303)
+        title = str(form.get("title") or "").strip()
+        region = str(form.get("region") or "").strip()
+        district = str(form.get("district") or "").strip()
+        street = str(form.get("street_landmark") or "").strip()
+        full_district = f"{district} ({street})".strip(" ()") if street else district
 
-        shop = Product(
-            author_id=author.id,
-            title=title,
-            ussd_short_name=title[:14],
-            category="Shop",
-            price=1000.0,
-            cover_image=uploaded_urls[0],
-            gallery_images=json.dumps(uploaded_urls),
-            region=region,
-            region_code=region[:3].upper(),
-            district=full_district,
-            payout_method=str(form.get("payout_method") or "").strip(),
-            payout_account=str(form.get("payout_account") or "").strip(),
-            payout_account_name=str(form.get("payout_account_name") or "").strip().title(),
-            product_code=f"SHOP-{uuid.uuid4().hex[:6].upper()}",
-            status="Pending Review",
+        shop_id = 0
+        with Session(engine) as session:
+            author = session.exec(select(Author).where(Author.email == author_email)).first()
+            if not author:
+                return RedirectResponse(url="/login", status_code=303)
+
+            shop = Product(
+                author_id=author.id,
+                title=title,
+                ussd_short_name=title[:14],
+                category="Shop",
+                price=1000.0,
+                cover_image=uploaded_urls[0],
+                gallery_images=json.dumps(uploaded_urls),
+                region=region,
+                region_code=region[:3].upper(),
+                district=full_district,
+                payout_method=str(form.get("payout_method") or "").strip(),
+                payout_account=str(form.get("payout_account") or "").strip(),
+                payout_account_name=str(form.get("payout_account_name") or "").strip().title(),
+                product_code=f"SHOP-{uuid.uuid4().hex[:6].upper()}",
+                status="Pending Review",
+            )
+            session.add(shop)
+            session.commit()
+            session.refresh(shop)
+            shop_id = int(shop.id)
+
+            lat_s = str(form.get("latitude") or "").strip()
+            lng_s = str(form.get("longitude") or "").strip()
+            session.execute(
+                text("UPDATE product SET latitude = :lat, longitude = :lng, contact_phone = :cp WHERE id = :pid"),
+                {
+                    "lat": float(lat_s) if lat_s else None,
+                    "lng": float(lng_s) if lng_s else None,
+                    "cp": str(form.get("contact_phone") or shop.payout_account).strip(),
+                    "pid": shop_id,
+                },
+            )
+            session.commit()
+
+        return RedirectResponse(url=f"/author/shops/manage/{shop_id}", status_code=303)
+    except Exception as exc:
+        return HTMLResponse(
+            f"<div style='max-width:600px; margin:40px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'><h3>Hitilafu ya Kusajili Duka:</h3><pre>{exc}</pre></div>",
+            status_code=500,
         )
-        session.add(shop)
-        session.commit()
-        session.refresh(shop)
-
-        lat_s = str(form.get("latitude") or "").strip()
-        lng_s = str(form.get("longitude") or "").strip()
-        session.execute(
-            text("UPDATE product SET latitude = :lat, longitude = :lng, contact_phone = :cp WHERE id = :pid"),
-            {
-                "lat": float(lat_s) if lat_s else None,
-                "lng": float(lng_s) if lng_s else None,
-                "cp": str(form.get("contact_phone") or shop.payout_account).strip(),
-                "pid": shop.id,
-            },
-        )
-        session.commit()
-
-    return RedirectResponse(url=f"/author/shops/manage/{shop.id}", status_code=303)
-
-
 @app.get("/author/shops/manage/{product_id}", response_class=HTMLResponse)
 def author_manage_shop_items_page(request: Request, product_id: int, msg: str = ""):
     author_email = get_signed_cookie(request, "author_email")
