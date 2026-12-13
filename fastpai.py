@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json
 import os      
-import random          
+import random           
 from typing import Optional    
 import uuid       
 
@@ -6925,7 +6925,20 @@ def author_manage_shops(request: Request):
             <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
                 <h2 style="margin:0 0 6px;">🛒 Sajili Supermarket au Duka Lako</h2>
                 <p style="color:#7f8c8d; font-size:13px; margin-top:0;">Uza bidhaa za rejareja au jumla. Baada ya kusajili duka, utaweza kupakia mamia ya bidhaa kwa <strong>CSV/Excel Template</strong> au moja moja pamoja na picha na rangi/saizi.</p>
-                <form action="/author/shops/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px; margin-top:14px;">
+                <div style="grid-column: 1 / -1; background:#f0fdf4; padding:14px; border-radius:8px; border:1.5px dashed #16a34a;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                            <label style="font-size:13px; font-weight:bold; color:#14532d;">📸 Picha za Duka / Supermarket (Angalau 3 — Nje, Rafu za Ndani, Bidhaa):</label>
+                            <span id="shopCounterBadge" style="background:#e74c3c; color:white; padding:4px 10px; border-radius:12px; font-size:12px; font-weight:bold;">
+                                Picha zilizochaguliwa: 0 (Zinahitajika 3+)
+                            </span>
+                        </div>
+                        <input type="file" id="shopHiddenPhotos" name="photos" accept="image/*" multiple style="display:none;">
+                        <input type="file" id="shopPickerBtn" accept="image/*" multiple style="display:none;">
+                        <button type="button" onclick="document.getElementById('shopPickerBtn').click()" style="background:#16a34a; color:white; border:none; padding:9px 16px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:13px;">
+                            + Chagua / Ongeza Picha (Moja moja au Nyingi)
+                        </button>
+                        <div id="shopPreviewGrid" style="display:flex; flex-wrap:wrap; gap:10px; margin-top:12px;"></div>
+                    </div>
                     <input type="text" name="title" placeholder="Jina la Supermarket / Duka" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
                     <select name="region" id="shopRegSel" onchange="updateShopDists()" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">{region_options}</select>
                     <select name="district" id="shopDistSel" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">{default_districts}</select>
@@ -6940,7 +6953,56 @@ def author_manage_shops(request: Request):
                         <input type="hidden" name="latitude" id="shopLatInput">
                         <input type="hidden" name="longitude" id="shopLngInput">
                         <button type="button" onclick="captureShopGps()" style="background:#2d6a4f; color:white; border:none; padding:9px 14px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12.5px;">📍 Chukua GPS ya Duka</button>
-                    </div>
+                    (function() {{
+            const picker = document.getElementById('shopPickerBtn');
+            const hiddenInput = document.getElementById('shopHiddenPhotos');
+            const grid = document.getElementById('shopPreviewGrid');
+            const badge = document.getElementById('shopCounterBadge');
+            let storedFiles = [];
+
+            function syncAndRender() {{
+                const dt = new DataTransfer();
+                storedFiles.forEach(function(f) {{ dt.items.add(f); }});
+                hiddenInput.files = dt.files;
+
+                const count = storedFiles.length;
+                if (count >= 3) {{
+                    badge.style.background = '#27ae60';
+                    badge.textContent = '✅ Picha zilizochaguliwa: ' + count + ' (Tayari kuhifadhi!)';
+                }} else {{
+                    badge.style.background = '#e74c3c';
+                    badge.textContent = 'Picha zilizochaguliwa: ' + count + ' (Bado ' + (3 - count) + ' kufika 3)';
+                }}
+
+                grid.innerHTML = '';
+                storedFiles.forEach(function(file, idx) {{
+                    const url = URL.createObjectURL(file);
+                    const card = document.createElement('div');
+                    card.style.cssText = 'position:relative; width:88px; height:88px; border-radius:8px; overflow:hidden; border:1px solid #cbd5e1; background:white;';
+                    card.innerHTML =
+                        '<img src="' + url + '" style="width:100%; height:100%; object-fit:cover;">' +
+                        '<span style="position:absolute; bottom:2px; left:4px; background:rgba(0,0,0,0.65); color:white; font-size:10px; padding:1px 5px; border-radius:4px;">#' + (idx + 1) + '</span>' +
+                        '<button type="button" style="position:absolute; top:2px; right:2px; background:#e74c3c; color:white; border:none; width:20px; height:20px; border-radius:50%; font-size:11px; cursor:pointer; line-height:1;">✕</button>';
+                    card.querySelector('button').onclick = function() {{
+                        storedFiles.splice(idx, 1);
+                        syncAndRender();
+                    }};
+                    grid.appendChild(card);
+                }});
+            }}
+
+            picker.addEventListener('change', function() {{
+                Array.from(picker.files).forEach(function(file) {{
+                    if (storedFiles.length < 8) {{
+                        storedFiles.push(file);
+                    }}
+                }});
+                picker.value = '';
+                syncAndRender();
+            }});
+        }})();    
+                        
+                    <div>
 
                     <div style="grid-column: 1 / -1; background:#f8f9fa; padding:12px; border-radius:8px; border:1px solid #e1e8ed;">
                         <strong style="font-size:13px; display:block; margin-bottom:8px;">💳 Lipa Namba / Akaunti ya Kupokea Malipo:</strong>
@@ -7206,8 +7268,29 @@ async def author_upload_shop_csv(request: Request, product_id: int, csv_file: Up
         return RedirectResponse(url="/login", status_code=303)
 
     raw_bytes = await csv_file.read()
-    text_data = raw_bytes.decode("utf-8-sig", errors="ignore")
-    reader = csv.DictReader(io.StringIO(text_data))
+    text_data = raw_bytes.decode("utf-8-sig", errors="ignore").strip()
+    if not text_data:
+        return RedirectResponse(
+            url=f"/author/shops/manage/{product_id}?msg={quote('Faili la CSV liko tupu! Jaza bidhaa kwanza.')}",
+            status_code=303,
+        )
+
+    lines = [ln for ln in text_data.splitlines() if ln.strip()]
+    if lines and lines[0].lower().startswith("sep="):
+        lines = lines[1:]
+
+    sample = "\n".join(lines[:5])
+    delimiter = ";" if sample.count(";") > sample.count(",") else ("\t" if sample.count("\t") > sample.count(",") else ",")
+    reader = csv.reader(io.StringIO("\n".join(lines)), delimiter=delimiter)
+
+    def _clean_num(val: str) -> Optional[float]:
+        s = str(val or "").strip().replace(",", "").replace("TZS", "").replace("tzs", "").strip()
+        if not s:
+            return None
+        try:
+            return float(s)
+        except ValueError:
+            return None
 
     added = 0
     min_price = None
@@ -7217,36 +7300,76 @@ async def author_upload_shop_csv(request: Request, product_id: int, csv_file: Up
         if not author or not shop or shop.author_id != author.id:
             return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
 
-        for row in reader:
-            name = str(row.get("item_name") or "").strip()
-            price_s = str(row.get("price") or "").strip()
-            if not name or not price_s:
+        header_map = {}
+        for row_idx, row in enumerate(reader):
+            if not row or not any(cell.strip() for cell in row):
                 continue
-            try:
-                p_val = float(price_s)
-                if p_val <= 0:
-                    continue
-                cmp_s = str(row.get("compare_price") or "").strip()
-                w_s = str(row.get("weight_kg") or "0.5").strip()
-                st_s = str(row.get("stock_qty") or "20").strip()
 
-                session.add(
-                    ShopItem(
-                        product_id=shop.id,
-                        item_name=name,
-                        category_tag=str(row.get("category_tag") or "General").strip() or "General",
-                        price=p_val,
-                        compare_price=float(cmp_s) if cmp_s else None,
-                        weight_kg=float(w_s) if w_s else 0.5,
-                        variants=str(row.get("variants") or "").strip() or None,
-                        stock_qty=int(float(st_s)) if st_s else 20,
-                    )
-                )
-                added += 1
-                if min_price is None or p_val < min_price:
-                    min_price = p_val
-            except ValueError:
+            # Tambua mstari wa vichwa (Header row) kama upo
+            if row_idx == 0:
+                lowered = [c.strip().lower() for c in row]
+                if any(k in lowered for k in ("item_name", "name", "product", "bidhaa", "jina", "price", "bei")):
+                    for idx_c, col_name in enumerate(lowered):
+                        if any(k in col_name for k in ("item", "name", "product", "bidhaa", "jina")):
+                            header_map["name"] = idx_c
+                        elif any(k in col_name for k in ("cat", "kundi", "group", "type")):
+                            header_map["cat"] = idx_c
+                        elif "compare" in col_name or "old" in col_name or "zamani" in col_name:
+                            header_map["compare"] = idx_c
+                        elif any(k in col_name for k in ("price", "bei", "cost", "amount")):
+                            header_map["price"] = idx_c
+                        elif any(k in col_name for k in ("weight", "uzito", "kg")):
+                            header_map["weight"] = idx_c
+                        elif any(k in col_name for k in ("var", "color", "rangi", "size", "saizi")):
+                            header_map["variants"] = idx_c
+                        elif any(k in col_name for k in ("stock", "qty", "idadi", "count")):
+                            header_map["stock"] = idx_c
+                    continue
+
+            # Soma safu kwa jina la header AU kwa mpangilio wa kawaida (0..6)
+            i_name = header_map.get("name", 0)
+            i_cat = header_map.get("cat", 1)
+            i_price = header_map.get("price", 2)
+            i_comp = header_map.get("compare", 3)
+            i_wt = header_map.get("weight", 4)
+            i_var = header_map.get("variants", 5)
+            i_stk = header_map.get("stock", 6)
+
+            name = row[i_name].strip() if i_name < len(row) else ""
+            p_val = _clean_num(row[i_price]) if i_price < len(row) else None
+
+            # Kama Excel ilihamisha safu za bei, tafuta namba ya kwanza kwenye safu
+            if p_val is None:
+                for alt_idx in range(1, len(row)):
+                    cand = _clean_num(row[alt_idx])
+                    if cand is not None and cand >= 100:
+                        p_val = cand
+                        break
+
+            if not name or p_val is None or p_val <= 0:
                 continue
+
+            cat_val = (row[i_cat].strip() if i_cat < len(row) else "") or "General"
+            cmp_val = _clean_num(row[i_comp]) if i_comp < len(row) else None
+            wt_val = _clean_num(row[i_wt]) if i_wt < len(row) else None
+            var_val = (row[i_var].strip() if i_var < len(row) else "") or None
+            stk_val = _clean_num(row[i_stk]) if i_stk < len(row) else None
+
+            session.add(
+                ShopItem(
+                    product_id=shop.id,
+                    item_name=name,
+                    category_tag=cat_val,
+                    price=p_val,
+                    compare_price=cmp_val,
+                    weight_kg=wt_val if (wt_val is not None and wt_val > 0) else 0.5,
+                    variants=var_val,
+                    stock_qty=int(stk_val) if (stk_val is not None and stk_val > 0) else 20,
+                )
+            )
+            added += 1
+            if min_price is None or p_val < min_price:
+                min_price = p_val
 
         if min_price is not None:
             shop.price = min_price
@@ -7257,7 +7380,6 @@ async def author_upload_shop_csv(request: Request, product_id: int, csv_file: Up
         url=f"/author/shops/manage/{product_id}?msg={quote(f'Bidhaa {added} zimepakiwa kikamilifu kutoka kwenye faili!')}",
         status_code=303,
     )
-
 
 @app.post("/author/shops/add-item/{product_id}")
 async def author_add_single_shop_item(
