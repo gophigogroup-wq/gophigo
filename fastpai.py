@@ -6248,10 +6248,48 @@ def trigger_stay_payment_charge(
             f"<div style='max-width:600px; margin:40px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'><h3>Hitilafu ya Malipo:</h3><pre>{exc}</pre></div>",
             status_code=500,
         )
-@app.api_route("/stays/pay/{reference}/confirm", methods=["GET", "POST"])
-def confirm_stay_payment_step(reference: str):
+@app.post("/stays/pay/{reference}/charge")
+def trigger_stay_payment_charge(
+    request: Request,
+    reference: str,
+    pay_mode: str = Form("full"),
+    pay_amount: float = Form(...),
+    phone_number: str = Form(...),
+):
     from urllib.parse import quote
     import httpx
+
+    try:
+        with Session(engine) as session:
+            p = session.exec(select(Purchase).where(Purchase.reference == reference)).first()
+            if not p:
+                return RedirectResponse("/", status_code=303)
+
+            total_cost = float(p.total_price or 0)
+            paid_so_far = float(p.amount_paid or 0)
+            balance = max(0.0, total_cost - paid_so_far)
+            amt = min(balance, max(1000.0, float(pay_amount)))
+
+            p.phone_number = phone_number.strip()
+            p.is_installment = (pay_mode == "installment")
+            p.escrow_held = amt
+            p.payout_ref = ""
+
+            norm_phone = _normalize_tz_phone(phone_number)
+            snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
+
+            if not snippe_key:
+                session.add(p)
+                session.commit()
+                err = "SNIPPE_API_KEY haipo kwenye Environment Variables za Render!"
+                return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
+
+            if not norm_phone or len(norm_phone) != 12:
+                session.add(p)
+                session.commit()
+                err = f"Namba ya simu ({phone_number}) si sahihi. Andika kama 0712345678."
+                return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
+
             cust_obj = session.get(Customer, p.customer_id) if p.customer_id else None
             cust_email = (
                 cust_obj.email
@@ -6289,7 +6327,81 @@ def confirm_stay_payment_step(reference: str):
                     },
                     timeout=20.0,
                 )
-   (body = {})             
+                body = {}
+                try:
+                    body = resp.json()
+                except Exception:
+                    body = {"raw": resp.text[:200]}
+
+                if resp.status_code in (200, 201):
+                    data_obj = body.get("data") if isinstance(body.get("data"), dict) else body
+                    snippe_tx_ref = str(data_obj.get("reference") or data_obj.get("id") or "")
+                    p.payout_ref = snippe_tx_ref
+                    session.add(p)
+                    session.commit()
+                    msg = f"📲 USSD Push ya TZS {amt:,.0f} imetumwa kwenye {norm_phone}! Angalia simu yako uweke PIN (Ref: {snippe_tx_ref})."
+                    return RedirectResponse(url=f"/stays/pay/{reference}?msg={quote(msg)}", status_code=303)
+                else:
+                    session.add(p)
+                    session.commit()
+                    err_detail = body.get("message") or body.get("error") or str(body)[:180]
+                    err = f"Snippe imekataa ombi (HTTP {resp.status_code}): {err_detail}"
+                    return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
+
+            except Exception as e:
+                session.add(p)
+                session.commit()
+                err = f"Tatizo la mtandao kuunganisha Snippe: {e}"
+                return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
+
+    except Exception as exc:
+        return HTMLResponse(
+            f"<div style='max-width:600px; margin:40px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'><h3>Hitilafu ya Malipo:</h3><pre>{exc}</pre></div>",
+            status_code=500,
+        )
+
+
+def _auto_split_90_10_payout(session: Session, p: Purchase, paid_chunk: float) -> str:
+    import httpx
+    gophigo_10 = round(paid_chunk * 0.10, 2)
+    landlord_90 = round(paid_chunk - gophigo_10, 2)
+    prod_row = session.execute(text("SELECT product_id FROM purchase WHERE id = :id"), {"id": p.id}).first()
+    stay_prod = session.get(Product, prod_row[0]) if (prod_row and prod_row[0]) else None
+    landlord = session.get(Author, p.author_id)
+    pay_acc = (stay_prod.payout_account if (stay_prod and stay_prod.payout_account) else (landlord.payout_account if landlord else "")) or ""
+    pay_name = (stay_prod.payout_account_name if (stay_prod and stay_prod.payout_account_name) else (landlord.payout_account_name if landlord else "Partner")) or "Partner"
+    pay_method = (stay_prod.payout_method if (stay_prod and stay_prod.payout_method) else (landlord.payout_method if landlord else "")) or ""
+    snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
+    norm_dest = _normalize_tz_phone(pay_acc)
+    if snippe_key and norm_dest and len(norm_dest) == 12 and "lipa namba" not in pay_method.lower() and "benki" not in pay_method.lower():
+        try:
+            r = httpx.post(
+                "https://api.snippe.sh/v1/payouts/send",
+                json={
+                    "amount": int(landlord_90),
+                    "channel": "mobile",
+                    "recipient_phone": norm_dest,
+                    "recipient_name": pay_name,
+                    "narration": f"Gophigo 90% Payout {p.reference}",
+                    "idempotency_key": f"SPLIT-{p.reference}-{uuid.uuid4().hex[:6]}",
+                },
+                headers={"Authorization": f"Bearer {snippe_key}", "Content-Type": "application/json"},
+                timeout=15.0,
+            )
+            if r.status_code in (200, 201):
+                p.payout_status = "paid_out_90_10"
+                return f"90% (TZS {landlord_90:,.0f}) imetumwa papo hapo kwa {pay_name}."
+        except Exception as e:
+            print("Auto 90/10 payout note:", e)
+    p.payout_status = "split_90_10_queued"
+    return f"Mgao wa 90% (TZS {landlord_90:,.0f}) na 10% (TZS {gophigo_10:,.0f}) umerekodiwa."
+
+
+@app.api_route("/stays/pay/{reference}/confirm", methods=["GET", "POST"])
+def confirm_stay_payment_step(reference: str):
+    from urllib.parse import quote
+    import httpx
+
     try:
         with Session(engine) as session:
             p = session.exec(select(Purchase).where(Purchase.reference == reference)).first()
