@@ -6285,6 +6285,7 @@ def confirm_stay_payment_step(reference: str):
                     },
                     timeout=20.0,
                 )
+   (body = {})             
     try:
         with Session(engine) as session:
             p = session.exec(select(Purchase).where(Purchase.reference == reference)).first()
