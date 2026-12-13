@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json
 import os    
-import random    
+import random     
 from typing import Optional    
 import uuid     
 
@@ -5249,14 +5249,19 @@ def view_hall_page(request: Request, product_id: int, check_date: str = ""):
 
 
 @app.post("/hall/{product_id}/book")
-def submit_hall_booking(
-    request: Request,
-    product_id: int,
-    event_date: str = Form(...),
-    payment_plan: str = Form("full"),
-    customer_name: str = Form(...),
-    phone_number: str = Form(...),
-):
+async def submit_hall_booking(request: Request, product_id: int):
+    form = await request.form()
+    event_date = str(form.get("event_date") or "").strip()
+    payment_plan = str(form.get("payment_plan") or "full").strip()
+    customer_name = str(form.get("customer_name") or "Mteja").strip()
+    phone_number = str(form.get("phone_number") or "").strip()
+
+    if not event_date:
+        return HTMLResponse(
+            "<script>alert('Tafadhali chagua tarehe ya tukio!'); window.history.back();</script>",
+            status_code=400,
+        )
+
     with Session(engine) as session:
         hall = session.get(Product, product_id)
         if not hall:
@@ -5268,61 +5273,58 @@ def submit_hall_booking(
                 status_code=400,
             )
 
+        cust_email = get_signed_cookie(request, "customer_email")
+        cust = session.exec(select(Customer).where(Customer.email == cust_email)).first() if cust_email else None
+        if not cust:
+            cust = session.exec(select(Customer)).first()
+        if not cust:
+            cust = Customer(
+                fullname=customer_name,
+                email=f"guest_{uuid.uuid4().hex[:6]}@gophigo.co.tz",
+                password="guest_checkout_only",
+            )
+            session.add(cust)
+            session.commit()
+            session.refresh(cust)
+
         meta = session.execute(text("SELECT deposit_percent FROM product WHERE id = :pid"), {"pid": hall.id}).first()
         dep_pct = int((meta[0] if meta else 30) or 30)
-        payable = float(hall.price) if payment_plan == "full" else round(float(hall.price) * (dep_pct / 100.0), 0)
-        fee = round(payable * 0.10, 2)
-        share = round(payable - fee, 2)
+        full_price = float(hall.price or 0)
+        initial_chunk = full_price if payment_plan == "full" else round(full_price * (dep_pct / 100.0), 0)
+        fee = round(full_price * 0.10, 2)
+        share = round(full_price - fee, 2)
         ref = f"HALL-{uuid.uuid4().hex[:6].upper()}"
 
         p = Purchase(
+            customer_id=cust.id,
             author_id=hall.author_id,
-            book_title=f"{hall.title} ({event_date})",
+            book_title=f"{hall.title} (Tarehe: {event_date})",
             format_bought="Hall",
-            amount_paid=payable,
+            phone_number=phone_number,
+            region=hall.region,
+            reference=ref,
+            status="pending",
+            amount_paid=0.0,
+            total_price=full_price,
+            balance_due=full_price,
+            check_in_date=event_date,
+            check_out_date=event_date,
+            nights=1,
+            rooms_booked=1,
             gophigo_fee=fee,
             partner_share=share,
-            reference=ref,
-            status="deposit_paid" if payment_plan == "deposit" else "pending",
-            region=hall.region,
         )
         session.add(p)
         session.commit()
         session.refresh(p)
+
         session.execute(
             text("UPDATE purchase SET product_id = :pid, event_date = :dt, payment_plan = :pp WHERE id = :id"),
             {"pid": hall.id, "dt": event_date, "pp": payment_plan, "id": p.id},
         )
         session.commit()
 
-        snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
-        norm_phone = _normalize_tz_phone(phone_number)
-        if snippe_key and norm_phone:
-            import httpx
-            try:
-                httpx.post(
-                    "https://api.snippe.sh/v1/payments",
-                    json={
-                        "payment_type": "mobile",
-                        "details": {"amount": int(payable), "currency": "TZS"},
-                        "phone_number": norm_phone,
-                        "customer": {"firstname": customer_name.split()[0], "lastname": customer_name.split()[-1], "email": "halls@gophigo.co.tz"},
-                        "metadata": {"purchase_reference": ref},
-                    },
-                    headers={"Authorization": f"Bearer {snippe_key}", "Content-Type": "application/json"},
-                    timeout=15.0,
-                )
-            except Exception as e:
-                print("Snippe Hall error:", e)
-
-    return HTMLResponse(
-        f"{get_navbar(request)}<div style='max-width:540px; margin:40px auto; background:white; padding:26px; border-radius:14px; text-align:center; box-shadow:0 3px 12px rgba(0,0,0,0.08);'>"
-        f"<h2 style='color:#27ae60;'>✅ Tarehe {event_date} Imefungwa!</h2>"
-        f"<p>Kumbukumbu: <strong>{ref}</strong> • Kiasi: <strong>TZS {payable:,.0f}</strong></p>"
-        f"<p style='color:#7f8c8d; font-size:13px;'>Kamilisha malipo kwenye simu yako (M-Pesa / Mixx / Airtel) kuthibitisha ukumbi wako.</p>"
-        f"<a href='/' style='display:inline-block; margin-top:12px; background:#2c3e50; color:white; padding:10px 20px; border-radius:8px; text-decoration:none;'>Rudi Sokoni</a></div>{FOOTER}"
-    )
-
+    return RedirectResponse(url=f"/stays/pay/{ref}", status_code=303)
 
 # --- PARTNER & CUSTOMER: FUN, SWIMMING POOLS & KIDS PARKS (FUNCITY) ---
 
@@ -5688,24 +5690,46 @@ def admin_manage_venues(request: Request):
 
     with Session(engine) as session:
         venues = session.exec(
-            select(Product).where(Product.category.in_(["Hall", "Fun"])).order_by(Product.id.desc())
+            select(Product).where(Product.category.in_(["Hall", "Fun", "Bus"])).order_by(Product.id.desc())
         ).all()
 
         rows = ""
         for v in venues:
-            pics = json.loads(v.gallery_images or "[]")
+            pics = json.loads(v.gallery_images or "[]") or ([v.cover_image] if v.cover_image else [])
+            thumbs_html = "".join(
+                f'<a href="{u}" target="_blank"><img src="{u}" style="width:52px; height:42px; object-fit:cover; border-radius:5px; border:1px solid #cbd5e1;"></a>'
+                for u in pics[:4]
+            )
             st_color = "#27ae60" if v.status == "Approved" else ("#e74c3c" if v.status == "Rejected" else "#e67e22")
-            badge_bg = "#8e44ad" if v.category == "Hall" else "#00a8ff"
+            badge_bg = "#8e44ad" if v.category == "Hall" else ("#e74c3c" if v.category == "Bus" else "#00a8ff")
+
+            extra_spec = ""
+            if v.category == "Hall":
+                meta = session.execute(text("SELECT hall_capacity, deposit_percent FROM product WHERE id = :pid"), {"pid": v.id}).first()
+                cap = int((meta[0] if meta else 0) or 0)
+                dep = int((meta[1] if meta else 30) or 30)
+                extra_spec = f"👥 Uwezo: <strong>{cap} watu</strong> • Kianzio: <strong>{dep}%</strong>"
+            elif v.category == "Fun":
+                tiers = session.exec(select(FunTicketTier).where(FunTicketTier.product_id == v.id)).all()
+                extra_spec = "🎟️ " + (", ".join(f"{t.tier_name} ({t.price:,.0f})" for t in tiers) or "Hakuna tiketi")
+            elif v.category == "Bus":
+                meta = session.execute(text("SELECT route_from, route_to, departure_time, total_seats FROM product WHERE id = :pid"), {"pid": v.id}).first()
+                if meta:
+                    extra_spec = f"🛣️ {meta[0]} ➔ {meta[1]} • ⏰ {meta[2]} • 💺 Viti {meta[3]}"
+
             rows += f"""
             <tr>
                 <td style="padding:10px; border-bottom:1px solid #eee;">
                     <span style="background:{badge_bg}; color:white; padding:2px 8px; border-radius:4px; font-size:11px;">{v.category}</span>
-                    <strong style="margin-left:6px;">{v.title}</strong>
-                    <div style="font-size:11px; color:#7f8c8d;">📸 Picha {len(pics)} • 💳 {v.payout_method}: {v.payout_account} • <span style="color:{st_color}; font-weight:bold;">{v.status}</span></div>
+                    <strong style="margin-left:6px; font-size:14.5px;">{v.title}</strong>
+                    <div style="font-size:12px; color:#334155; margin-top:4px;">{extra_spec}</div>
+                    <div style="font-size:11.5px; color:#64748b; margin-top:3px;">💳 {v.payout_method or '-'}: <strong>{v.payout_account or '-'}</strong> ({v.payout_account_name or '-'})</div>
+                    <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:6px;">{thumbs_html}</div>
                 </td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">{v.region} ({v.district or '-'})</td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">TZS {v.price:,.0f}</td>
+                <td style="padding:10px; border-bottom:1px solid #eee;">{v.region or '-'}<br><small style="color:#64748b;">{v.district or '-'}</small></td>
+                <td style="padding:10px; border-bottom:1px solid #eee; font-weight:bold;">TZS {v.price:,.0f}</td>
                 <td style="padding:10px; border-bottom:1px solid #eee;">
+                    <div style="color:{st_color}; font-weight:bold; margin-bottom:6px;">{v.status}</div>
                     <div style="display:flex; gap:6px; flex-wrap:wrap;">
                         <form action="/admin/venues/approve/{v.id}" method="POST" style="margin:0;">
                             <button type="submit" style="background:#27ae60; color:white; border:none; padding:6px 12px; border-radius:5px; font-weight:bold; cursor:pointer; font-size:12px;">✅ Approve</button>
@@ -5721,15 +5745,22 @@ def admin_manage_venues(request: Request):
     return f"""
     <!DOCTYPE html>
     <html>
-    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Admin — Kumbi &amp; Burudani</title></head>
+    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Admin — Kumbi, Burudani &amp; Mabasi</title></head>
     <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0;">
         {get_navbar(request)}
-        <div style="max-width:960px; margin:30px auto; padding:0 15px;">
+        <div style="max-width:1040px; margin:30px auto; padding:0 15px;">
             <div style="background:white; padding:22px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
-                <h2 style="margin-top:0;">🏛️🎡 Simamia Kumbi (Halls) &amp; Burudani (Fun &amp; Pools)</h2>
+                <h2 style="margin-top:0;">🏛️🎡🚌 Simamia Kumbi (Halls), Burudani (Fun) &amp; Mabasi</h2>
                 <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
-                    <thead><tr style="background:#f8f9fa;"><th style="padding:10px;">Jina &amp; Malipo</th><th style="padding:10px;">Mahali</th><th style="padding:10px;">Bei</th><th style="padding:10px;">Hatua (Approve / Reject)</th></tr></thead>
-                    <tbody>{rows or '<tr><td colspan="4" style="padding:20px; text-align:center;">Hakuna ukumbi wala eneo la burudani bado.</td></tr>'}</tbody>
+                    <thead>
+                        <tr style="background:#f8f9fa;">
+                            <th style="padding:10px;">Huduma, Picha &amp; Maelezo</th>
+                            <th style="padding:10px;">Mahali</th>
+                            <th style="padding:10px;">Bei</th>
+                            <th style="padding:10px;">Hatua (Approve / Reject)</th>
+                        </tr>
+                    </thead>
+                    <tbody>{rows or '<tr><td colspan="4" style="padding:20px; text-align:center;">Hakuna huduma inayosubiri uhakiki.</td></tr>'}</tbody>
                 </table>
             </div>
         </div>
@@ -5737,7 +5768,6 @@ def admin_manage_venues(request: Request):
     </body>
     </html>
     """
-
 
 @app.post("/admin/venues/approve/{product_id}")
 def admin_approve_venue(request: Request, product_id: int):
