@@ -118,7 +118,7 @@
     <h1 style="color: #2c3e50; margin: 0; font-size: 26px;">GOPHIGO STORE</h1>
     <form action="/" method="GET" class="search-bar">
         <input type="hidden" name="category" value="{{ category }}">
-        <input type="text" name="search" placeholder="Search books, hotels, restaurants, buses, tickets..." value="{{ search or '' }}">
+        <input type="text" name="search" placeholder="Search books, shops, hotels, restaurants, buses, tickets..." value="{{ search or '' }}">
         <button type="submit">Search</button>
     </form>
 </div>
@@ -127,8 +127,8 @@
 <div class="category-tabs">
     <a href="/?category=Book" class="cat-btn {{ 'active' if category == 'Book' else 'inactive' }}">📚 Books</a>
     <a href="/?category=Media" class="cat-btn {{ 'active' if category == 'Media' else 'inactive' }}">🎬 Movies &amp; Music</a>
+    <a href="/?category=Shop" class="cat-btn {{ 'active' if category == 'Shop' else 'inactive' }}">🛒 Supermarkets &amp; Maduka</a>
     <a href="/?category=Hotel" class="cat-btn {{ 'active' if is_hospitality else 'inactive' }}">🏨 Hotel, Food &amp; Halls</a>
-    <a href="/?category=Shop" class="cat-tab {% if category == 'Shop' %}active{% endif %}">🛒 Supermarkets &amp; Maduka</a>
     <a href="/?category=Ticket" class="cat-btn {{ 'active' if is_tickets else 'inactive' }}">🎫 Tickets &amp; Travel</a>
     <a href="/?category=Manual" class="cat-btn {{ 'active' if category == 'Manual' else 'inactive' }}">🎓 Manuals</a>
     <a href="/?category=Newspaper" class="cat-btn {{ 'active' if category == 'Newspaper' else 'inactive' }}">📰 Magazeti</a>
@@ -141,7 +141,6 @@
 <div class="sub-tabs">
     <a href="/?category=Hotel" class="sub-btn {{ 'active' if category in ['Hotel', 'Apartment'] else 'inactive' }}">🏨 Hotels &amp; Apartments</a>
     <a href="/?category=Restaurant" class="sub-btn {{ 'active' if category == 'Restaurant' else 'inactive' }}">🍽️ Restaurants &amp; Delivery</a>
-    <a href="/?category=Shop" class="cat-tab {% if category == 'Shop' %}active{% endif %}">🛒 Supermarkets &amp; Maduka</a>
     <a href="/?category=Hall" class="sub-btn {{ 'active' if category == 'Hall' else 'inactive' }}">🏛️ Event &amp; Wedding Halls</a>
 </div>
 {% endif %}
@@ -155,7 +154,7 @@
 </div>
 {% endif %}
 
-{% if is_hospitality or category == 'Fun' %}
+{% if is_hospitality or category in ['Fun', 'Shop'] %}
 <div style="max-width: 720px; margin: 0 auto 20px auto; background: white; padding: 14px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.06);">
     <form action="/" method="GET" style="display: flex; gap: 10px; flex-wrap: wrap; width: 100%;">
         <input type="hidden" name="category" value="{{ category }}">
@@ -215,6 +214,8 @@
                         <a href="/stays/{{ item.id }}" class="btn-buy" style="background: #2ecc71;">View Rooms</a>
                     {% elif item.category == 'Restaurant' %}
                         <a href="/restaurant/{{ item.id }}" class="btn-buy" style="background: #e67e22;">Menu &amp; Order</a>
+                    {% elif item.category == 'Shop' %}
+                        <a href="/shop/{{ item.id }}" class="btn-buy" style="background: #16a34a;">Shop Now</a>
                     {% elif item.category == 'Hall' %}
                         <a href="/hall/{{ item.id }}" class="btn-buy" style="background: #8e44ad;">Book Hall</a>
                     {% elif item.category == 'Fun' %}
