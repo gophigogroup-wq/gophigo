@@ -2113,10 +2113,10 @@ def initiate_vip_mobile_payment(
                 if (cust_obj and cust_obj.email and "@" in cust_obj.email and not cust_obj.email.startswith("guest_"))
                 else "payments@gophigo.co.tz"
             )
-            cust_full = (cust_obj.fullname if (cust_obj and cust_obj.fullname) else "Mteja Gophigo").strip()
-            name_parts = cust_full.split()
-            first_name = name_parts[0] if name_parts else "Mteja"
-            last_name = name_parts[-1] if len(name_parts) > 1 else "Gophigo"
+                cust_full = (cust_obj.fullname if (cust_obj and cust_obj.fullname) else "Mteja Gophigo").strip()
+                name_parts = cust_full.split()
+                first_name = name_parts[0] if name_parts else "Mteja"
+                last_name = name_parts[-1] if len(name_parts) > 1 else "Gophigo"
 
             try:
                 resp = httpx.post(
