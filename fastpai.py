@@ -8,7 +8,7 @@ import random
 from typing import Optional    
 import uuid       
 
-import cloudinary
+import cloudinary 
 import cloudinary.uploader
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -2945,56 +2945,7 @@ def author_manage_stays(request: Request):
                 </table>
             </div>
         </div>
-
         <script>
-        (function() {{
-            const picker = document.getElementById('photoPickerBtn');
-            const hiddenInput = document.getElementById('hiddenPhotosInput');
-            const grid = document.getElementById('photoPreviewGrid');
-            const badge = document.getElementById('photoCounterBadge');
-            let storedFiles = [];
-
-            function syncAndRender() {{
-                const dt = new DataTransfer();
-                storedFiles.forEach(function(f) {{ dt.items.add(f); }});
-                hiddenInput.files = dt.files;
-
-                const count = storedFiles.length;
-                if (count >= 3) {{
-                    badge.style.background = '#27ae60';
-                    badge.textContent = '✅ Picha zilizochaguliwa: ' + count + ' (Tayari kuhifadhi!)';
-                }} else {{
-                    badge.style.background = '#e74c3c';
-                    badge.textContent = 'Picha zilizochaguliwa: ' + count + ' (Bado ' + (3 - count) + ' kufika 3)';
-                }}
-
-                grid.innerHTML = '';
-                storedFiles.forEach(function(file, idx) {{
-                    const url = URL.createObjectURL(file);
-                    const card = document.createElement('div');
-                    card.style.cssText = 'position:relative; width:88px; height:88px; border-radius:8px; overflow:hidden; border:1px solid #cbd5e1; background:white;';
-                    card.innerHTML =
-                        '<img src="' + url + '" style="width:100%; height:100%; object-fit:cover;">' +
-                        '<span style="position:absolute; bottom:2px; left:4px; background:rgba(0,0,0,0.65); color:white; font-size:10px; padding:1px 5px; border-radius:4px;">#' + (idx + 1) + '</span>' +
-                        '<button type="button" style="position:absolute; top:2px; right:2px; background:#e74c3c; color:white; border:none; width:20px; height:20px; border-radius:50%; font-size:11px; cursor:pointer; line-height:1;">✕</button>';
-                    card.querySelector('button').onclick = function() {{
-                        storedFiles.splice(idx, 1);
-                        syncAndRender();
-                    }};
-                    grid.appendChild(card);
-                }});
-            }}
-
-            picker.addEventListener('change', function() {{
-                Array.from(picker.files).forEach(function(file) {{
-                    if (storedFiles.length < 8) {{
-                        storedFiles.push(file);
-                    }}
-                }});
-                picker.value = '';
-                syncAndRender();
-            }});
-        }})();
         </script>
         {FOOTER}
     </body>
@@ -6939,6 +6890,13 @@ def author_manage_shops(request: Request):
                         </button>
                         <div id="shopPreviewGrid" style="display:flex; flex-wrap:wrap; gap:10px; margin-top:12px;"></div>
                     </div>
+                        <input type="file" id="shopHiddenPhotos" name="photos" accept="image/*" multiple style="display:none;">
+                        <input type="file" id="shopPickerBtn" accept="image/*" multiple style="display:none;">
+                        <button type="button" onclick="document.getElementById('shopPickerBtn').click()" style="background:#16a34a; color:white; border:none; padding:9px 16px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:13px;">
+                            + Chagua / Ongeza Picha (Moja moja au Nyingi)
+                        </button>
+                        <div id="shopPreviewGrid" style="display:flex; flex-wrap:wrap; gap:10px; margin-top:12px;"></div>
+                    </div>
                     <input type="text" name="title" placeholder="Jina la Supermarket / Duka" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
                     <select name="region" id="shopRegSel" onchange="updateShopDists()" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">{region_options}</select>
                     <select name="district" id="shopDistSel" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">{default_districts}</select>
@@ -7075,6 +7033,54 @@ def author_manage_shops(request: Request):
                 st.textContent = '✅ GPS Imepatikana: ' + pos.coords.latitude.toFixed(5) + ', ' + pos.coords.longitude.toFixed(5);
             }}, () => {{ st.textContent = '⚠️ Ruhusu GPS kwenye kifaa chako.'; }});
         }}
+        (function() {{
+            const picker = document.getElementById('shopPickerBtn');
+            const hiddenInput = document.getElementById('shopHiddenPhotos');
+            const grid = document.getElementById('shopPreviewGrid');
+            const badge = document.getElementById('shopCounterBadge');
+            let storedFiles = [];
+
+            function syncAndRender() {{
+                const dt = new DataTransfer();
+                storedFiles.forEach(function(f) {{ dt.items.add(f); }});
+                hiddenInput.files = dt.files;
+
+                const count = storedFiles.length;
+                if (count >= 3) {{
+                    badge.style.background = '#27ae60';
+                    badge.textContent = '✅ Picha zilizochaguliwa: ' + count + ' (Tayari kuhifadhi!)';
+                }} else {{
+                    badge.style.background = '#e74c3c';
+                    badge.textContent = 'Picha zilizochaguliwa: ' + count + ' (Bado ' + (3 - count) + ' kufika 3)';
+                }}
+
+                grid.innerHTML = '';
+                storedFiles.forEach(function(file, idx) {{
+                    const url = URL.createObjectURL(file);
+                    const card = document.createElement('div');
+                    card.style.cssText = 'position:relative; width:88px; height:88px; border-radius:8px; overflow:hidden; border:1px solid #cbd5e1; background:white;';
+                    card.innerHTML =
+                        '<img src="' + url + '" style="width:100%; height:100%; object-fit:cover;">' +
+                        '<span style="position:absolute; bottom:2px; left:4px; background:rgba(0,0,0,0.65); color:white; font-size:10px; padding:1px 5px; border-radius:4px;">#' + (idx + 1) + '</span>' +
+                        '<button type="button" style="position:absolute; top:2px; right:2px; background:#e74c3c; color:white; border:none; width:20px; height:20px; border-radius:50%; font-size:11px; cursor:pointer; line-height:1;">✕</button>';
+                    card.querySelector('button').onclick = function() {{
+                        storedFiles.splice(idx, 1);
+                        syncAndRender();
+                    }};
+                    grid.appendChild(card);
+                }});
+            }}
+
+            picker.addEventListener('change', function() {{
+                Array.from(picker.files).forEach(function(file) {{
+                    if (storedFiles.length < 8) {{
+                        storedFiles.push(file);
+                    }}
+                }});
+                picker.value = '';
+                syncAndRender();
+            }});
+        }})();
         </script>
         {FOOTER}
     </body>
