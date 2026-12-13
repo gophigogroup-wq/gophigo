@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json
-import os    
+import os     
 import random      
 from typing import Optional    
 import uuid     
@@ -6002,8 +6002,6 @@ async def submit_stay_booking(request: Request, product_id: int):
             f"<div style='max-width:600px; margin:40px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'><h3>Tatizo Limetokea:</h3><pre>{exc}</pre></div>",
             status_code=500,
         )
-
-
 @app.get("/stays/pay/{reference}", response_class=HTMLResponse)
 def stay_payment_checkout_page(request: Request, reference: str, msg: str = "", err: str = ""):
     with Session(engine) as session:
@@ -6011,12 +6009,27 @@ def stay_payment_checkout_page(request: Request, reference: str, msg: str = "", 
         if not p:
             return HTMLResponse(f"{get_navbar(request)}<h2 style='text-align:center; padding:50px;'>Hifadhi haikupatikana.</h2>{FOOTER}", status_code=404)
 
+        # Soma deposit_percent ya Ukumbi/Mali (mfano 30%) au tumia 25% kwa Hoteli
+        dep_pct = 30.0 if p.format_bought == "Hall" else 25.0
+        prod_row = session.execute(
+            text("SELECT product_id, payment_plan FROM purchase WHERE id = :id"),
+            {"id": p.id},
+        ).first()
+        if prod_row and prod_row[0]:
+            dp_meta = session.execute(
+                text("SELECT deposit_percent FROM product WHERE id = :pid"),
+                {"pid": prod_row[0]},
+            ).first()
+            if dp_meta and dp_meta[0]:
+                dep_pct = float(dp_meta[0])
+
         gophigo_till = os.getenv("GOPHIGO_LIPA_NAMBA", "").strip()
         total_cost = float(p.total_price or p.amount_paid or 0)
         paid_so_far = float(p.amount_paid or 0)
         balance = max(0.0, total_cost - paid_so_far)
         pct = min(100.0, (paid_so_far / total_cost * 100.0) if total_cost > 0 else 0)
-        min_installment = max(10000.0, round(total_cost * 0.25, 0))
+
+        min_installment = max(5000.0, round(total_cost * (dep_pct / 100.0), 0))
         suggested_installment = min(balance, min_installment)
 
         alert_box = ""
@@ -6041,7 +6054,7 @@ def stay_payment_checkout_page(request: Request, reference: str, msg: str = "", 
             action_section = f"""
             <div style="background:#dcfce7; border:2px solid #22c55e; padding:22px; border-radius:12px; text-align:center;">
                 <h2 style="color:#15803d; margin:0 0 8px;">🎉 Malipo Yamekamilika 100%!</h2>
-                <p style="margin:0 0 16px; color:#166534;">Chumba chako kimethibitishwa rasmi. Kumbukumbu: <strong>{p.reference}</strong></p>
+                <p style="margin:0 0 16px; color:#166534;">Hifadhi yako imethibitishwa rasmi. Kumbukumbu: <strong>{p.reference}</strong></p>
                 <a href="/" style="display:inline-block; background:#2c3e50; color:white; padding:12px 26px; border-radius:8px; text-decoration:none; font-weight:bold; font-size:15px;">🛍️ Rudi Sokoni Sasa</a>
             </div>
             """
@@ -6051,9 +6064,9 @@ def stay_payment_checkout_page(request: Request, reference: str, msg: str = "", 
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:16px; margin-top:12px;">
                 <form action="/stays/pay/{p.reference}/charge" method="POST" style="background:#f0fdf4; border:2px solid #16a34a; padding:18px; border-radius:12px; display:flex; flex-direction:column; justify-content:space-between;">
                     <div>
-                        <span style="background:#16a34a; color:white; padding:3px 10px; border-radius:20px; font-size:11px; font-weight:bold;">CHAGUO LA 1 • KAMILI</span>
+                        <span style="background:#16a34a; color:white; padding:3px 10px; border-radius:20px; font-size:11px; font-weight:bold;">CHAGUO LA 1 • KAMILI (100%)</span>
                         <h3 style="margin:10px 0 6px; color:#14532d;">💳 Lipa Kiasi Chote</h3>
-                        <p style="font-size:13px; color:#166534; margin:0 0 12px;">Kamilisha malipo yote mara moja upate uthibitisho wa chumba papo hapo.</p>
+                        <p style="font-size:13px; color:#166534; margin:0 0 12px;">Kamilisha malipo yote mara moja upate uthibitisho papo hapo.</p>
                         <div style="font-size:20px; font-weight:900; color:#15803d; margin-bottom:12px;">TZS {balance:,.0f}</div>
                     </div>
                     <div>
@@ -6069,18 +6082,18 @@ def stay_payment_checkout_page(request: Request, reference: str, msg: str = "", 
 
                 <form action="/stays/pay/{p.reference}/charge" method="POST" style="background:#fffbeb; border:2px solid #f59e0b; padding:18px; border-radius:12px; display:flex; flex-direction:column; justify-content:space-between;">
                     <div>
-                        <span style="background:#f59e0b; color:#0f172a; padding:3px 10px; border-radius:20px; font-size:11px; font-weight:bold;">CHAGUO LA 2 • AWAMU</span>
-                        <h3 style="margin:10px 0 6px; color:#78350f;">🎯 Lipa Polepole</h3>
-                        <p style="font-size:13px; color:#92400e; margin:0 0 10px;">Anza na kianzio au lipa kidogo kidogo mpaka salio liishe kabla ya {p.check_in_date}.</p>
+                        <span style="background:#f59e0b; color:#0f172a; padding:3px 10px; border-radius:20px; font-size:11px; font-weight:bold;">CHAGUO LA 2 • KIANZIO ({dep_pct:.0f}%) &amp; AWAMU</span>
+                        <h3 style="margin:10px 0 6px; color:#78350f;">🎯 Lipa Polepole ({dep_pct:.0f}% Kianzio)</h3>
+                        <p style="font-size:13px; color:#92400e; margin:0 0 10px;">Kianzio cha chini ni <strong>{dep_pct:.0f}% (TZS {min_installment:,.0f})</strong>, kisha malizia salio kabla ya {p.check_in_date}.</p>
                     </div>
                     <div>
                         <input type="hidden" name="pay_mode" value="installment">
                         <label style="font-size:11.5px; font-weight:bold; color:#78350f;">Kiasi Unacholipa Sasa (TZS):</label>
-                        <input type="number" name="pay_amount" value="{int(suggested_installment)}" min="5000" max="{int(balance)}" step="1000" required style="width:100%; padding:10px; border:1px solid #fcd34d; border-radius:8px; margin:4px 0 8px; font-weight:bold; font-size:15px; box-sizing:border-box;">
+                        <input type="number" name="pay_amount" value="{int(suggested_installment)}" min="1000" max="{int(balance)}" step="500" required style="width:100%; padding:10px; border:1px solid #fcd34d; border-radius:8px; margin:4px 0 8px; font-weight:bold; font-size:15px; box-sizing:border-box;">
                         <label style="font-size:11.5px; font-weight:bold; color:#78350f;">Namba Yako ya Simu ya Malipo:</label>
                         <input type="tel" name="phone_number" value="{p.phone_number or ''}" placeholder="07..." required style="width:100%; padding:10px; border:1px solid #fcd34d; border-radius:8px; margin:4px 0 10px; font-weight:bold; box-sizing:border-box;">
                         <button type="submit" style="width:100%; background:#f59e0b; color:#0f172a; border:none; padding:12px; border-radius:8px; font-weight:900; font-size:14.5px; cursor:pointer;">
-                            🎯 Lipa Polepole Sasa
+                            🎯 Lipa Polepole (TZS {suggested_installment:,.0f})
                         </button>
                     </div>
                 </form>
@@ -6099,7 +6112,7 @@ def stay_payment_checkout_page(request: Request, reference: str, msg: str = "", 
     return f"""
     <!DOCTYPE html>
     <html>
-    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Malipo ya Chumba ({p.reference}) — Gophigo</title></head>
+    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Malipo ({p.reference}) — Gophigo</title></head>
     <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
         {get_navbar(request)}
         <div style="max-width:740px; margin:30px auto; padding:0 15px;">
@@ -6107,7 +6120,7 @@ def stay_payment_checkout_page(request: Request, reference: str, msg: str = "", 
             <div style="background:white; padding:24px; border-radius:14px; box-shadow:0 3px 14px rgba(0,0,0,0.08);">
                 <span style="background:#2c3e50; color:#f1c40f; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;">KUMBUKUMBU: {p.reference}</span>
                 <h2 style="margin:10px 0 4px;">{p.book_title}</h2>
-                <p style="color:#7f8c8d; font-size:13.5px; margin:0 0 14px;">Check-in: <strong>{p.check_in_date}</strong> • Check-out: <strong>{p.check_out_date}</strong></p>
+                <p style="color:#7f8c8d; font-size:13.5px; margin:0 0 14px;">Tarehe: <strong>{p.check_in_date}</strong></p>
 
                 <div style="background:#ecf0f1; border-radius:10px; height:16px; overflow:hidden; margin:10px 0;">
                     <div style="background:#27ae60; width:{pct:.1f}%; height:100%;"></div>
@@ -6124,6 +6137,7 @@ def stay_payment_checkout_page(request: Request, reference: str, msg: str = "", 
     </body>
     </html>
     """
+
 @app.post("/stays/pay/{reference}/charge")
 def trigger_stay_payment_charge(
     request: Request,
@@ -6153,18 +6167,17 @@ def trigger_stay_payment_charge(
 
             norm_phone = _normalize_tz_phone(phone_number)
             snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
-            webhook_url = f"{str(request.base_url).rstrip('/')}/payments/webhook"
 
             if not snippe_key:
                 session.add(p)
                 session.commit()
-                err = "SNIPPE_API_KEY haipo kwenye Environment Variables za Render! Weka API Key kwanza ili USSD Push ije kwenye simu."
+                err = "SNIPPE_API_KEY haipo kwenye Environment Variables za Render!"
                 return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
 
             if not norm_phone or len(norm_phone) != 12:
                 session.add(p)
                 session.commit()
-                err = f"Namba ya simu ({phone_number}) si sahihi. Andika kama 0712345678 au 255712345678."
+                err = f"Namba ya simu ({phone_number}) si sahihi. Andika kama 0712345678."
                 return RedirectResponse(url=f"/stays/pay/{reference}?err={quote(err)}", status_code=303)
 
             try:
@@ -6175,17 +6188,15 @@ def trigger_stay_payment_charge(
                         "details": {"amount": int(amt), "currency": "TZS"},
                         "phone_number": norm_phone,
                         "customer": {
-                            "firstname": "Mgeni",
+                            "firstname": "Mteja",
                             "lastname": "Gophigo",
-                            "email": "stays@gophigo.co.tz",
+                            "email": "bookings@gophigo.co.tz",
                         },
-                        "webhook_url": webhook_url,
                         "metadata": {"purchase_reference": reference, "chunk_amount": int(amt)},
                     },
                     headers={
                         "Authorization": f"Bearer {snippe_key}",
                         "Content-Type": "application/json",
-                        "Idempotency-Key": f"{reference}-{int(amt)}-{uuid.uuid4().hex[:6]}",
                     },
                     timeout=20.0,
                 )
@@ -6221,42 +6232,6 @@ def trigger_stay_payment_charge(
             f"<div style='max-width:600px; margin:40px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'><h3>Hitilafu ya Malipo:</h3><pre>{exc}</pre></div>",
             status_code=500,
         )
-
-def _auto_split_90_10_payout(session: Session, p: Purchase, paid_chunk: float) -> str:
-    import httpx
-    gophigo_10 = round(paid_chunk * 0.10, 2)
-    landlord_90 = round(paid_chunk - gophigo_10, 2)
-    prod_row = session.execute(text("SELECT product_id FROM purchase WHERE id = :id"), {"id": p.id}).first()
-    stay_prod = session.get(Product, prod_row[0]) if (prod_row and prod_row[0]) else None
-    landlord = session.get(Author, p.author_id)
-    pay_acc = (stay_prod.payout_account if (stay_prod and stay_prod.payout_account) else (landlord.payout_account if landlord else "")) or ""
-    pay_name = (stay_prod.payout_account_name if (stay_prod and stay_prod.payout_account_name) else (landlord.payout_account_name if landlord else "Partner")) or "Partner"
-    pay_method = (stay_prod.payout_method if (stay_prod and stay_prod.payout_method) else (landlord.payout_method if landlord else "")) or ""
-    snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
-    norm_dest = _normalize_tz_phone(pay_acc)
-    if snippe_key and norm_dest and len(norm_dest) == 12 and "lipa namba" not in pay_method.lower() and "benki" not in pay_method.lower():
-        try:
-            r = httpx.post(
-                "https://api.snippe.sh/v1/payouts/send",
-                json={
-                    "amount": int(landlord_90),
-                    "channel": "mobile",
-                    "recipient_phone": norm_dest,
-                    "recipient_name": pay_name,
-                    "narration": f"Gophigo 90% Payout {p.reference}",
-                    "idempotency_key": f"SPLIT-{p.reference}-{uuid.uuid4().hex[:6]}",
-                },
-                headers={"Authorization": f"Bearer {snippe_key}", "Content-Type": "application/json"},
-                timeout=15.0,
-            )
-            if r.status_code in (200, 201):
-                p.payout_status = "paid_out_90_10"
-                return f"90% (TZS {landlord_90:,.0f}) imetumwa papo hapo kwa {pay_name}."
-        except Exception as e:
-            print("Auto 90/10 payout note:", e)
-    p.payout_status = "split_90_10_queued"
-    return f"Mgao wa 90% (TZS {landlord_90:,.0f}) na 10% (TZS {gophigo_10:,.0f}) umerekodiwa."
-
 
 @app.api_route("/stays/pay/{reference}/confirm", methods=["GET", "POST"])
 def confirm_stay_payment_step(reference: str):
