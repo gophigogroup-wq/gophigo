@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json
 import os      
-import random           
+import random            
 from typing import Optional    
 import uuid       
 
@@ -7365,6 +7365,7 @@ async def author_upload_shop_csv(request: Request, product_id: int, csv_file: Up
                 ShopItem(
                     product_id=shop.id,
                     item_name=name,
+                    image_url=(row[7].strip() if len(row) > 7 and row[7].strip().startswith("http") else None),
                     category_tag=cat_val,
                     price=p_val,
                     compare_price=cmp_val,
@@ -7537,7 +7538,17 @@ def view_shop_storefront(request: Request, product_id: int, q: str = "", cat: st
 
         item_cards = ""
         for it in items:
-            img = it.image_url or shop.cover_image or "https://via.placeholder.com/160x140?text=Product"
+            if it.image_url:
+                media_block = f'<img src="{it.image_url}" style="width:100%; height:135px; object-fit:cover; border-radius:8px; margin-bottom:8px;">'
+            else:
+                initials = "".join([w[0].upper() for w in it.item_name.split()[:2]]) or "GP"
+                media_block = f'''
+                <div style="width:100%; height:110px; border-radius:8px; margin-bottom:8px; background:linear-gradient(135deg, #ecfdf5, #d1fae5); border:1px dashed #6ee7b7; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#065f46;">
+                    <div style="font-size:24px; font-weight:900; letter-spacing:1px;">{initials}</div>
+                    <div style="font-size:10.5px; font-weight:700; opacity:0.8;">{it.category_tag}</div>
+                </div>
+                '''
+
             variant_select = ""
             if it.variants:
                 opts = "".join(f'<option value="{v.strip()}">{v.strip()}</option>' for v in it.variants.split("|") if v.strip())
@@ -7547,7 +7558,7 @@ def view_shop_storefront(request: Request, product_id: int, q: str = "", cat: st
             item_cards += f"""
             <div style="background:white; border:1px solid #e2e8f0; border-radius:12px; padding:12px; display:flex; flex-direction:column; justify-content:space-between;">
                 <div>
-                    <img src="{img}" style="width:100%; height:135px; object-fit:cover; border-radius:8px; margin-bottom:8px;">
+                    {media_block}
                     <span style="background:#f1f5f9; color:#475569; padding:2px 7px; border-radius:4px; font-size:10.5px; font-weight:700;">{it.category_tag} • {it.weight_kg} kg</span>
                     <h4 style="margin:6px 0 4px; font-size:14.5px; color:#0f172a;">{it.item_name}</h4>
                     <div style="color:#16a34a; font-weight:900; font-size:14.5px;">TZS {it.price:,.0f}{cmp_html}</div>
@@ -7746,121 +7757,155 @@ def view_shop_storefront(request: Request, product_id: int, q: str = "", cat: st
 async def submit_shop_checkout(request: Request, product_id: int):
     import httpx
 
-    form = await request.form()
-    shipping_mode = str(form.get("shipping_mode") or "Local")
-    vehicle_type = str(form.get("vehicle_type") or "Bodaboda")
-    dest_region = str(form.get("dest_region") or "")
-    addr = str(form.get("region_address") if shipping_mode == "Inter-Region" else form.get("delivery_address") or "").strip()
-    dist_km = float(form.get("distance_km") or 2.0)
-    customer_name = str(form.get("customer_name") or "Mteja").strip()
-    phone_number = str(form.get("phone_number") or "").strip()
+    try:
+        form = await request.form()
+        shipping_mode = str(form.get("shipping_mode") or "Local")
+        vehicle_type = str(form.get("vehicle_type") or "Bodaboda")
+        dest_region = str(form.get("dest_region") or "")
+        addr = str(form.get("region_address") if shipping_mode == "Inter-Region" else form.get("delivery_address") or "").strip()
+        dist_km = float(form.get("distance_km") or 2.0)
+        customer_name = str(form.get("customer_name") or "Mteja").strip()
+        phone_number = str(form.get("phone_number") or "").strip()
 
-    with Session(engine) as session:
-        shop = session.get(Product, product_id)
-        if not shop:
-            return RedirectResponse("/", status_code=303)
+        with Session(engine) as session:
+            shop = session.get(Product, product_id)
+            if not shop:
+                return RedirectResponse("/", status_code=303)
 
-        items = session.exec(select(ShopItem).where(ShopItem.product_id == shop.id)).all()
-        goods_total = 0.0
-        total_kg = 0.0
-        lines = []
-        for it in items:
-            raw_q = form.get(f"qty_{it.id}")
-            q = int(raw_q) if (raw_q and str(raw_q).isdigit()) else 0
-            if q > 0:
-                chosen_var = str(form.get(f"var_{it.id}") or "").strip()
-                label = f"{it.item_name} ({chosen_var})" if chosen_var else it.item_name
-                sub = q * float(it.price)
-                goods_total += sub
-                total_kg += q * float(it.weight_kg or 0.5)
-                lines.append(f"{label} x{q} (TZS {sub:,.0f})")
+            items = session.exec(select(ShopItem).where(ShopItem.product_id == shop.id)).all()
+            goods_total = 0.0
+            total_kg = 0.0
+            lines = []
+            for it in items:
+                raw_q = form.get(f"qty_{it.id}")
+                q = int(raw_q) if (raw_q and str(raw_q).isdigit()) else 0
+                if q > 0:
+                    chosen_var = str(form.get(f"var_{it.id}") or "").strip()
+                    label = f"{it.item_name} ({chosen_var})" if chosen_var else it.item_name
+                    sub = q * float(it.price)
+                    goods_total += sub
+                    total_kg += q * float(it.weight_kg or 0.5)
+                    lines.append(f"{label} x{q} (TZS {sub:,.0f})")
 
-        if goods_total <= 0:
-            return HTMLResponse("<script>alert('Chagua angalau bidhaa moja kwenye kikapu!'); window.history.back();</script>", status_code=400)
+            if goods_total <= 0:
+                return HTMLResponse("<script>alert('Chagua angalau bidhaa moja kwenye kikapu!'); window.history.back();</script>", status_code=400)
 
-        ship_fee, ship_desc = _calc_shop_shipping_fee(
-            shipping_mode, dist_km, vehicle_type, total_kg, dest_region or shop.region, shop.region
-        )
+            ship_fee, ship_desc = _calc_shop_shipping_fee(
+                shipping_mode, dist_km, vehicle_type, total_kg, dest_region or (shop.region or "Dar es Salaam"), shop.region or "Dar es Salaam"
+            )
 
-        # Mgao wa 10% Gophigo kwenye Bidhaa + 10% Gophigo kwenye Usafiri; 25% Advance / 75% Escrow
-        goods_fee = round(goods_total * 0.10, 2)
-        goods_partner = round(goods_total - goods_fee, 2)
-        adv_25 = round(goods_partner * 0.25, 2)
-        esc_75 = round(goods_partner - adv_25, 2)
+            goods_fee = round(goods_total * 0.10, 2)
+            goods_partner = round(goods_total - goods_fee, 2)
+            adv_25 = round(goods_partner * 0.25, 2)
+            esc_75 = round(goods_partner - adv_25, 2)
 
-        ship_gophigo = round(ship_fee * 0.10, 2)
-        rider_90 = round(ship_fee - ship_gophigo, 2)
+            ship_gophigo = round(ship_fee * 0.10, 2)
+            rider_90 = round(ship_fee - ship_gophigo, 2)
 
-        total_fee = round(goods_fee + ship_gophigo, 2)
-        grand_total = round(goods_total + ship_fee, 2)
-        ref = f"SHOP-{uuid.uuid4().hex[:6].upper()}"
-        otp = str(random.randint(1000, 9999))
+            total_fee = round(goods_fee + ship_gophigo, 2)
+            grand_total = round(goods_total + ship_fee, 2)
+            ref = f"SHOP-{uuid.uuid4().hex[:6].upper()}"
+            otp = str(random.randint(1000, 9999))
 
-        p = Purchase(
-            author_id=shop.author_id,
-            book_title=f"{shop.title} ({ship_desc})",
-            format_bought="Shop",
-            phone_number=phone_number,
-            amount_paid=grand_total,
-            gophigo_fee=total_fee,
-            partner_share=goods_partner,
-            reference=ref,
-            status="pending",
-            region=dest_region or shop.region,
-        )
-        session.add(p)
-        session.commit()
-        session.refresh(p)
-
-        session.execute(
-            text(
-                "UPDATE purchase SET fulfillment_type = :ft, vehicle_type = :vt, delivery_address = :da, "
-                "order_details = :od, delivery_otp = :otp, delivery_fare = :df, rider_share = :rs, "
-                "initial_partner_payout = :adv, escrow_held = :esc, shipping_zone = :sz, total_weight_kg = :wt WHERE id = :pid"
-            ),
-            {
-                "ft": shipping_mode,
-                "vt": ship_desc,
-                "da": f"{dest_region} - {addr}".strip(" -"),
-                "od": ", ".join(lines),
-                "otp": otp,
-                "df": ship_fee,
-                "rs": rider_90,
-                "adv": adv_25,
-                "esc": esc_75,
-                "sz": dest_region or "Local",
-                "wt": round(total_kg, 2),
-                "pid": p.id,
-            },
-        )
-        session.commit()
-
-        snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
-        norm_phone = _normalize_tz_phone(phone_number)
-        if snippe_key and norm_phone and len(norm_phone) == 12:
-            try:
-                httpx.post(
-                    "https://api.snippe.sh/v1/payments",
-                    json={
-                        "payment_type": "mobile",
-                        "details": {"amount": int(round(grand_total)), "currency": "TZS"},
-                        "phone_number": norm_phone,
-                        "customer": {
-                            "firstname": customer_name.split()[0],
-                            "lastname": customer_name.split()[-1] if len(customer_name.split()) > 1 else "Gophigo",
-                            "email": "shop@gophigo.co.tz",
-                        },
-                        "webhook_url": "https://www.gophigo.co.tz/payments/webhook",
-                        "metadata": {"purchase_reference": ref},
-                    },
-                    headers={"Authorization": f"Bearer {snippe_key}", "Content-Type": "application/json"},
-                    timeout=15.0,
+            cust_email = get_signed_cookie(request, "customer_email")
+            cust = session.exec(select(Customer).where(Customer.email == cust_email)).first() if cust_email else None
+            if not cust:
+                cust = session.exec(select(Customer)).first()
+            if not cust:
+                cust = Customer(
+                    fullname=customer_name,
+                    email=f"guest_{uuid.uuid4().hex[:6]}@gophigo.co.tz",
+                    password="guest_checkout_only",
                 )
-            except Exception as e:
-                print("Snippe Shop push error:", e)
+                session.add(cust)
+                session.commit()
+                session.refresh(cust)
 
-    return RedirectResponse(url=f"/track/{ref}", status_code=303)
+            p = Purchase(
+                customer_id=cust.id,
+                author_id=shop.author_id,
+                book_title=f"{shop.title} ({ship_desc})",
+                format_bought="Shop",
+                phone_number=phone_number,
+                amount_paid=grand_total,
+                gophigo_fee=total_fee,
+                partner_share=goods_partner,
+                reference=ref,
+                status="pending",
+                region=dest_region or shop.region,
+            )
+            session.add(p)
+            session.commit()
+            session.refresh(p)
+            purchase_id = int(p.id)
 
+            # Hakikisha safu za usafiri zipo kabla ya ku-update
+            for col_sql in (
+                "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS shipping_zone VARCHAR DEFAULT 'Local';",
+                "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS total_weight_kg FLOAT DEFAULT 0.0;",
+            ):
+                try:
+                    session.execute(text(col_sql))
+                except Exception:
+                    session.rollback()
+
+            session.execute(
+                text(
+                    "UPDATE purchase SET product_id = :prod_id, fulfillment_type = :ft, vehicle_type = :vt, delivery_address = :da, "
+                    "order_details = :od, delivery_otp = :otp, delivery_fare = :df, rider_share = :rs, "
+                    "initial_partner_payout = :adv, escrow_held = :esc, shipping_zone = :sz, total_weight_kg = :wt WHERE id = :pid"
+                ),
+                {
+                    "prod_id": shop.id,
+                    "ft": shipping_mode,
+                    "vt": ship_desc,
+                    "da": f"{dest_region} - {addr}".strip(" -"),
+                    "od": ", ".join(lines),
+                    "otp": otp,
+                    "df": ship_fee,
+                    "rs": rider_90,
+                    "adv": adv_25,
+                    "esc": esc_75,
+                    "sz": dest_region or "Local",
+                    "wt": round(total_kg, 2),
+                    "pid": purchase_id,
+                },
+            )
+            session.commit()
+
+            snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
+            norm_phone = _normalize_tz_phone(phone_number)
+            if snippe_key and norm_phone and len(norm_phone) == 12:
+                name_parts = customer_name.split()
+                first_n = name_parts[0] if name_parts else "Mteja"
+                last_n = name_parts[-1] if len(name_parts) > 1 else "Gophigo"
+                try:
+                    httpx.post(
+                        "https://api.snippe.sh/v1/payments",
+                        json={
+                            "payment_type": "mobile",
+                            "details": {"amount": int(round(grand_total)), "currency": "TZS"},
+                            "phone_number": norm_phone,
+                            "customer": {
+                                "firstname": first_n,
+                                "lastname": last_n,
+                                "email": "shop@gophigo.co.tz",
+                            },
+                            "webhook_url": "https://www.gophigo.co.tz/payments/webhook",
+                            "metadata": {"purchase_reference": ref},
+                        },
+                        headers={"Authorization": f"Bearer {snippe_key}", "Content-Type": "application/json"},
+                        timeout=15.0,
+                    )
+                except Exception as e:
+                    print("Snippe Shop push error:", e)
+
+        return RedirectResponse(url=f"/track/{ref}", status_code=303)
+    except Exception as exc:
+        return HTMLResponse(
+            f"<div style='max-width:600px; margin:40px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'><h3>Hitilafu ya Oda ya Duka:</h3><pre>{exc}</pre></div>",
+            status_code=500,
+        )
 
 # --- ADMIN: APPROVE SUPERMARKETS & SHOPS ---
 
