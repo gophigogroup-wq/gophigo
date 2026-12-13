@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json
-import os      
+import os       
 import random            
 from typing import Optional    
 import uuid       
@@ -7247,6 +7247,19 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
                     <button type="submit" style="background:#2980b9; color:white; border:none; padding:11px; border-radius:6px; font-weight:bold; cursor:pointer;">+ Hifadhi Bidhaa</button>
                 </form>
             </div>
+            <!-- SEHEMU A2: PAKIA PICHA NYINGI ZA BIDHAA KWA MKUPUO (CLOUDINARY BULK MATCH) -->
+            <div style="background:#eff6ff; border:1.5px solid #2563eb; padding:20px; border-radius:12px; margin-bottom:20px;">
+                <h3 style="margin:0 0 6px; color:#1e3a8a;">📸 2. Pakia Picha Nyingi za Bidhaa Kwa Mkupuo (Cloudinary HD)</h3>
+                <p style="font-size:13px; color:#1e40af; margin:0 0 12px;">
+                    Ipe kila picha jina la msimbo wake (mfano: <strong>SM-037.jpg</strong>, <strong>SM-038.png</strong>) au jina la bidhaa, kisha chagua picha zote kwa pamoja — zitajipanga zenyewe kwenye bidhaa zake!
+                </p>
+                <form action="/author/shops/bulk-photos/{shop.id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+                    <input type="file" name="photos" accept="image/*" multiple required style="background:white; padding:8px; border:1px solid #93c5fd; border-radius:8px; font-size:13px;">
+                    <button type="submit" style="background:#2563eb; color:white; border:none; padding:11px 18px; border-radius:8px; font-weight:bold; cursor:pointer; font-size:13.5px;">
+                        ☁️ Pakia Picha Zote Kwenda Cloudinary
+                    </button>
+                </form>
+            </div>
 
             <!-- ORODHA YA BIDHAA ZILIZOPO -->
             <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
@@ -7437,6 +7450,8 @@ async def author_add_single_shop_item(
 
 @app.post("/author/shops/item-photo/{item_id}")
 def author_update_shop_item_photo(request: Request, item_id: int, item_photo: UploadFile = File(...)):
+    from urllib.parse import quote
+
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
         return RedirectResponse(url="/login", status_code=303)
@@ -7447,14 +7462,87 @@ def author_update_shop_item_photo(request: Request, item_id: int, item_photo: Up
         if author and it:
             shop = session.get(Product, it.product_id)
             if shop and shop.author_id == author.id and item_photo and item_photo.filename:
-                up = cloudinary.uploader.upload(item_photo.file, folder="gophigo_shop_items", resource_type="image")
+                up = cloudinary.uploader.upload(
+                    item_photo.file,
+                    folder="gophigo_shop_items",
+                    transformation=[
+                        {"width": 400, "height": 400, "crop": "pad", "background": "white"},
+                        {"quality": "auto", "fetch_format": "auto"},
+                    ],
+                    resource_type="image",
+                )
                 if up.get("secure_url"):
                     it.image_url = up["secure_url"]
                     session.add(it)
                     session.commit()
-                return RedirectResponse(url=f"/author/shops/manage/{shop.id}", status_code=303)
+                return RedirectResponse(
+                    url=f"/author/shops/manage/{shop.id}?msg={quote(f'Picha ya {it.item_name} imepakiwa Cloudinary!')}",
+                    status_code=303,
+                )
     return RedirectResponse(url="/author/shops", status_code=303)
 
+@app.post("/author/shops/bulk-photos/{product_id}")
+async def author_bulk_upload_shop_photos(
+    request: Request,
+    product_id: int,
+    photos: list[UploadFile] = File(...),
+):
+    from urllib.parse import quote
+
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    valid_files = [f for f in photos if getattr(f, "filename", None)]
+    if not valid_files:
+        return RedirectResponse(
+            url=f"/author/shops/manage/{product_id}?msg={quote('Chagua angalau picha moja kwanza.')}",
+            status_code=303,
+        )
+
+    matched_count = 0
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        shop = session.get(Product, product_id)
+        if not author or not shop or shop.author_id != author.id:
+            return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
+
+        items = session.exec(select(ShopItem).where(ShopItem.product_id == shop.id)).all()
+
+        for ph in valid_files:
+            # Ondoa extension (.jpg, .png, .webp) na safisha herufi
+            base_name = os.path.splitext(ph.filename)[0].strip().lower()
+            clean_key = base_name.replace("_", " ").replace("-", " ").strip()
+
+            target_item = None
+            for it in items:
+                sku_clean = (it.category_tag or "").strip().lower().replace("_", " ").replace("-", " ").strip()
+                name_clean = (it.item_name or "").strip().lower().replace("_", " ").replace("-", " ").strip()
+                if (sku_clean and sku_clean == clean_key) or (name_clean and (name_clean == clean_key or clean_key in name_clean)):
+                    target_item = it
+                    break
+
+            if target_item:
+                up = cloudinary.uploader.upload(
+                    ph.file,
+                    folder="gophigo_shop_items",
+                    transformation=[
+                        {"width": 400, "height": 400, "crop": "pad", "background": "white"},
+                        {"quality": "auto", "fetch_format": "auto"},
+                    ],
+                    resource_type="image",
+                )
+                if up.get("secure_url"):
+                    target_item.image_url = up["secure_url"]
+                    session.add(target_item)
+                    matched_count += 1
+
+        session.commit()
+
+    return RedirectResponse(
+        url=f"/author/shops/manage/{product_id}?msg={quote(f'Picha {matched_count} zimepakiwa Cloudinary na kuunganishwa na bidhaa zake!')}",
+        status_code=303,
+    )
 
 @app.post("/author/shops/delete-item/{item_id}")
 def author_delete_shop_item(request: Request, item_id: int):
@@ -7539,16 +7627,12 @@ def view_shop_storefront(request: Request, product_id: int, q: str = "", cat: st
         item_cards = ""
         for it in items:
             if it.image_url:
-                media_block = f'<img src="{it.image_url}" style="width:100%; height:135px; object-fit:cover; border-radius:8px; margin-bottom:8px;">'
-            else:
-                initials = "".join([w[0].upper() for w in it.item_name.split()[:2]]) or "GP"
                 media_block = f'''
-                <div style="width:100%; height:110px; border-radius:8px; margin-bottom:8px; background:linear-gradient(135deg, #ecfdf5, #d1fae5); border:1px dashed #6ee7b7; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#065f46;">
-                    <div style="font-size:24px; font-weight:900; letter-spacing:1px;">{initials}</div>
-                    <div style="font-size:10.5px; font-weight:700; opacity:0.8;">{it.category_tag}</div>
+                <div style="width:100%; height:145px; background:#ffffff; border:1px solid #e5e7eb; border-radius:8px; margin-bottom:8px; display:flex; align-items:center; justify-content:center; overflow:hidden;">
+                    <img src="{it.image_url}" alt="{it.item_name}" loading="lazy" style="width:100%; height:100%; object-fit:contain;">
                 </div>
                 '''
-
+                
             variant_select = ""
             if it.variants:
                 opts = "".join(f'<option value="{v.strip()}">{v.strip()}</option>' for v in it.variants.split("|") if v.strip())
