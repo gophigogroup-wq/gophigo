@@ -209,7 +209,18 @@ class VipBidPayment(SQLModel, table=True):
     bank_receipt_url: Optional[str] = None
     status: str = Field(default="Pending")              # Pending | Pending-Bank | Paid | Rejected
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
+class ShopItem(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    product_id: int = Field(index=True)          # ID ya Duka / Supermarket (Product.id)
+    item_name: str
+    category_tag: str = Field(default="General") # Groceries, Electronics, Fashion, Hardware, Cosmetics
+    price: float
+    compare_price: Optional[float] = None        # Bei ya zamani (ikihitajika kuonyesha punguzo)
+    weight_kg: float = Field(default=0.5)        # Uzito kwa ajili ya nauli za mikoani
+    variants: Optional[str] = None               # Rangi / Saizi (mfano: Nyeusi, Nyekundu | M, L, XL)
+    stock_qty: int = Field(default=20)
+    image_url: Optional[str] = None
+    is_available: bool = Field(default=True)
 
 SQLModel.metadata.create_all(engine)
 with engine.begin() as conn:
@@ -272,6 +283,8 @@ with engine.begin() as conn:
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS seat_numbers VARCHAR;",
         "ALTER TABLE product ADD COLUMN IF NOT EXISTS hall_capacity INTEGER DEFAULT 0;",
         "ALTER TABLE product ADD COLUMN IF NOT EXISTS deposit_percent INTEGER DEFAULT 30;",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS shipping_zone VARCHAR DEFAULT 'Local';",
+        "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS total_weight_kg FLOAT DEFAULT 0.0;",
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS event_date VARCHAR;",
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS ticket_code VARCHAR;",
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS payment_plan VARCHAR DEFAULT 'full';",
@@ -320,6 +333,7 @@ def get_navbar(request: Request) -> str:
         links += f"""
         <select onchange="if(this.value) window.location.href=this.value;" style="background:#1a252f; color:#2ecc71; border:1px solid #2ecc71; border-radius:6px; padding:4px 8px; font-weight:bold; font-size:12.5px; cursor:pointer;">
             <option value="">🏨 Hotel, Food &amp; Halls ▾</option>
+            <option value="/author/shops">🛒 Supermarkets &amp; Maduka</option>
             <option value="/author/stays">🏨 Hotels &amp; Apartments</option>
             <option value="/author/restaurants">🍽️ Restaurants &amp; Delivery</option>
             <option value="/author/halls">🏛️ Event Halls &amp; Walk-in</option>
@@ -350,6 +364,7 @@ def get_navbar(request: Request) -> str:
             <option value="/admin/stays">🏨 Hotels &amp; Apartments</option>
             <option value="/admin/restaurants">🍽️ Restaurants</option>
             <option value="/admin/venues">🏛️ Halls, Fun &amp; Buses</option>
+            <option value="/admin/shops">🛒 Supermarkets &amp; Maduka</option>
             <option value="/admin/lipapolepole">🎯 LipaPolepole</option>
         </select>
         """
