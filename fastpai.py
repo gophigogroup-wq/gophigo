@@ -7,7 +7,6 @@ import os
 import random             
 from typing import Optional      
 import uuid       
-
 import cloudinary 
 import cloudinary.uploader
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
@@ -61,8 +60,6 @@ app.include_router(staff_router)
 app.include_router(ussd_router)
 app.include_router(promotions_router)
 app.include_router(analytics_router)
-app.include_router(creator_router)
-app.include_router(storefront_router)
 cloudinary.config(
     cloud_name=os.environ.get("CLOUDINARY_CLOUD_NAME"),
     api_key=os.environ.get("CLOUDINARY_API_KEY"),
@@ -7723,3 +7720,5 @@ def admin_reject_shop(request: Request, product_id: int):
             session.add(s)
             session.commit()
     return RedirectResponse(url="/admin/shops", status_code=303)
+app.include_router(creator_router)
+app.include_router(storefront_router)
