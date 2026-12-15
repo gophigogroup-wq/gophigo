@@ -5,7 +5,7 @@ from io import BytesIO
 import json
 import os       
 import random             
-from typing import Optional     
+from typing import Optional      
 import uuid       
 
 import cloudinary 
@@ -6738,699 +6738,17 @@ def _calc_shop_shipping_fee(
 
 
 @app.get("/author/shops/template.csv")
-def download_shop_csv_template():
+def download_shop_standard_csv_template():
     csv_content = (
-        "item_name,category_tag,price,compare_price,weight_kg,variants,stock_qty\n"
-        "Mchele Super Kyela 5kg,Groceries,14500,16000,5.0,,50\n"
-        "Mafuta ya Alizeti 5L,Groceries,26000,,4.8,,30\n"
-        "Raba za Michezo (Original),Fashion,65000,75000,1.2,Nyeusi | Nyeupe | 40 | 41 | 42,15\n"
-        "Pasi ya Umeme Heavy Duty,Electronics,45000,,2.0,Silver | Black,12\n"
+        "SKU,Jina_la_Bidhaa,Kundi,Kipimo,Rangi_Zilizopo,Bei_TZS,Idadi_Stock\n"
+        "SM-001,Soda ya Chungwa 500ml,Vinywaji,Chupa,Standard,1000,100\n"
+        "SM-002,T-Shirt ya Polo,Nguo,Pcs,\"Nyekundu, Nyeusi, Bluu\",15000,30\n"
     )
     return Response(
         content=csv_content,
         media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=gophigo_shop_template.csv"},
+        headers={"Content-Disposition": "attachment; filename=Gophigo_Standard_Product_Form.csv"},
     )
-
-@app.get("/author/shops", response_class=HTMLResponse)
-def author_manage_shops(request: Request):
-    author_email = get_signed_cookie(request, "author_email")
-    if not author_email:
-        return RedirectResponse(url="/login?next=/author/shops", status_code=303)
-
-    with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == author_email)).first()
-        if not author:
-            return RedirectResponse(url="/login?next=/author/shops", status_code=303)
-
-        shops = session.exec(
-            select(Product).where(Product.author_id == author.id, Product.category == "Shop")
-        ).all()
-
-        rows = ""
-        for s in shops:
-            items = session.exec(select(ShopItem).where(ShopItem.product_id == s.id)).all()
-            pics = json.loads(s.gallery_images or "[]")
-            st_color = "#27ae60" if s.status == "Approved" else ("#e74c3c" if s.status == "Rejected" else "#e67e22")
-            rows += f"""
-            <tr>
-                <td style="padding:10px; border-bottom:1px solid #eee;">
-                    <span style="background:#16a34a; color:white; padding:3px 8px; border-radius:4px; font-size:11px;">Supermarket / Duka</span>
-                    <strong style="margin-left:6px;">{s.title}</strong>
-                    <div style="font-size:11px; color:#7f8c8d; margin-top:3px;">📸 Picha {len(pics)} • 📦 Bidhaa {len(items)} • 💳 {s.payout_account or '-'}</div>
-                </td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">{s.region or '-'} ({s.district or '-'})</td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">
-                    <span style="color:{st_color}; font-weight:bold;">{s.status}</span>
-                </td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">
-                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                        <a href="/author/shops/manage/{s.id}" style="background:#2980b9; color:white; padding:6px 11px; border-radius:5px; text-decoration:none; font-size:12px; font-weight:bold;">📦 Bidhaa, CSV &amp; Picha</a>
-                        <form action="/author/shops/delete/{s.id}" method="POST" onsubmit="return confirm('Futa duka hili na bidhaa zake zote?');" style="margin:0;">
-                            <button type="submit" style="background:#e74c3c; color:white; border:none; padding:6px 9px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer;">🗑️</button>
-                        </form>
-                    </div>
-                </td>
-            </tr>
-            """
-
-        orders_rows = ""
-        shop_orders = session.exec(
-            select(Purchase)
-            .where(Purchase.author_id == author.id, Purchase.format_bought == "Shop")
-            .order_by(Purchase.id.desc())
-        ).all()
-
-        for o in shop_orders[:30]:
-            extra = session.execute(
-                text("SELECT fulfillment_type, vehicle_type, delivery_address, order_details, rider_name, rider_phone, delivery_status, delivery_fare FROM purchase WHERE id = :pid"),
-                {"pid": o.id},
-            ).first()
-            f_type = (extra[0] if extra else "Local") or "Local"
-            v_type = (extra[1] if extra else "Bodaboda") or "Bodaboda"
-            addr = (extra[2] if extra else "-") or "-"
-            details = (extra[3] if extra else o.book_title) or o.book_title
-            r_name = extra[4] if extra else None
-            r_phone = extra[5] if extra else None
-            d_status = (extra[6] if extra else "preparing") or "preparing"
-            d_fare = float((extra[7] if extra else 0) or 0)
-
-            adv_25 = round(float(o.partner_share or 0) * 0.25, 0)
-            esc_75 = round(float(o.partner_share or 0) * 0.75, 0)
-
-            if d_status == "delivered":
-                action_cell = '<span style="color:#27ae60; font-weight:bold;">✅ Imepokelewa (100%)</span>'
-            elif r_phone:
-                action_cell = (
-                    f'<div style="font-size:12px;">🚚 <strong>{r_name}</strong> ({v_type})<br>📞 {r_phone}</div>'
-                    f'<a href="/track/{o.reference}" target="_blank" style="display:inline-block; margin-top:4px; background:#2980b9; color:white; padding:4px 8px; border-radius:5px; text-decoration:none; font-size:11px;">📍 Fuatilia / PIN</a>'
-                )
-            else:
-                action_cell = f"""
-                <form action="/author/shops/dispatch/{o.id}" method="POST" style="display:grid; gap:5px; min-width:190px;">
-                    <select name="vehicle_type" style="padding:5px; border:1px solid #ccc; border-radius:5px; font-size:12px;">
-                        <option value="{v_type}">Usafiri: {v_type}</option>
-                        <option value="Bodaboda">🏍️ Bodaboda</option>
-                        <option value="Bajaji">🛺 Bajaji</option>
-                        <option value="Kirikuu / Van">🚐 Kirikuu / Van</option>
-                        <option value="Parcel / Basi">🚌 Parcel / Basi la Mkoa</option>
-                    </select>
-                    <input type="text" name="rider_name" placeholder="Jina la Dereva / Kampuni" required style="padding:5px; border:1px solid #ccc; border-radius:5px; font-size:12px;">
-                    <input type="tel" name="rider_phone" placeholder="Simu / Waybill (07...)" required style="padding:5px; border:1px solid #ccc; border-radius:5px; font-size:12px;">
-                    <button type="submit" style="background:#16a34a; color:white; border:none; padding:6px; border-radius:5px; font-weight:bold; cursor:pointer; font-size:11.5px;">🚀 Tuma Mzigo</button>
-                </form>
-                """
-
-            orders_rows += f"""
-            <tr>
-                <td style="padding:10px; border-bottom:1px solid #eee;">
-                    <strong>#{o.reference}</strong> ({f_type})<br>
-                    <small style="color:#64748b;">📍 {addr}</small>
-                    <div style="font-size:12px; margin-top:3px;">{details}</div>
-                </td>
-                <td style="padding:10px; border-bottom:1px solid #eee; font-size:12.5px;">
-                    Advance (25%): <strong style="color:#27ae60;">TZS {adv_25:,.0f}</strong><br>
-                    Escrow (75%): <strong>TZS {esc_75:,.0f}</strong><br>
-                    Usafiri: TZS {d_fare:,.0f}
-                </td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">{action_cell}</td>
-            </tr>
-            """
-
-        saved_phone = author.payout_account or author.phone_number or ""
-        saved_name = author.payout_account_name or author.fullname or ""
-
-    region_options = "".join(
-        f'<option value="{reg}" {"selected" if reg == "Dar es Salaam" else ""}>{reg}</option>'
-        for reg in sorted(TZ_REGIONS_DISTRICTS.keys())
-    )
-    default_districts = "".join(
-        f'<option value="{d}">{d}</option>'
-        for d in TZ_REGIONS_DISTRICTS.get("Dar es Salaam", [])
-    )
-    regions_json = json.dumps(TZ_REGIONS_DISTRICTS)
-
-    return f"""
-    <!DOCTYPE html>
-    <html>
-    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Supermarkets &amp; Maduka — Gophigo</title></head>
-    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
-        {get_navbar(request)}
-        <div style="max-width:980px; margin:30px auto; padding:0 15px;">
-            <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
-                <h2 style="margin:0 0 6px;">🛒 Sajili Supermarket au Duka Lako</h2>
-                <p style="color:#7f8c8d; font-size:13px; margin-top:0;">Uza bidhaa za rejareja au jumla. Baada ya kusajili duka, utaweza kupakia mamia ya bidhaa kwa <strong>CSV/Excel Template</strong> au moja moja pamoja na picha na rangi/saizi.</p>
-                <form action="/author/shops/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px; margin-top:14px;">
-                    <input type="text" name="title" placeholder="Jina la Supermarket / Duka" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                    <select name="region" id="shopRegSel" onchange="updateShopDists()" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">{region_options}</select>
-                    <select name="district" id="shopDistSel" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">{default_districts}</select>
-                    <input type="text" name="street_landmark" placeholder="Mtaa / Eneo (mfano: Kariakoo / Mlimani)" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                    <input type="tel" name="contact_phone" value="{saved_phone}" placeholder="Simu ya Duka" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-
-                    <div style="grid-column: 1 / -1; background:#eef9f1; padding:12px; border-radius:8px; border:1px solid #b7e4c7; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-                        <div>
-                            <strong style="font-size:13px; color:#1b4332;">📍 GPS ya Duka (Kwa ajili ya kupima nauli za Km):</strong>
-                            <div id="shopGpsStatus" style="font-size:12px; color:#2d6a4f;">Bonyeza kupima eneo la duka</div>
-                        </div>
-                        <input type="hidden" name="latitude" id="shopLatInput">
-                        <input type="hidden" name="longitude" id="shopLngInput">
-                        <button type="button" onclick="captureShopGps()" style="background:#2d6a4f; color:white; border:none; padding:9px 14px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12.5px;">📍 Chukua GPS ya Duka</button>
-                    </div>
-
-                    <div style="grid-column: 1 / -1; background:#f8f9fa; padding:12px; border-radius:8px; border:1px solid #e1e8ed;">
-                        <strong style="font-size:13px; display:block; margin-bottom:8px;">💳 Lipa Namba / Akaunti ya Kupokea Malipo:</strong>
-                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px;">
-                            <select name="payout_method" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                                <option value="Lipa Namba - M-Pesa">Lipa Namba - M-Pesa</option>
-                                <option value="Lipa Namba - Mixx by Yas">Lipa Namba - Mixx by Yas</option>
-                                <option value="Lipa Namba - Airtel Money">Lipa Namba - Airtel Money</option>
-                                <option value="Lipa Namba - Benki (TANQR)">Lipa Namba - Benki (TANQR)</option>
-                                <option value="Simu - M-Pesa">Simu - M-Pesa</option>
-                                <option value="Benki - CRDB">Benki - CRDB</option>
-                                <option value="Benki - NMB">Benki - NMB</option>
-                            </select>
-                            <input type="text" name="payout_account" value="{saved_phone}" placeholder="Lipa Namba / Simu / Akaunti" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                            <input type="text" name="payout_account_name" value="{saved_name}" placeholder="Jina la Mpokeaji" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                        </div>
-                    </div>
-
-                    <div style="grid-column: 1 / -1; background:#f0fdf4; padding:14px; border-radius:8px; border:1.5px dashed #16a34a;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-                            <label style="font-size:13px; font-weight:bold; color:#14532d;">📸 Picha za Duka / Supermarket (Angalau 3 — Nje, Rafu za Ndani, Bidhaa):</label>
-                            <span id="shopCounterBadge" style="background:#e74c3c; color:white; padding:4px 10px; border-radius:12px; font-size:12px; font-weight:bold;">
-                                Picha zilizochaguliwa: 0 (Zinahitajika 3+)
-                            </span>
-                        </div>
-                        <input type="file" id="shopHiddenPhotos" name="photos" accept="image/*" multiple style="display:none;">
-                        <input type="file" id="shopPickerBtn" accept="image/*" multiple style="display:none;">
-                        <button type="button" onclick="document.getElementById('shopPickerBtn').click()" style="background:#16a34a; color:white; border:none; padding:9px 16px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:13px;">
-                            + Chagua / Ongeza Picha (Moja moja au Nyingi)
-                        </button>
-                        <div id="shopPreviewGrid" style="display:flex; flex-wrap:wrap; gap:10px; margin-top:12px;"></div>
-                    </div>
-
-                    <div style="grid-column: 1 / -1; background:#fff8e1; border:1.5px solid #f59e0b; padding:12px 14px; border-radius:8px; display:flex; align-items:flex-start; gap:10px;">
-                        <input type="checkbox" id="acceptShopTerms" name="accept_terms" value="yes" required style="margin-top:4px; width:18px; height:18px; cursor:pointer;">
-                        <label for="acceptShopTerms" style="font-size:12.5px; color:#78350f; line-height:1.5; cursor:pointer;">
-                            <strong>Mkataba &amp; Uwajibikaji (Terms &amp; Conditions):</strong> Ninakubali Vigezo na Masharti ya <strong>GOPHIGO</strong>. Ninathibitisha kuwa bidhaa, bei, na picha nilizoweka ni halisi, na nitawajibika kikamilifu kwa kasoro au hasara yoyote itakayosababishwa na upande wangu kwa mteja.
-                        </label>
-                    </div>
-
-                    <button type="submit" style="grid-column:1 / -1; background:#16a34a; color:white; border:none; padding:13px; border-radius:8px; font-weight:bold; font-size:15px; cursor:pointer;">
-                        🛒 Sajili Duka &amp; Endelea Kuweka Bidhaa
-                    </button>
-                </form>
-            </div>
-
-            <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto; margin-bottom:20px;">
-                <h3 style="margin-top:0;">Maduka &amp; Supermarkets Zako</h3>
-                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
-                    <thead><tr style="background:#f8f9fa;"><th style="padding:10px;">Duka</th><th style="padding:10px;">Mahali</th><th style="padding:10px;">Hali</th><th style="padding:10px;">Bidhaa &amp; CSV</th></tr></thead>
-                    <tbody>{rows or '<tr><td colspan="4" style="padding:20px; text-align:center; color:#7f8c8d;">Bado hujasajili duka wala supermarket.</td></tr>'}</tbody>
-                </table>
-            </div>
-
-            <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
-                <h3 style="margin-top:0;">🚚 Oda za Wateja &amp; Usafirishaji (Km &amp; Mikoani)</h3>
-                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
-                    <thead><tr style="background:#f8f9fa;"><th style="padding:10px;">Oda</th><th style="padding:10px;">Mgao (25%/75%)</th><th style="padding:10px;">Usafiri</th></tr></thead>
-                    <tbody>{orders_rows or '<tr><td colspan="3" style="padding:18px; text-align:center; color:#7f8c8d;">Hakuna oda ya duka bado.</td></tr>'}</tbody>
-                </table>
-            </div>
-        </div>
-        <script>
-        const SHOP_TZ = {regions_json};
-        function updateShopDists() {{
-            const reg = document.getElementById('shopRegSel').value;
-            const dSel = document.getElementById('shopDistSel');
-            dSel.innerHTML = '';
-            (SHOP_TZ[reg] || []).forEach(d => {{
-                const o = document.createElement('option');
-                o.value = d; o.textContent = d; dSel.appendChild(o);
-            }});
-        }}
-        function captureShopGps() {{
-            const st = document.getElementById('shopGpsStatus');
-            if (!navigator.geolocation) {{ st.textContent = 'Hakuna GPS.'; return; }}
-            navigator.geolocation.getCurrentPosition(pos => {{
-                document.getElementById('shopLatInput').value = pos.coords.latitude.toFixed(6);
-                document.getElementById('shopLngInput').value = pos.coords.longitude.toFixed(6);
-                st.textContent = '✅ GPS Imepatikana: ' + pos.coords.latitude.toFixed(5) + ', ' + pos.coords.longitude.toFixed(5);
-            }}, () => {{ st.textContent = '⚠️ Ruhusu GPS kwenye kifaa chako.'; }});
-        }}
-        (function() {{
-            const picker = document.getElementById('shopPickerBtn');
-            const hiddenInput = document.getElementById('shopHiddenPhotos');
-            const grid = document.getElementById('shopPreviewGrid');
-            const badge = document.getElementById('shopCounterBadge');
-            let storedFiles = [];
-
-            function syncAndRender() {{
-                const dt = new DataTransfer();
-                storedFiles.forEach(function(f) {{ dt.items.add(f); }});
-                hiddenInput.files = dt.files;
-
-                const count = storedFiles.length;
-                if (count >= 3) {{
-                    badge.style.background = '#27ae60';
-                    badge.textContent = '✅ Picha zilizochaguliwa: ' + count + ' (Tayari kuhifadhi!)';
-                }} else {{
-                    badge.style.background = '#e74c3c';
-                    badge.textContent = 'Picha zilizochaguliwa: ' + count + ' (Bado ' + (3 - count) + ' kufika 3)';
-                }}
-
-                grid.innerHTML = '';
-                storedFiles.forEach(function(file, idx) {{
-                    const url = URL.createObjectURL(file);
-                    const card = document.createElement('div');
-                    card.style.cssText = 'position:relative; width:88px; height:88px; border-radius:8px; overflow:hidden; border:1px solid #cbd5e1; background:white;';
-                    card.innerHTML =
-                        '<img src="' + url + '" style="width:100%; height:100%; object-fit:cover;">' +
-                        '<span style="position:absolute; bottom:2px; left:4px; background:rgba(0,0,0,0.65); color:white; font-size:10px; padding:1px 5px; border-radius:4px;">#' + (idx + 1) + '</span>' +
-                        '<button type="button" style="position:absolute; top:2px; right:2px; background:#e74c3c; color:white; border:none; width:20px; height:20px; border-radius:50%; font-size:11px; cursor:pointer; line-height:1;">✕</button>';
-                    card.querySelector('button').onclick = function() {{
-                        storedFiles.splice(idx, 1);
-                        syncAndRender();
-                    }};
-                    grid.appendChild(card);
-                }});
-            }}
-
-            picker.addEventListener('change', function() {{
-                Array.from(picker.files).forEach(function(file) {{
-                    if (storedFiles.length < 8) {{
-                        storedFiles.push(file);
-                    }}
-                }});
-                picker.value = '';
-                syncAndRender();
-            }});
-        }})();
-        </script>
-        {FOOTER}
-    </body>
-    </html>
-    """
-
-
-
-@app.post("/author/shops/add")
-async def author_add_shop(request: Request):
-    author_email = get_signed_cookie(request, "author_email")
-    if not author_email:
-        return RedirectResponse(url="/login?next=/author/shops", status_code=303)
-
-    try:
-        form = await request.form()
-        if str(form.get("accept_terms") or "") != "yes":
-            return HTMLResponse("<script>alert('❌ Lazima ukubali Vigezo na Masharti!'); window.history.back();</script>", status_code=400)
-
-        photos = [p for p in form.getlist("photos") if getattr(p, "filename", None)]
-        if len(photos) < 3:
-            return HTMLResponse("<script>alert('Pakia picha zisizopungua 3 za duka!'); window.history.back();</script>", status_code=400)
-
-        uploaded_urls = []
-        for ph in photos[:8]:
-            up = cloudinary.uploader.upload(ph.file, folder="gophigo_shops", resource_type="image")
-            if up.get("secure_url"):
-                uploaded_urls.append(up["secure_url"])
-
-        if len(uploaded_urls) < 3:
-            return HTMLResponse("<script>alert('Imeshindwa kupakia picha 3. Jaribu tena.'); window.history.back();</script>", status_code=500)
-
-        title = str(form.get("title") or "").strip()
-        region = str(form.get("region") or "").strip()
-        district = str(form.get("district") or "").strip()
-        street = str(form.get("street_landmark") or "").strip()
-        full_district = f"{district} ({street})".strip(" ()") if street else district
-
-        shop_id = 0
-        with Session(engine) as session:
-            author = session.exec(select(Author).where(Author.email == author_email)).first()
-            if not author:
-                return RedirectResponse(url="/login", status_code=303)
-
-            shop = Product(
-                author_id=author.id,
-                title=title,
-                ussd_short_name=title[:14],
-                category="Shop",
-                price=1000.0,
-                cover_image=uploaded_urls[0],
-                gallery_images=json.dumps(uploaded_urls),
-                region=region,
-                region_code=region[:3].upper(),
-                district=full_district,
-                payout_method=str(form.get("payout_method") or "").strip(),
-                payout_account=str(form.get("payout_account") or "").strip(),
-                payout_account_name=str(form.get("payout_account_name") or "").strip().title(),
-                product_code=f"SHOP-{uuid.uuid4().hex[:6].upper()}",
-                status="Pending Review",
-            )
-            session.add(shop)
-            session.commit()
-            session.refresh(shop)
-            shop_id = int(shop.id)
-
-            lat_s = str(form.get("latitude") or "").strip()
-            lng_s = str(form.get("longitude") or "").strip()
-            session.execute(
-                text("UPDATE product SET latitude = :lat, longitude = :lng, contact_phone = :cp WHERE id = :pid"),
-                {
-                    "lat": float(lat_s) if lat_s else None,
-                    "lng": float(lng_s) if lng_s else None,
-                    "cp": str(form.get("contact_phone") or shop.payout_account).strip(),
-                    "pid": shop_id,
-                },
-            )
-            session.commit()
-
-        return RedirectResponse(url=f"/author/shops/manage/{shop_id}", status_code=303)
-    except Exception as exc:
-        return HTMLResponse(
-            f"<div style='max-width:600px; margin:40px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'><h3>Hitilafu ya Kusajili Duka:</h3><pre>{exc}</pre></div>",
-            status_code=500,
-        )
-
-@app.post("/author/shops/upload-csv/{product_id}")
-async def author_upload_shop_csv(request: Request, product_id: int, csv_file: UploadFile = File(...)):
-    import csv
-    import io
-    from urllib.parse import quote
-
-    author_email = get_signed_cookie(request, "author_email")
-    if not author_email:
-        return RedirectResponse(url="/login", status_code=303)
-
-    raw_bytes = await csv_file.read()
-    text_data = raw_bytes.decode("utf-8-sig", errors="ignore").strip()
-    if not text_data:
-        return RedirectResponse(
-            url=f"/author/shops/manage/{product_id}?msg={quote('Faili la CSV liko tupu! Jaza bidhaa kwanza.')}",
-            status_code=303,
-        )
-
-    lines = [ln for ln in text_data.splitlines() if ln.strip()]
-    if lines and lines[0].lower().startswith("sep="):
-        lines = lines[1:]
-
-    sample = "\n".join(lines[:5])
-    delimiter = ";" if sample.count(";") > sample.count(",") else ("\t" if sample.count("\t") > sample.count(",") else ",")
-    reader = csv.reader(io.StringIO("\n".join(lines)), delimiter=delimiter)
-
-    def _clean_num(val: str) -> Optional[float]:
-        s = str(val or "").strip().replace(",", "").replace("TZS", "").replace("tzs", "").strip()
-        if not s:
-            return None
-        try:
-            return float(s)
-        except ValueError:
-            return None
-
-    added = 0
-    min_price = None
-    with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == author_email)).first()
-        shop = session.get(Product, product_id)
-        if not author or not shop or shop.author_id != author.id:
-            return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
-
-        header_map = {}
-        for row_idx, row in enumerate(reader):
-            if not row or not any(cell.strip() for cell in row):
-                continue
-
-            # Tambua mstari wa vichwa (Header row) kama upo
-            if row_idx == 0:
-                lowered = [c.strip().lower() for c in row]
-                if any(k in lowered for k in ("item_name", "name", "product", "bidhaa", "jina", "price", "bei")):
-                    for idx_c, col_name in enumerate(lowered):
-                        if any(k in col_name for k in ("item", "name", "product", "bidhaa", "jina")):
-                            header_map["name"] = idx_c
-                        elif any(k in col_name for k in ("cat", "kundi", "group", "type")):
-                            header_map["cat"] = idx_c
-                        elif "compare" in col_name or "old" in col_name or "zamani" in col_name:
-                            header_map["compare"] = idx_c
-                        elif any(k in col_name for k in ("price", "bei", "cost", "amount")):
-                            header_map["price"] = idx_c
-                        elif any(k in col_name for k in ("weight", "uzito", "kg")):
-                            header_map["weight"] = idx_c
-                        elif any(k in col_name for k in ("var", "color", "rangi", "size", "saizi")):
-                            header_map["variants"] = idx_c
-                        elif any(k in col_name for k in ("stock", "qty", "idadi", "count")):
-                            header_map["stock"] = idx_c
-                    continue
-
-            # Soma safu kwa jina la header AU kwa mpangilio wa kawaida (0..6)
-            i_name = header_map.get("name", 0)
-            i_cat = header_map.get("cat", 1)
-            i_price = header_map.get("price", 2)
-            i_comp = header_map.get("compare", 3)
-            i_wt = header_map.get("weight", 4)
-            i_var = header_map.get("variants", 5)
-            i_stk = header_map.get("stock", 6)
-
-            name = row[i_name].strip() if i_name < len(row) else ""
-            p_val = _clean_num(row[i_price]) if i_price < len(row) else None
-
-            # Kama Excel ilihamisha safu za bei, tafuta namba ya kwanza kwenye safu
-            if p_val is None:
-                for alt_idx in range(1, len(row)):
-                    cand = _clean_num(row[alt_idx])
-                    if cand is not None and cand >= 100:
-                        p_val = cand
-                        break
-
-            if not name or p_val is None or p_val <= 0:
-                continue
-
-            cat_val = (row[i_cat].strip() if i_cat < len(row) else "") or "General"
-            cmp_val = _clean_num(row[i_comp]) if i_comp < len(row) else None
-            wt_val = _clean_num(row[i_wt]) if i_wt < len(row) else None
-            var_val = (row[i_var].strip() if i_var < len(row) else "") or None
-            stk_val = _clean_num(row[i_stk]) if i_stk < len(row) else None
-
-            session.add(
-                ShopItem(
-                    product_id=shop.id,
-                    item_name=name,
-                    image_url=(row[7].strip() if len(row) > 7 and row[7].strip().startswith("http") else None),
-                    category_tag=cat_val,
-                    price=p_val,
-                    compare_price=cmp_val,
-                    weight_kg=wt_val if (wt_val is not None and wt_val > 0) else 0.5,
-                    variants=var_val,
-                    stock_qty=int(stk_val) if (stk_val is not None and stk_val > 0) else 20,
-                )
-            )
-            added += 1
-            if min_price is None or p_val < min_price:
-                min_price = p_val
-
-        if min_price is not None:
-            shop.price = min_price
-            session.add(shop)
-        session.commit()
-
-    return RedirectResponse(
-        url=f"/author/shops/manage/{product_id}?msg={quote(f'Bidhaa {added} zimepakiwa kikamilifu kutoka kwenye faili!')}",
-        status_code=303,
-    )
-
-@app.post("/author/shops/add-item/{product_id}")
-async def author_add_single_shop_item(
-    request: Request,
-    product_id: int,
-    item_name: str = Form(...),
-    category_tag: str = Form("General"),
-    price: float = Form(...),
-    weight_kg: float = Form(0.5),
-    variants: str = Form(""),
-    stock_qty: int = Form(20),
-    item_photo: Optional[UploadFile] = File(None),
-):
-    from urllib.parse import quote
-
-    author_email = get_signed_cookie(request, "author_email")
-    if not author_email:
-        return RedirectResponse(url="/login", status_code=303)
-
-    img_url = None
-    if item_photo and item_photo.filename:
-        up = cloudinary.uploader.upload(item_photo.file, folder="gophigo_shop_items", resource_type="image")
-        img_url = up.get("secure_url")
-
-    with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == author_email)).first()
-        shop = session.get(Product, product_id)
-        if author and shop and shop.author_id == author.id:
-            session.add(
-                ShopItem(
-                    product_id=shop.id,
-                    item_name=item_name.strip(),
-                    category_tag=category_tag.strip(),
-                    price=float(price),
-                    weight_kg=float(weight_kg or 0.5),
-                    variants=variants.strip() or None,
-                    stock_qty=max(1, int(stock_qty or 1)),
-                    image_url=img_url,
-                )
-            )
-            if float(price) < float(shop.price or 0) or float(shop.price or 0) <= 1000:
-                shop.price = float(price)
-                session.add(shop)
-            session.commit()
-
-    return RedirectResponse(url=f"/author/shops/manage/{product_id}?msg={quote('Bidhaa imeongezwa!')}", status_code=303)
-
-
-@app.post("/author/shops/item-photo/{item_id}")
-def author_update_shop_item_photo(request: Request, item_id: int, item_photo: UploadFile = File(...)):
-    from urllib.parse import quote
-
-    author_email = get_signed_cookie(request, "author_email")
-    if not author_email:
-        return RedirectResponse(url="/login", status_code=303)
-
-    with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == author_email)).first()
-        it = session.get(ShopItem, item_id)
-        if author and it:
-            shop = session.get(Product, it.product_id)
-            if shop and shop.author_id == author.id and item_photo and item_photo.filename:
-                up = cloudinary.uploader.upload(
-                    item_photo.file,
-                    folder="gophigo_shop_items",
-                    transformation=[
-                        {"width": 400, "height": 400, "crop": "pad", "background": "white"},
-                        {"quality": "auto", "fetch_format": "auto"},
-                    ],
-                    resource_type="image",
-                )
-                if up.get("secure_url"):
-                    it.image_url = up["secure_url"]
-                    session.add(it)
-                    session.commit()
-                return RedirectResponse(
-                    url=f"/author/shops/manage/{shop.id}?msg={quote(f'Picha ya {it.item_name} imepakiwa Cloudinary!')}",
-                    status_code=303,
-                )
-    return RedirectResponse(url="/author/shops", status_code=303)
-
-@app.post("/author/shops/bulk-photos/{product_id}")
-async def author_bulk_upload_shop_photos(
-    request: Request,
-    product_id: int,
-    photos: list[UploadFile] = File(...),
-):
-    from urllib.parse import quote
-
-    author_email = get_signed_cookie(request, "author_email")
-    if not author_email:
-        return RedirectResponse(url="/login", status_code=303)
-
-    valid_files = [f for f in photos if getattr(f, "filename", None)]
-    if not valid_files:
-        return RedirectResponse(
-            url=f"/author/shops/manage/{product_id}?msg={quote('Chagua angalau picha moja kwanza.')}",
-            status_code=303,
-        )
-
-    matched_count = 0
-    with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == author_email)).first()
-        shop = session.get(Product, product_id)
-        if not author or not shop or shop.author_id != author.id:
-            return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
-
-        items = session.exec(select(ShopItem).where(ShopItem.product_id == shop.id)).all()
-
-        for ph in valid_files:
-            # Ondoa extension (.jpg, .png, .webp) na safisha herufi
-            base_name = os.path.splitext(ph.filename)[0].strip().lower()
-            clean_key = base_name.replace("_", " ").replace("-", " ").strip()
-
-            target_item = None
-            for it in items:
-                sku_clean = (it.category_tag or "").strip().lower().replace("_", " ").replace("-", " ").strip()
-                name_clean = (it.item_name or "").strip().lower().replace("_", " ").replace("-", " ").strip()
-                if (sku_clean and sku_clean == clean_key) or (name_clean and (name_clean == clean_key or clean_key in name_clean)):
-                    target_item = it
-                    break
-
-            if target_item:
-                up = cloudinary.uploader.upload(
-                    ph.file,
-                    folder="gophigo_shop_items",
-                    transformation=[
-                        {"width": 400, "height": 400, "crop": "pad", "background": "white"},
-                        {"quality": "auto", "fetch_format": "auto"},
-                    ],
-                    resource_type="image",
-                )
-                if up.get("secure_url"):
-                    target_item.image_url = up["secure_url"]
-                    session.add(target_item)
-                    matched_count += 1
-
-        session.commit()
-
-    return RedirectResponse(
-        url=f"/author/shops/manage/{product_id}?msg={quote(f'Picha {matched_count} zimepakiwa Cloudinary na kuunganishwa na bidhaa zake!')}",
-        status_code=303,
-    )
-@app.get("/author/shops/template.xlsx")
-def download_shop_excel_template():
-    try:
-        import openpyxl
-        from openpyxl.styles import Font, PatternFill
-
-        wb = openpyxl.Workbook()
-        ws = wb.active
-        ws.title = "Fomu_ya_Bidhaa_Gophigo"
-
-        headers = [
-            "SKU (Hiari)",
-            "Jina_la_Bidhaa (Lazima)",
-            "Kundi_au_Aina",
-            "Kipimo (Pcs/Kg/Lita)",
-            "Rangi_Zilizopo (Tenganisha kwa koma)",
-            "Bei_TZS (Lazima)",
-            "Idadi_Stock (Lazima)",
-        ]
-        ws.append(headers)
-
-        header_fill = PatternFill(start_color="1B5E20", end_color="1B5E20", fill_type="solid")
-        header_font = Font(color="FFFFFF", bold=True)
-        for col_num in range(1, len(headers) + 1):
-            cell = ws.cell(row=1, column=col_num)
-            cell.fill = header_fill
-            cell.font = header_font
-            ws.column_dimensions[openpyxl.utils.get_column_letter(col_num)].width = 26
-
-        ws.append(["SM-001", "Soda ya Chungwa 500ml", "Vinywaji", "Chupa", "Standard", 1000, 100])
-        ws.append(["SM-002", "T-Shirt ya Polo", "Nguo", "Pcs", "Nyekundu, Nyeusi, Bluu", 15000, 30])
-
-        stream = BytesIO()
-        wb.save(stream)
-        stream.seek(0)
-        return Response(
-            content=stream.getvalue(),
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": "attachment; filename=Gophigo_Standard_Product_Form.xlsx"},
-        )
-    except Exception:
-        # Fallback kwenda CSV ikiwa openpyxl haijasakinishwa
-        csv_content = (
-            "SKU,Jina_la_Bidhaa,Kundi,Kipimo,Rangi_Zilizopo,Bei_TZS,Idadi_Stock\n"
-            "SM-001,Soda ya Chungwa 500ml,Vinywaji,Chupa,Standard,1000,100\n"
-            "SM-002,T-Shirt ya Polo,Nguo,Pcs,\"Nyekundu, Nyeusi, Bluu\",15000,30\n"
-        )
-        return Response(
-            content=csv_content,
-            media_type="text/csv",
-            headers={"Content-Disposition": "attachment; filename=Gophigo_Standard_Product_Form.csv"},
-        )
 
 
 @app.get("/author/shops/manage/{product_id}", response_class=HTMLResponse)
@@ -7449,7 +6767,6 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
             select(ShopItem).where(ShopItem.product_id == shop.id).order_by(ShopItem.id.desc())
         ).all()
 
-        # Hatua ya 2: Visual Media Checklist Cards (Kila bidhaa na kila rangi)
         media_cards = ""
         missing_photos = 0
         for it in items:
@@ -7518,26 +6835,24 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
                 </div>
             </div>
 
-            <!-- HATUA YA 1: STANDARD EDITABLE FORM & EXCEL UPLOAD (BILA PICHA KWANZA) -->
+            <!-- HATUA YA 1: STANDARD EDITABLE FORM & CSV/EXCEL UPLOAD (BILA PICHA KWANZA) -->
             <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:24px; border-top:4px solid #16a34a;">
                 <h3 style="margin:0 0 6px; color:#14532d;">📋 Hatua ya 1: Jaza Bidhaa Zako (Bila Picha Kwanza)</h3>
                 <p style="font-size:13px; color:#475569; margin:0 0 14px;">
-                    Jaza jedwali hapa chini moja kwa moja (tenganisha rangi kwa koma kama <strong>Nyekundu, Nyeusi</strong>) <strong>AU</strong> pakua fomu ya Excel, ijaze kisha ipande hapa:
+                    Jaza jedwali hapa chini moja kwa moja (tenganisha rangi kwa koma kama <strong>Nyekundu, Nyeusi</strong>) <strong>AU</strong> pakua fomu yetu, ijaze kwenye Excel kisha ipande hapa:
                 </p>
 
-                <!-- Upakiaji wa Excel / CSV -->
                 <div style="background:#f0fdf4; border:1.5px dashed #16a34a; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
                     <div>
                         <strong style="font-size:13px; color:#14532d;">Una bidhaa nyingi?</strong>
-                        <a href="/author/shops/template.xlsx" style="display:inline-block; margin-left:8px; background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:bold; font-size:12.5px;">⬇️ Pakua Fomu ya Excel (.xlsx)</a>
+                        <a href="/author/shops/template.csv" style="display:inline-block; margin-left:8px; background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:bold; font-size:12.5px;">⬇️ Pakua Fomu (Excel / CSV)</a>
                     </div>
                     <form action="/author/shops/upload-file/{shop.id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
-                        <input type="file" name="sheet_file" accept=".xlsx,.csv" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
+                        <input type="file" name="sheet_file" accept=".csv" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
                         <button type="submit" style="background:#16a34a; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:bold; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu Iliyojazwa</button>
                     </form>
                 </div>
 
-                <!-- Standard Editable Columns Table -->
                 <div style="overflow-x:auto;">
                     <table id="standardProductGrid" style="width:100%; border-collapse:collapse; min-width:740px;">
                         <thead>
@@ -7647,7 +6962,6 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
             }}
         }}
 
-        // Auto-compress picha kwenye simu (kutoka 8MB -> ~200KB) kisha ipande papo hapo
         function compressImageFile(file) {{
             return new Promise((resolve) => {{
                 const reader = new FileReader();
@@ -7767,7 +7081,7 @@ async def author_save_shop_editable_grid(request: Request, product_id: int):
 
 
 @app.post("/author/shops/upload-file/{product_id}")
-async def author_upload_shop_excel_or_csv(request: Request, product_id: int, sheet_file: UploadFile = File(...)):
+async def author_upload_shop_csv_sheet(request: Request, product_id: int, sheet_file: UploadFile = File(...)):
     import csv
     import io
     from urllib.parse import quote
@@ -7777,25 +7091,11 @@ async def author_upload_shop_excel_or_csv(request: Request, product_id: int, she
         return RedirectResponse(url="/login", status_code=303)
 
     raw_bytes = await sheet_file.read()
-    fname = (sheet_file.filename or "").lower()
-    rows_data = []
-
-    if fname.endswith(".xlsx"):
-        import openpyxl
-        wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=True)
-        ws = wb.active
-        for r in ws.iter_rows(min_row=2, values_only=True):
-            rows_data.append(list(r[:7]))
-    else:
-        text_data = raw_bytes.decode("utf-8-sig", errors="ignore").strip()
-        lines = [ln for ln in text_data.splitlines() if ln.strip()]
-        if lines and lines[0].lower().startswith("sep="):
-            lines = lines[1:]
-        delim = ";" if ("\n".join(lines[:5])).count(";") > ("\n".join(lines[:5])).count(",") else ","
-        for idx_r, r in enumerate(csv.reader(io.StringIO("\n".join(lines)), delimiter=delim)):
-            if idx_r == 0 and any(k in "".join(r).lower() for k in ("jina", "name", "price", "bei", "sku")):
-                continue
-            rows_data.append(r[:7])
+    text_data = raw_bytes.decode("utf-8-sig", errors="ignore").strip()
+    lines = [ln for ln in text_data.splitlines() if ln.strip()]
+    if lines and lines[0].lower().startswith("sep="):
+        lines = lines[1:]
+    delim = ";" if ("\n".join(lines[:5])).count(";") > ("\n".join(lines[:5])).count(",") else ","
 
     created = 0
     min_price = None
@@ -7805,7 +7105,9 @@ async def author_upload_shop_excel_or_csv(request: Request, product_id: int, she
         if not author or not shop or shop.author_id != author.id:
             return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
 
-        for r in rows_data:
+        for idx_r, r in enumerate(csv.reader(io.StringIO("\n".join(lines)), delimiter=delim)):
+            if idx_r == 0 and any(k in "".join(r).lower() for k in ("jina", "name", "price", "bei", "sku")):
+                continue
             if not r or len(r) < 6:
                 continue
             sku_v = str(r[0] or "").strip() or None
@@ -7887,7 +7189,6 @@ def author_upload_shop_item_photo_ajax(request: Request, item_id: int, item_phot
             return JSONResponse({"ok": True, "image_url": secure_url})
 
     return JSONResponse({"ok": False, "error": "Upload failed"}, status_code=500)
-
 
 @app.post("/author/shops/delete-item/{item_id}")
 def author_delete_shop_item(request: Request, item_id: int):
