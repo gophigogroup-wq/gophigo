@@ -2,7 +2,7 @@ import asyncio
 import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
-import json
+import json 
 import os       
 import random             
 from typing import Optional      
@@ -6982,7 +6982,7 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
                         ctx.fillRect(0, 0, w, h);
                         ctx.drawImage(img, 0, 0, w, h);
                         canvas.toBlob((blob) => {{
-                            resolve(blob ? new File([blob], file.name.replace(/\.[^.]+$/, ".jpg"), {{type: "image/jpeg"}}) : file);
+                           resolve(blob ? new File([blob], file.name.replace(/[.][^.]+$/, ".jpg"), {{type: "image/jpeg"}}) : file);
                         }}, "image/jpeg", 0.82);
                     }};
                     img.onerror = () => resolve(file);
