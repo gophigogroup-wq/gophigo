@@ -57,12 +57,12 @@ app.include_router(auth_router)
 app.include_router(payments_router)
 app.include_router(admin_router)
 app.include_router(hospitality_router)
-app.include_router(creator_router)
 app.include_router(staff_router)
 app.include_router(ussd_router)
 app.include_router(promotions_router)
-app.include_router(storefront_router)
 app.include_router(analytics_router)
+app.include_router(creator_router)
+app.include_router(storefront_router)
 cloudinary.config(
     cloud_name=os.environ.get("CLOUDINARY_CLOUD_NAME"),
     api_key=os.environ.get("CLOUDINARY_API_KEY"),
@@ -90,7 +90,7 @@ TZ_REGIONS_DISTRICTS = {
     "Njombe": ["Ludewa", "Makambako Town", "Makete", "Njombe Town", "Njombe DC", "Wanging'ombe"],
     "Pemba Kaskazini": ["Micheweni", "Wete"],
     "Pemba Kusini": ["Chake Chake", "Mkoani"],
-    "Pwani": ["Bagamoyo", "Chalinze", "Kibaha Town", "Kibaha DC", "Kibiti", "Kisarawe", "Mafia", "Mkuranga", "Rufiji"],
+    "Pwani": ["Bagamoyo", "Chalinze", "Kibaha Town", "Kibaha DC", "Kibiti", "Kisarawe", "Mafia", "Mkuranga", "Rufiji"], 
     "Rukwa": ["Kalambo", "Nkasi", "Sumbawanga Municipal", "Sumbawanga DC"],
     "Ruvuma": ["Madaba", "Mbinga Town", "Mbinga DC", "Namtumbo", "Nyasa", "Songea Municipal", "Songea DC", "Tunduru"],
     "Shinyanga": ["Kahama Municipal", "Kishapu", "Msalala", "Shinyanga Municipal", "Shinyanga DC", "Ushetu"],
