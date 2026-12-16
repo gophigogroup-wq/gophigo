@@ -2,7 +2,7 @@ import asyncio
 import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO 
-import json 
+import json  
 import os            
 import random                    
 from typing import Optional         
@@ -6865,25 +6865,25 @@ def author_shops_page(request: Request, msg: str = "", err: str = ""):
         shop_rows_html = []
         for sh in shops:
             sh_id = getattr(sh, "id", 0)
-            sh_title = (getattr(sh, "title", None) or "Untitled Shop").replace("<", "&lt;")
-            sh_loc = (getattr(sh, "location", None) or getattr(sh, "region", None) or "-").replace("<", "&lt;")
-            sh_status = (
-                getattr(sh, "status", None)
-                or getattr(sh, "approval_status", None)
-                or "Draft"
-            )
+            sh_title = (getattr(sh, "title", None) or "Untitled Shop").replace("<", "&lt;").replace(">", "&gt;")
+            loc_parts = [getattr(sh, "region", None) or "", getattr(sh, "district", None) or ""]
+            sh_loc = (" - ".join([x.strip() for x in loc_parts if x and x.strip()]) or getattr(sh, "location", None) or "-").replace("<", "&lt;").replace(">", "&gt;")
+            sh_status = getattr(sh, "status", None) or getattr(sh, "approval_status", None) or "Draft"
 
-            gallery_raw = getattr(sh, "gallery_images", None) or ""
-            gallery_list = [u.strip() for u in str(gallery_raw).split(",") if u.strip()]
-            has_cover = 1 if (getattr(sh, "cover_image", None) or "").strip() else 0
-            photo_count = max(len(gallery_list), has_cover)
+            photo_count = len(_parse_shop_gallery(sh))
 
             try:
                 items_count = len(session.exec(select(ShopItem).where(ShopItem.product_id == sh_id)).all())
             except Exception:
                 items_count = 0
 
-            status_color = "#16a34a" if str(sh_status).lower() in ("approved", "active") else ("#d97706" if "pending" in str(sh_status).lower() else "#475569")
+            st_lower = str(sh_status).lower()
+            if st_lower in ("approved", "active"):
+                status_color = "#16a34a"
+            elif "pending" in st_lower:
+                status_color = "#d97706"
+            else:
+                status_color = "#334155"
 
             shop_rows_html.append(
                 f"""
@@ -6927,17 +6927,17 @@ def author_shops_page(request: Request, msg: str = "", err: str = ""):
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
 </head>
 <body style="font-family:'Poppins', Arial, sans-serif; background:#f4f6f9; margin:0; color:#1e293b;">
-    {get_navbar(request)}
+    {nav_html}
     <div style="max-width:860px; margin:28px auto; padding:0 15px;">
         <h2 style="margin:0 0 14px; color:#0f172a;">🛒 Maduka &amp; Supermarkets Zako</h2>
         {banner}
         {list_block}
     </div>
-    {FOOTER}
+    {footer_html}
 </body>
 </html>"""
         return HTMLResponse(content=html, status_code=200)
-
+        
 @app.post("/author/shops/add")
 async def author_add_shop(request: Request):
     author_email = get_signed_cookie(request, "author_email")
