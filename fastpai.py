@@ -8742,6 +8742,7 @@ def admin_manage_shops(request: Request):
             .where(Product.category == "Shop", Product.status != "Draft")
             .order_by(Product.id.desc())
         ).all()
+        rows = ""
         for s in shops:
             items = session.exec(select(ShopItem).where(ShopItem.product_id == s.id)).all()
             pics = json.loads(s.gallery_images or "[]")
