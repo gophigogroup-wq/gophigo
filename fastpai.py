@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json 
 import os        
-import random              
+import random                
 from typing import Optional        
 import uuid       
 import cloudinary 
@@ -744,21 +744,57 @@ def direct_book_link(request: Request, book_id: str):
     return RedirectResponse(url=f"/item/{book_id}", status_code=303)
 
 
-@app.get("/item/{product_code}")
+@app.get("/item/{product_code}", response_class=HTMLResponse)
 def direct_item_link(request: Request, product_code: str, ref: int = None):
     with Session(engine) as session:
         product = session.exec(select(Product).where(Product.product_code == product_code)).first()
         if not product:
             return HTMLResponse(content="<h1>Item not found</h1>", status_code=404)
 
-        customer_email = get_signed_cookie(request, "customer_email")
-        target = f"/checkout-product/{product.id}" if customer_email else f"/customer-login?next=/checkout-product/{product.id}"
-        res = RedirectResponse(url=target, status_code=303)
+        author = session.get(Author, product.author_id)
+        cover_url = (
+            (product.cover_image or "").strip()
+            or (author.cover_image if author and getattr(author, "cover_image", None) else "")
+            or "https://via.placeholder.com/600x800?text=Gophigo+Book"
+        )
+        title_text = (product.title or "Gophigo Book").replace('"', "&quot;")
+        author_text = (product.cast_or_artist or (author.fullname if author else "Gophigo")).replace('"', "&quot;")
+        price_val = float(product.price or 0)
+        desc_text = f"{title_text} — {author_text} (TZS {price_val:,.0f})"
+        target_url = f"/checkout-product/{product.id}"
+
+        html = f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <title>{title_text} — Gophigo</title>
+            <meta property="og:type" content="book">
+            <meta property="og:site_name" content="Gophigo Store">
+            <meta property="og:title" content="{title_text}">
+            <meta property="og:description" content="{desc_text}">
+            <meta property="og:image" content="{cover_url}">
+            <meta property="og:image:secure_url" content="{cover_url}">
+            <meta name="twitter:card" content="summary_large_image">
+            <meta name="twitter:title" content="{title_text}">
+            <meta name="twitter:description" content="{desc_text}">
+            <meta name="twitter:image" content="{cover_url}">
+            <meta http-equiv="refresh" content="0;url={target_url}">
+        </head>
+        <body style="font-family:Poppins, Arial, sans-serif; text-align:center; padding:40px; background:#f4f6f9; color:#2c3e50;">
+            <img src="{cover_url}" alt="{title_text}" style="max-width:220px; border-radius:10px; box-shadow:0 6px 18px rgba(0,0,0,0.12); margin-bottom:16px;">
+            <h3 style="margin:0 0 8px;">{title_text}</h3>
+            <p style="margin:0 0 14px; color:#64748b;">Inafungua ukurasa wa kitabu...</p>
+            <a href="{target_url}" style="display:inline-block; background:#16a34a; color:white; padding:10px 20px; border-radius:8px; text-decoration:none; font-weight:bold;">Fungua Sasa</a>
+            <script>window.location.replace("{target_url}");</script>
+        </body>
+        </html>
+        """
+        res = HTMLResponse(content=html, status_code=200)
         if ref:
-            res.set_cookie(key="gophigo_ref", value=str(ref), max_age=86400 * 7)
+            res.set_cookie(key="gophigo_ref", value=str(ref), max_age=86400 * 7, httponly=True, samesite="lax")
         return res
-
-
 @app.post("/update-customer-avatar")
 def update_customer_avatar(request: Request, avatar: UploadFile = File(...)):
     customer_email = get_signed_cookie(request, "customer_email")
