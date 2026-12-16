@@ -7288,7 +7288,8 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
     """
 @app.get("/author/shops/edit/{product_id}", response_class=HTMLResponse)
 def author_edit_shop_page(request: Request, product_id: int, msg: str = "", err: str = ""):
-    nav_html = get_navbar(request) if "get_navbar" in globals() and callable(get_navbar) else "" footer_html = globals().get("FOOTER", "")
+    nav_html = get_navbar(request) if "get_navbar" in globals() and callable(get_navbar) else "" 
+    footer_html = globals().get("FOOTER", "")
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
         return RedirectResponse(url="/login", status_code=303)
