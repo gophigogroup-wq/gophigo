@@ -4039,7 +4039,6 @@ def view_restaurant_page(request: Request, product_id: int):
     """
 
 @app.post("/restaurant/{product_id}/order")
-async def submit_restaurant_order(request: Request, product_id: int):
 def _calc_transport_fare(dist_km: float, vehicle_type: str = "Bodaboda") -> float:
     km = max(0.5, float(dist_km or 2.0))
     v = (vehicle_type or "Bodaboda").strip().lower()
@@ -4052,6 +4051,7 @@ def _calc_transport_fare(dist_km: float, vehicle_type: str = "Bodaboda") -> floa
     extra_km = max(0.0, km - 2.0)
     fare = round((base + extra_km * per_km) / 500.0) * 500.0
     return float(fare)
+async def submit_restaurant_order(request: Request, product_id: int):
     form = await request.form()
     fulfillment_type = str(form.get("fulfillment_type") or "Delivery")
     vehicle_type = str(form.get("vehicle_type") or "Bodaboda")
