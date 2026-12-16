@@ -2330,10 +2330,10 @@ def verify_vip_payment_manual(pay_ref: str, acc: str = ""):
                     headers={"Authorization": f"Bearer {snippe_key}"},
                     timeout=12.0,
                 )
-        if r.status_code == 200:
+         if r.status_code == 200:
             st = str(((r.json().get("data") or {}).get("status")) or "").lower()
-            if st in ("completed", "paid", "success"):
-                _apply_paid_vip_payment(session, pay)
+         if st in ("completed", "paid", "success"):
+            _apply_paid_vip_payment(session, pay)
                 session.commit()
                         return RedirectResponse(f"/vip-bidding?acc={pay.account_number}&msg={quote('Hongera! Malipo yamesoma na dau limejumlishwa ubaoni!')}", status_code=303)
             except Exception as e:
