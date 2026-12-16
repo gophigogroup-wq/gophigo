@@ -6836,7 +6836,7 @@ def download_shop_standard_excel_template():
     <Cell><Data ss:Type="Number">15000</Data></Cell>
     <Cell><Data ss:Type="Number">30</Data></Cell>
    </Row>
-  </Table>
+  </Table> 
  </Worksheet>
 </Workbook>"""
     return Response(
