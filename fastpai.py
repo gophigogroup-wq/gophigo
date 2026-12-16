@@ -2311,17 +2311,12 @@ def verify_vip_payment_manual(pay_ref: str, acc: str = ""):
     import httpx
 
     with Session(engine) as session:
-        pay = session.exec(select(VipBidPayment).where(VipBidPayment.payment_ref == bid_ref)).first()
+        pay = session.exec(select(VipBidPayment).where(VipBidPayment.payment_ref == pay_ref)).first()
         if not pay:
-            return JSONResponse({"status": "not_found", "reference": bid_ref})
-
+            return RedirectResponse(f"/vip-bidding?acc={acc}&err={quote('Kumbukumbu haikupatikana.')}", status_code=303)
         if pay.status == "Paid":
-            return JSONResponse({"status": "already_processed"})
+            return RedirectResponse(f"/vip-bidding?acc={pay.account_number}&msg={quote('Malipo yameshasoma na dau lako liko ubaoni!')}", status_code=303)
 
-        _apply_paid_vip_payment(session, pay)
-        session.commit()
-
-    return JSONResponse({"status": "ok", "reference": bid_ref})
         snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
         if snippe_key and pay.snippe_reference:
             try:
@@ -2330,20 +2325,24 @@ def verify_vip_payment_manual(pay_ref: str, acc: str = ""):
                     headers={"Authorization": f"Bearer {snippe_key}"},
                     timeout=12.0,
                 )
-         if r.status_code == 200:
-            st = str(((r.json().get("data") or {}).get("status")) or "").lower()
-         if st in ("completed", "paid", "success"):
-            _apply_paid_vip_payment(session, pay)
-                session.commit()
-                        return RedirectResponse(f"/vip-bidding?acc={pay.account_number}&msg={quote('Hongera! Malipo yamesoma na dau limejumlishwa ubaoni!')}", status_code=303)
+                if r.status_code == 200:
+                    st = str(((r.json().get("data") or {}).get("status")) or "").lower()
+                    if st in ("completed", "paid", "success", "succeeded"):
+                        _apply_paid_vip_payment(session, pay)
+                        session.commit()
+                        return RedirectResponse(
+                            f"/vip-bidding?acc={pay.account_number}&msg={quote('Hongera! Malipo yamesoma na dau limejumlishwa ubaoni!')}",
+                            status_code=303,
+                        )
             except Exception as e:
                 print("Verify VIP error:", e)
 
+        target_acc = acc or pay.account_number
+
     return RedirectResponse(
-        f"/vip-bidding?acc={acc}&msg={quote('Malipo bado hayajasoma. Subiri sekunde chache kisha bonyeza tena Hakiki Malipo.')}&ref={pay_ref}",
+        f"/vip-bidding?acc={target_acc}&msg={quote('Malipo bado hayajasoma. Subiri sekunde chache kisha bonyeza tena Hakiki Malipo.')}&ref={pay_ref}",
         status_code=303,
     )
-
 @app.get("/lipapolepole/lookup")
 def lookup_lipapolepole_plan(code: str):
     clean_code = code.strip().upper()
