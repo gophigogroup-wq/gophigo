@@ -2,7 +2,7 @@ import os
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlmodel import Session, select
+from sqlmodel import Session, select 
 
 from database import engine
 from models import Author, Customer
@@ -14,7 +14,7 @@ templates = Jinja2Templates(directory="templates")
 
 def _shared_ui():
     from fastpai import get_navbar, FOOTER
-    return get_navbar, FOOTER
+    return get_navbar, FOOTER 
 
 
 def _check_password(session: Session, user, plain_password: str) -> bool:
@@ -208,3 +208,69 @@ def process_admin_login(request: Request, username: str = Form(...), password: s
         },
         status_code=401,
     )
+@router.get("/forgot-password", response_class=HTMLResponse)
+def forgot_password_page(request: Request, role: str = "customer", msg: str = "", err: str = ""):
+    get_navbar, FOOTER = _shared_ui()
+    banner = ""
+    if msg:
+        banner = f'<div style="background:#dcfce7; color:#166534; padding:10px 14px; border-radius:8px; margin-bottom:14px; font-weight:bold;">✅ {msg}</div>'
+    elif err:
+        banner = f'<div style="background:#fee2e2; color:#991b1b; padding:10px 14px; border-radius:8px; margin-bottom:14px; font-weight:bold;">⚠️ {err}</div>'
+
+    return (
+        f'<html><head><meta name="viewport" content="width=device-width, initial-scale=1.0">'
+        f'<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet"></head>'
+        f'<body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">{get_navbar(request)}'
+        f'<div style="padding:45px 15px;"><div style="background:white; padding:30px; border-radius:12px; max-width:420px; margin:auto; box-shadow:0 4px 16px rgba(0,0,0,0.08);">'
+        f'<h2 style="margin-top:0; color:#2c3e50; text-align:center;">Reset Password</h2>'
+        f'{banner}'
+        f'<form action="/forgot-password" method="POST">'
+        f'<label style="font-size:12.5px; font-weight:bold;">Akaunti ya:</label>'
+        f'<select name="role" style="width:100%; padding:10px; margin:6px 0 12px; border:1px solid #ccc; border-radius:6px; background:white;">'
+        f'<option value="customer" {"selected" if role == "customer" else ""}>Customer</option>'
+        f'<option value="author" {"selected" if role == "author" else ""}>Creator / Partner</option>'
+        f'</select>'
+        f'<input type="email" name="email" required placeholder="Email Address" style="width:100%; padding:11px; margin:6px 0 12px; box-sizing:border-box;">'
+        f'<input type="password" name="new_password" required minlength="6" placeholder="New Password (min 6 chars)" style="width:100%; padding:11px; margin:6px 0 14px; box-sizing:border-box;">'
+        f'<button type="submit" style="background:#3498db; color:white; padding:13px; border:none; width:100%; border-radius:7px; font-weight:bold; font-size:15px; cursor:pointer;">Update Password</button>'
+        f'</form>'
+        f'<p style="text-align:center; margin-top:15px; font-size:13.5px;"><a href="/customer-login" style="color:#2c3e50; font-weight:bold;">Back to Login</a></p>'
+        f'</div></div>{FOOTER}</body></html>'
+    )
+
+
+@router.post("/forgot-password", response_class=HTMLResponse)
+def process_forgot_password(
+    request: Request,
+    role: str = Form("customer"),
+    email: str = Form(...),
+    new_password: str = Form(...),
+):
+    from urllib.parse import quote
+
+    clean_email = email.strip()
+    if len((new_password or "").strip()) < 6:
+        return RedirectResponse(
+            url=f"/forgot-password?role={role}&err={quote('Password lazima iwe na angalau herufi 6.')}",
+            status_code=303,
+        )
+
+    with Session(engine) as session:
+        if role == "author":
+            user = session.exec(select(Author).where(Author.email == clean_email)).first()
+            login_url = "/login"
+        else:
+            user = session.exec(select(Customer).where(Customer.email == clean_email)).first()
+            login_url = "/customer-login"
+
+        if not user:
+            return RedirectResponse(
+                url=f"/forgot-password?role={role}&err={quote('Email hiyo haijasajiliwa kwenye mfumo.')}",
+                status_code=303,
+            )
+
+        user.password = hash_password(new_password.strip())
+        session.add(user)
+        session.commit()
+
+    return RedirectResponse(url=login_url, status_code=303)
