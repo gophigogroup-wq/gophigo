@@ -8011,7 +8011,7 @@ async def author_edit_shop_submit(
                 shop.cover_image = uploaded_urls[0]
 
         session.add(shop)
-        session.commit()
+        session.commit() 
 
     return RedirectResponse(
         url=f"/author/shops/edit/{product_id}?msg={quote('Taarifa za duka zimehifadhiwa! Unaweza kuendelea na bidhaa au kutuma kwa Admin.')}",
