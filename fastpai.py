@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO 
 import json 
 import os            
-import random                   
+import random                    
 from typing import Optional         
 import uuid       
 import cloudinary 
@@ -7044,13 +7044,13 @@ async def author_add_shop(request: Request):
         )
 
 @app.get("/author/shops/manage/{product_id}", response_class=HTMLResponse)
-def author_manage_shop_items_page(request: Request, product_id: int, msg: str = ""):
+def author_manage_shop_items_page(request: Request, product_id: int, msg: str = "", err: str = ""):
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
         return RedirectResponse(url="/login", status_code=303)
 
     with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        author = session.exec(select(Author).where(Author.email == author_email)).first() 
         shop = session.get(Product, product_id)
         if not author or not shop or shop.author_id != author.id or shop.category != "Shop":
             return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
@@ -7099,16 +7099,20 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
             </div>
             """
 
-        banner = (
-            f'<div style="background:#dcfce7; color:#166534; padding:12px 16px; border-radius:10px; margin-bottom:16px; font-weight:bold;">✅ {msg}</div>'
-            if msg
-            else ""
-        )
+        shop_status = getattr(shop, "status", None) or "Draft"
+        status_color = "#16a34a" if str(shop_status).lower() == "approved" else ("#d97706" if "pending" in str(shop_status).lower() else "#334155")
+
+        banner = ""
+        if msg:
+            banner = f'<div style="background:#dcfce7; color:#166534; padding:12px 16px; border-radius:10px; margin-bottom:16px; font-weight:bold;">✅ {msg}</div>'
+        elif err:
+            banner = f'<div style="background:#fee2e2; color:#991b1b; padding:12px 16px; border-radius:10px; margin-bottom:16px; font-weight:bold;">⚠️ {err}</div>'
 
     return f"""
     <!DOCTYPE html>
     <html>
     <head>
+        <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>Bidhaa &amp; Picha: {shop.title} — Gophigo</title>
     </head>
@@ -7116,6 +7120,23 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
         {get_navbar(request)}
         <div style="max-width:1020px; margin:25px auto; padding:0 15px;">
             {banner}
+
+            <div style="background:#f8fafc; border:1.5px solid #cbd5e1; border-radius:12px; padding:16px; margin-bottom:20px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                <div>
+                    <div style="font-size:13px; font-weight:700; color:#334155;">
+                        Hali ya Duka: <span style="color:{status_color}; font-weight:800;">{shop_status}</span>
+                    </div>
+                    <div style="font-size:12.5px; color:#64748b; margin-top:3px;">
+                        Kazi yako inahifadhiwa kama <strong>Draft</strong> ulipoishia. Haliendi kwa Admin hadi ubonyeze <strong>Submit to Admin</strong>.
+                    </div>
+                </div>
+                <form action="/author/shops/submit/{shop.id}" method="POST" style="margin:0;">
+                    <button type="submit" style="background:#16a34a; color:white; border:none; padding:11px 18px; border-radius:8px; font-weight:700; cursor:pointer; font-size:13.5px;">
+                        🚀 Submit to Admin
+                    </button>
+                </form>
+            </div>
+
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
                 <div>
                     <h2 style="margin:0;">📦 {shop.title} — Usimamizi wa Bidhaa</h2>
@@ -7127,24 +7148,19 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
                 </div>
             </div>
 
-            <!-- HATUA YA 1: STANDARD EDITABLE FORM & CSV/EXCEL UPLOAD (BILA PICHA KWANZA) -->
             <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:24px; border-top:4px solid #16a34a;">
                 <h3 style="margin:0 0 6px; color:#14532d;">📋 Hatua ya 1: Jaza Bidhaa Zako (Bila Picha Kwanza)</h3>
                 <p style="font-size:13px; color:#475569; margin:0 0 14px;">
                     Jaza jedwali hapa chini moja kwa moja (tenganisha rangi kwa koma kama <strong>Nyekundu, Nyeusi</strong>) <strong>AU</strong> pakua fomu yetu, ijaze kwenye Excel kisha ipande hapa:
                 </p>
 
-                <div style="background:#f0fdf4; border:1.5px dashed #16a34a; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
+                <div style="background:#f0fdf4; border:1.5px dashed #16a34a; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
                     <div>
                         <strong style="font-size:13px; color:#14532d;">Una bidhaa nyingi?</strong>
                         <a href="/author/shops/template.xlsx" style="display:inline-block; margin-left:8px; background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:bold; font-size:12.5px;">⬇️ Pakua Fomu ya Excel (.xls)</a>
-<form action="/author/shops/upload-file/{shop.id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
-    <input type="file" name="sheet_file" accept=".xls,.csv" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
-    <button type="submit" style="background:#16a34a; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:bold; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu Iliyojazwa</button>
-</form>
                     </div>
                     <form action="/author/shops/upload-file/{shop.id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
-                        <input type="file" name="sheet_file" accept=".csv" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
+                        <input type="file" name="sheet_file" accept=".xls,.csv" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
                         <button type="submit" style="background:#16a34a; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:bold; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu Iliyojazwa</button>
                     </form>
                 </div>
@@ -7195,7 +7211,6 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
                 </div>
             </div>
 
-            <!-- HATUA YA 2: VISUAL MEDIA CHECKLIST (PAKIA PICHA KWA KILA BIDHAA NA RANGI) -->
             <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06); border-top:4px solid #2563eb;">
                 <h3 style="margin:0 0 6px; color:#1e3a8a;">📷 Hatua ya 2: Pakia Picha kwa Kila Bidhaa na Rangi</h3>
                 <p style="font-size:13px; color:#475569; margin:0 0 16px;">
@@ -7314,25 +7329,6 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
     </body>
     </html>
     """
-
-def _parse_shop_gallery(shop) -> list[str]:
-    raw_gallery = (getattr(shop, "gallery_images", None) or "").strip()
-    urls: list[str] = []
-    if raw_gallery.startswith("["):
-        try:
-            parsed = json.loads(raw_gallery)
-            if isinstance(parsed, list):
-                urls = [str(u).strip() for u in parsed if str(u).strip()]
-        except Exception:
-            urls = []
-    elif raw_gallery:
-        urls = [u.strip() for u in raw_gallery.split(",") if u.strip()]
-
-    cover = (getattr(shop, "cover_image", None) or "").strip()
-    if cover and cover not in urls:
-        urls.insert(0, cover)
-    return urls
-
 
 @app.get("/author/shops/edit/{product_id}", response_class=HTMLResponse)
 def author_edit_shop_page(request: Request, product_id: int, msg: str = "", err: str = ""):
@@ -8195,8 +8191,11 @@ def admin_manage_shops(request: Request):
         return RedirectResponse(url="/admin-login", status_code=303)
 
     with Session(engine) as session:
-        shops = session.exec(select(Product).where(Product.category == "Shop").order_by(Product.id.desc())).all()
-        rows = ""
+        shops = session.exec(
+            select(Product)
+            .where(Product.category == "Shop", Product.status != "Draft")
+            .order_by(Product.id.desc())
+        ).all()
         for s in shops:
             items = session.exec(select(ShopItem).where(ShopItem.product_id == s.id)).all()
             pics = json.loads(s.gallery_images or "[]")
