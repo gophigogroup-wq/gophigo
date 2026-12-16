@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO 
 import json  
 import os             
-import random                    
+import random                     
 from typing import Optional          
 import uuid       
 import cloudinary 
@@ -6931,7 +6931,7 @@ def author_shops_page(request: Request, msg: str = "", err: str = ""):
     <div style="max-width:880px; margin:28px auto; padding:0 15px;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
             <h2 style="margin:0; color:#0f172a;">🛒 Maduka &amp; Supermarkets Zako</h2>
-            <a href="/author/dashboard" style="background:#0f172a; color:white; padding:9px 15px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:700;">⬅️ Rudi Kwenye Menu Kuu</a>
+           <a href="/" style="background:#0f172a; color:white; padding:9px 15px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:700;">⬅️ Rudi Kwenye Menu Kuu</a>
         </div>
         {banner}
         {list_block}
@@ -6940,6 +6940,7 @@ def author_shops_page(request: Request, msg: str = "", err: str = ""):
 </body>
 </html>"""
         return HTMLResponse(content=html, status_code=200)
+        
 @app.post("/author/shops/update-item/{item_id}")
 def author_update_shop_item(
     request: Request,
