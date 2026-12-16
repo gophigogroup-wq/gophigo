@@ -6847,7 +6847,8 @@ def download_shop_standard_excel_template():
 
 @app.get("/author/shops", response_class=HTMLResponse)
 def author_shops_page(request: Request, msg: str = "", err: str = ""):
-    get_navbar, FOOTER = _shared_ui()
+    nav_html = get_navbar(request) if "get_navbar" in globals() and callable(get_navbar) else ""
+    footer_html = globals().get("FOOTER", "")
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
         return RedirectResponse(url="/login", status_code=303)
