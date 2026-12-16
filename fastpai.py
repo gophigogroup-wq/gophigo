@@ -5,7 +5,7 @@ from io import BytesIO
 import json  
 import os            
 import random                    
-from typing import Optional         
+from typing import Optional          
 import uuid       
 import cloudinary 
 import cloudinary.uploader
@@ -7498,6 +7498,25 @@ async def author_edit_shop_submit(
     )
 
 
+def _parse_shop_gallery(shop) -> list[str]:
+    raw_gallery = (getattr(shop, "gallery_images", None) or "").strip()
+    urls: list[str] = []
+    if raw_gallery.startswith("["):
+        try:
+            parsed = json.loads(raw_gallery)
+            if isinstance(parsed, list):
+                urls = [str(u).strip() for u in parsed if str(u).strip()]
+        except Exception:
+            urls = []
+    elif raw_gallery:
+        urls = [u.strip() for u in raw_gallery.split(",") if u.strip()]
+
+    cover = (getattr(shop, "cover_image", None) or "").strip()
+    if cover and cover not in urls:
+        urls.insert(0, cover)
+    return urls
+
+
 @app.post("/author/shops/submit/{product_id}")
 def author_submit_shop_for_review(request: Request, product_id: int):
     from urllib.parse import quote
@@ -7506,35 +7525,41 @@ def author_submit_shop_for_review(request: Request, product_id: int):
     if not author_email:
         return RedirectResponse(url="/login", status_code=303)
 
-    with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == author_email)).first()
-        shop = session.get(Product, product_id)
-        if not author or not shop or shop.author_id != author.id or getattr(shop, "category", None) != "Shop":
-            return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
+    try:
+        with Session(engine) as session:
+            author = session.exec(select(Author).where(Author.email == author_email)).first()
+            shop = session.get(Product, product_id)
+            if not author or not shop or shop.author_id != author.id or getattr(shop, "category", None) != "Shop":
+                return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
 
-        items_count = len(session.exec(select(ShopItem).where(ShopItem.product_id == shop.id)).all())
-        total_shop_photos = len(_parse_shop_gallery(shop))
+            items_count = len(session.exec(select(ShopItem).where(ShopItem.product_id == shop.id)).all())
+            total_shop_photos = len(_parse_shop_gallery(shop))
 
-        if total_shop_photos < 3:
-            return RedirectResponse(
-                url=f"/author/shops/edit/{product_id}?err={quote('Weka picha angalau 3 za duka kabla ya kutuma kwa Admin.')}",
-                status_code=303,
-            )
-        if items_count < 1:
-            return RedirectResponse(
-                url=f"/author/shops/manage/{product_id}?err={quote('Ongeza angalau bidhaa 1 kabla ya kutuma duka kwa Admin.')}",
-                status_code=303,
-            )
+            if total_shop_photos < 3:
+                return RedirectResponse(
+                    url=f"/author/shops/edit/{product_id}?err={quote('Weka picha angalau 3 za duka kabla ya kutuma kwa Admin.')}",
+                    status_code=303,
+                )
+            if items_count < 1:
+                return RedirectResponse(
+                    url=f"/author/shops/manage/{product_id}?err={quote('Ongeza angalau bidhaa 1 kabla ya kutuma duka kwa Admin.')}",
+                    status_code=303,
+                )
 
-        shop.status = "Pending Review"
-        session.add(shop)
-        session.commit()
+            shop.status = "Pending Review"
+            session.add(shop)
+            session.commit()
 
-    return RedirectResponse(
-        url=f"/author/shops?msg={quote('Duka limetumwa rasmi kwa Admin kwa ajili ya uhakiki!')}",
-        status_code=303,
-    )
-
+        return RedirectResponse(
+            url=f"/author/shops?msg={quote('Duka limetumwa rasmi kwa Admin kwa ajili ya uhakiki!')}",
+            status_code=303,
+        )
+    except Exception as exc:
+        return HTMLResponse(
+            f"<div style='max-width:650px; margin:40px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'><h3>Hitilafu Wakati wa Kutuma Kwa Admin:</h3><pre>{exc}</pre></div>",
+            status_code=500,
+        )
+        
 @app.post("/author/shops/save-grid/{product_id}")
 async def author_save_shop_editable_grid(request: Request, product_id: int):
     author_email = get_signed_cookie(request, "author_email")
