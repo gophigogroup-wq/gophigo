@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json 
 import os        
-import random                
+import random                 
 from typing import Optional        
 import uuid       
 import cloudinary 
@@ -742,68 +742,79 @@ def process_review(request: Request, purchase_id: int, rating: int = Form(...), 
 @app.get("/book/{book_id}")
 def direct_book_link(request: Request, book_id: str):
     return RedirectResponse(url=f"/item/{book_id}", status_code=303)
+    
 @app.get("/item/{product_code}", response_class=HTMLResponse)
 def direct_item_link(request: Request, product_code: str, ref: int = None):
-    get_navbar, FOOTER = _shared_ui()
+    try:
+        get_navbar, FOOTER = _shared_ui()
+    except Exception:
+        get_navbar = lambda req: ""
+        FOOTER = ""
+
     with Session(engine) as session:
         product = session.exec(select(Product).where(Product.product_code == product_code)).first()
         if not product:
             return HTMLResponse(content="<h1>Item not found</h1>", status_code=404)
 
-        author = session.get(Author, product.author_id)
-        cover_url = (
-            (product.cover_image or "").strip()
-            or (author.cover_image if author and getattr(author, "cover_image", None) else "")
-            or "https://via.placeholder.com/600x800?text=Gophigo+Book"
-        )
-        title_text = (product.title or "Gophigo Book").replace('"', "&quot;")
-        author_text = (product.cast_or_artist or (author.fullname if author else "Gophigo")).replace('"', "&quot;")
-        price_val = float(product.price or 0)
+        author = session.get(Author, product.author_id) if getattr(product, "author_id", None) else None
+        raw_cover = (getattr(product, "cover_image", None) or "").strip()
+        author_cover = (getattr(author, "cover_image", None) or "").strip() if author else ""
+        cover_url = raw_cover or author_cover or "https://via.placeholder.com/600x800?text=Gophigo+Book"
+
+        raw_title = (getattr(product, "title", None) or "Gophigo Book").strip()
+        title_text = raw_title.replace('"', "&quot;")
+        author_text = (
+            (getattr(product, "cast_or_artist", None) or "").strip()
+            or ((getattr(author, "fullname", None) or "").strip() if author else "")
+            or "Gophigo"
+        ).replace('"', "&quot;")
+
+        price_val = float(getattr(product, "price", None) or 0)
         price_label = f"TZS {price_val:,.0f}"
         desc_text = f"Bei: {price_label} — {author_text}"
         buy_url = f"/checkout-product/{product.id}"
 
-        html = f"""
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <title>{title_text} — {price_label}</title>
-            <meta property="og:type" content="product">
-            <meta property="og:site_name" content="Gophigo Store">
-            <meta property="og:title" content="{title_text} ({price_label})">
-            <meta property="og:description" content="{desc_text}">
-            <meta property="og:image" content="{cover_url}">
-            <meta property="og:image:secure_url" content="{cover_url}">
-            <meta name="twitter:card" content="summary_large_image">
-            <meta name="twitter:title" content="{title_text} ({price_label})">
-            <meta name="twitter:description" content="{desc_text}">
-            <meta name="twitter:image" content="{cover_url}">
-            <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
-        </head>
-        <body style="font-family:'Poppins', Arial, sans-serif; margin:0; background:#f4f6f9; color:#2c3e50;">
-            {get_navbar(request)}
-            <div style="padding:36px 15px;">
-                <div style="max-width:420px; margin:auto; background:white; border-radius:14px; padding:24px; text-align:center; box-shadow:0 6px 20px rgba(0,0,0,0.08);">
-                    <img src="{cover_url}" alt="{title_text}" style="width:190px; height:250px; object-fit:contain; background:#f8f9fa; border-radius:10px; margin:0 auto 14px; display:block;">
-                    <h2 style="margin:0 0 6px; font-size:20px; color:#1e293b;">{title_text}</h2>
-                    <p style="margin:0 0 10px; font-size:13.5px; color:#64748b;">{author_text}</p>
-                    <div style="font-size:22px; font-weight:700; color:#16a34a; margin:10px 0 18px;">{price_label}</div>
-                    <a href="{buy_url}" style="display:block; width:100%; box-sizing:border-box; background:#2ecc71; color:white; padding:14px; border-radius:9px; text-decoration:none; font-weight:700; font-size:16px;">
-                        🛒 Buy Now — {price_label}
-                    </a>
-                </div>
-            </div>
-            {FOOTER}
-        </body>
-        </html>
-        """
+        nav_html = get_navbar(request) if callable(get_navbar) else ""
+
+        html = f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{title_text} — {price_label}</title>
+    <meta property="og:type" content="product">
+    <meta property="og:site_name" content="Gophigo Store">
+    <meta property="og:title" content="{title_text} ({price_label})">
+    <meta property="og:description" content="{desc_text}">
+    <meta property="og:image" content="{cover_url}">
+    <meta property="og:image:secure_url" content="{cover_url}">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{title_text} ({price_label})">
+    <meta name="twitter:description" content="{desc_text}">
+    <meta name="twitter:image" content="{cover_url}">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body style="font-family:'Poppins', Arial, sans-serif; margin:0; background:#f4f6f9; color:#2c3e50;">
+    {nav_html}
+    <div style="padding:36px 15px;">
+        <div style="max-width:420px; margin:auto; background:white; border-radius:14px; padding:24px; text-align:center; box-shadow:0 6px 20px rgba(0,0,0,0.08);">
+            <img src="{cover_url}" alt="{title_text}" style="width:190px; height:250px; object-fit:contain; background:#f8f9fa; border-radius:10px; margin:0 auto 14px; display:block;">
+            <h2 style="margin:0 0 6px; font-size:20px; color:#1e293b;">{title_text}</h2>
+            <p style="margin:0 0 10px; font-size:13.5px; color:#64748b;">{author_text}</p>
+            <div style="font-size:22px; font-weight:700; color:#16a34a; margin:10px 0 18px;">{price_label}</div>
+            <a href="{buy_url}" style="display:block; width:100%; box-sizing:border-box; background:#2ecc71; color:white; padding:14px; border-radius:9px; text-decoration:none; font-weight:700; font-size:16px;">
+                Buy Now — {price_label}
+            </a>
+        </div>
+    </div>
+    {FOOTER}
+</body>
+</html>"""
         res = HTMLResponse(content=html, status_code=200)
         if ref:
             res.set_cookie(key="gophigo_ref", value=str(ref), max_age=86400 * 7, httponly=True, samesite="lax")
         return res
-  
+        
 @app.post("/update-customer-avatar")
 def update_customer_avatar(request: Request, avatar: UploadFile = File(...)):
     customer_email = get_signed_cookie(request, "customer_email")
