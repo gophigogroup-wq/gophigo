@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO 
 import json 
-import os           
+import os            
 import random                  
 from typing import Optional        
 import uuid       
@@ -7325,6 +7325,13 @@ def author_edit_shop_page(request: Request, product_id: int, msg: str = "", err:
                     f'</div>'
                 )
             thumbs_html = f'<div style="display:flex; gap:10px; flex-wrap:wrap; margin:10px 0 14px;">{"".join(cards)}</div>'
+            raw_phone = (
+            getattr(shop, "payment_phone", None)
+            or getattr(shop, "phone_number", None)
+            or getattr(author, "mobile", None)
+            or ""
+        )
+        payment_phone_val = str(raw_phone).strip().replace('"', "&quot;")
 
         html = f"""<!DOCTYPE html>
 <html>
@@ -7348,7 +7355,7 @@ def author_edit_shop_page(request: Request, product_id: int, msg: str = "", err:
             {banner_html}
             <form action="/author/shops/edit/{shop.id}" method="POST" enctype="multipart/form-data">
                 <label style="display:block; font-weight:600; font-size:13px; margin-bottom:5px;">Jina la Duka / Supermarket *</label>
-                <input type="text" name="title" value="{(shop.title or '').replace('"', '&quot;')}" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">
+                <input type="text" name="payment_phone" value="{payment_phone_val}" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">
 
                 <label style="display:block; font-weight:600; font-size:13px; margin-bottom:5px;">Eneo / Mahali (Mkoa, Wilaya, Mtaa) *</label>
                 <input type="text" name="location" value="{(getattr(shop, 'location', '') or getattr(shop, 'region', '') or '').replace('"', '&quot;')}" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">
