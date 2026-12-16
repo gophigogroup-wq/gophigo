@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO 
 import json  
-import os            
+import os             
 import random                    
 from typing import Optional          
 import uuid       
@@ -6870,7 +6870,7 @@ def author_shops_page(request: Request, msg: str = "", err: str = ""):
             sh_loc = (" - ".join([x.strip() for x in loc_parts if x and x.strip()]) or getattr(sh, "location", None) or "-").replace("<", "&lt;").replace(">", "&gt;")
             sh_status = getattr(sh, "status", None) or getattr(sh, "approval_status", None) or "Draft"
 
-            photo_count = len(_parse_shop_gallery(sh))
+            photo_count = len(_parse_shop_gallery(sh)) if "_parse_shop_gallery" in globals() else 0
 
             try:
                 items_count = len(session.exec(select(ShopItem).where(ShopItem.product_id == sh_id)).all())
@@ -6880,31 +6880,31 @@ def author_shops_page(request: Request, msg: str = "", err: str = ""):
             st_lower = str(sh_status).lower()
             if st_lower in ("approved", "active"):
                 status_color = "#16a34a"
+                status_bg = "#dcfce7"
             elif "pending" in st_lower:
-                status_color = "#d97706"
+                status_color = "#b45309"
+                status_bg = "#fef3c7"
             else:
                 status_color = "#334155"
+                status_bg = "#e2e8f0"
 
             shop_rows_html.append(
                 f"""
-                <div style="border:1px solid #e2e8f0; border-radius:10px; padding:14px; margin-bottom:12px; background:#fff; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                <div style="border:1px solid #e2e8f0; border-radius:10px; padding:16px; margin-bottom:12px; background:#fff; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
                     <div>
-                        <div style="font-size:16px; font-weight:700; color:#0f172a;">{sh_title}</div>
-                        <div style="font-size:12.5px; color:#64748b; margin-top:2px;">
-                            📍 {sh_loc} • 🖼️ Picha: <strong>{photo_count}</strong> • 📦 Bidhaa: <strong>{items_count}</strong>
-                        </div>
-                        <div style="margin-top:6px;">
-                            <span style="background:#f1f5f9; color:{status_color}; padding:3px 9px; border-radius:999px; font-size:11.5px; font-weight:700;">
-                                Hali: {sh_status}
+                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                            <span style="font-size:16.5px; font-weight:700; color:#0f172a;">{sh_title}</span>
+                            <span style="background:{status_bg}; color:{status_color}; padding:3px 10px; border-radius:999px; font-size:11.5px; font-weight:700;">
+                                {sh_status}
                             </span>
+                        </div>
+                        <div style="font-size:12.5px; color:#64748b; margin-top:4px;">
+                            📍 {sh_loc} • 🖼️ Picha: <strong>{photo_count}</strong> • 📦 Bidhaa: <strong>{items_count}</strong>
                         </div>
                     </div>
                     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-                        <a href="/author/shops/edit/{sh_id}" style="background:#2563eb; color:white; padding:7px 12px; border-radius:7px; text-decoration:none; font-size:12px; font-weight:700;">✏️ Edit Duka</a>
-                        <a href="/author/shops/manage/{sh_id}" style="background:#0f172a; color:#facc15; padding:7px 12px; border-radius:7px; text-decoration:none; font-size:12px; font-weight:700;">📦 Bidhaa &amp; Picha</a>
-                        <form action="/author/shops/submit/{sh_id}" method="POST" style="display:inline; margin:0;">
-                            <button type="submit" style="background:#16a34a; color:white; border:none; padding:7px 12px; border-radius:7px; font-size:12px; font-weight:700; cursor:pointer;">🚀 Submit Kwa Admin</button>
-                        </form>
+                        <a href="/author/shops/edit/{sh_id}" style="background:#2563eb; color:white; padding:8px 13px; border-radius:7px; text-decoration:none; font-size:12.5px; font-weight:700;">✏️ Edit Duka</a>
+                        <a href="/author/shops/manage/{sh_id}" style="background:#0f172a; color:#facc15; padding:8px 13px; border-radius:7px; text-decoration:none; font-size:12.5px; font-weight:700;">📦 Bidhaa, Bei &amp; Stock</a>
                     </div>
                 </div>
                 """
@@ -6928,8 +6928,11 @@ def author_shops_page(request: Request, msg: str = "", err: str = ""):
 </head>
 <body style="font-family:'Poppins', Arial, sans-serif; background:#f4f6f9; margin:0; color:#1e293b;">
     {nav_html}
-    <div style="max-width:860px; margin:28px auto; padding:0 15px;">
-        <h2 style="margin:0 0 14px; color:#0f172a;">🛒 Maduka &amp; Supermarkets Zako</h2>
+    <div style="max-width:880px; margin:28px auto; padding:0 15px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
+            <h2 style="margin:0; color:#0f172a;">🛒 Maduka &amp; Supermarkets Zako</h2>
+            <a href="/author/dashboard" style="background:#0f172a; color:white; padding:9px 15px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:700;">⬅️ Rudi Kwenye Menu Kuu</a>
+        </div>
         {banner}
         {list_block}
     </div>
@@ -6937,6 +6940,40 @@ def author_shops_page(request: Request, msg: str = "", err: str = ""):
 </body>
 </html>"""
         return HTMLResponse(content=html, status_code=200)
+@app.post("/author/shops/update-item/{item_id}")
+def author_update_shop_item(
+    request: Request,
+    item_id: int,
+    price: float = Form(...),
+    stock_qty: int = Form(...),
+):
+    from urllib.parse import quote
+
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        it = session.get(ShopItem, item_id)
+        if not author or not it:
+            return HTMLResponse("<h1>Not found</h1>", status_code=404)
+        shop = session.get(Product, it.product_id)
+        if not shop or shop.author_id != author.id:
+            return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
+
+        if price > 0:
+            it.price = float(price)
+        it.stock_qty = max(0, int(stock_qty))
+        session.add(it)
+        session.commit()
+        shop_id = shop.id
+
+    return RedirectResponse(
+        url=f"/author/shops/manage/{shop_id}?msg={quote('Bei na idadi ya bidhaa vimesasishwa!')}",
+        status_code=303,
+    )
+
         
 @app.post("/author/shops/add")
 async def author_add_shop(request: Request):
@@ -7159,12 +7196,17 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
                         <strong style="font-size:13px; color:#14532d;">Una bidhaa nyingi?</strong>
                         <a href="/author/shops/template.xlsx" style="display:inline-block; margin-left:8px; background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:bold; font-size:12.5px;">⬇️ Pakua Fomu ya Excel (.xls)</a>
                     </div>
+                    <form action="/author/shops/update-item/{it.id}" method="POST" style="display:grid; grid-template-columns:1fr 1fr auto; gap:5px; margin-top:8px; padding-top:8px; border-top:1px dashed #e2e8f0;">
+                        <input type="number" name="price" value="{int(it.price)}" min="100" step="50" required title="Bei (TZS)" style="width:100%; padding:5px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; font-weight:700; box-sizing:border-box;">
+                        <input type="number" name="stock_qty" value="{int(it.stock_qty or 0)}" min="0" required title="Idadi (Stock)" style="width:100%; padding:5px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; font-weight:700; box-sizing:border-box;">
+                        <button type="submit" style="background:#2563eb; color:white; border:none; padding:5px 8px; border-radius:6px; font-size:11.5px; font-weight:700; cursor:pointer;">💾</button>
+                    </form>
                     <form action="/author/shops/upload-file/{shop.id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
                         <input type="file" name="sheet_file" accept=".xls,.csv" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
                         <button type="submit" style="background:#16a34a; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:bold; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu Iliyojazwa</button>
                     </form>
                 </div>
-
+                    
                 <div style="overflow-x:auto;">
                     <table id="standardProductGrid" style="width:100%; border-collapse:collapse; min-width:740px;">
                         <thead>
