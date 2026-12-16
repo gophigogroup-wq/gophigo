@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO 
 import json  
 import os                
-import random                     
+import random                      
 from typing import Optional            
 import uuid       
 import cloudinary 
@@ -8746,10 +8746,38 @@ def admin_manage_shops(request: Request):
         for s in shops:
             items = session.exec(select(ShopItem).where(ShopItem.product_id == s.id)).all()
             pics = json.loads(s.gallery_images or "[]")
-            thumbs = "".join(f'<a href="{u}" target="_blank"><img src="{u}" style="width:48px; height:40px; object-fit:cover; border-radius:4px;"></a>' for u in pics[:4])
-            st_color = "#27ae60" if s.status == "Approved" else ("#e74c3c" if s.status == "Rejected" else "#e67e22")
+            thumbs = "".join(
+                f'<a href="{u}" target="_blank"><img src="{u}" style="width:48px; height:48px; object-fit:cover; border-radius:6px; border:1px solid #cbd5e1;"></a>'
+                for u in pics
+            )
+
+            if items:
+                item_lines = "".join(
+                    f'<li style="margin-bottom:3px;">'
+                    f'<strong>{(getattr(it, "item_name", None) or "Bidhaa").replace("<", "&lt;")}</strong>'
+                    f' — Bei: <strong>TZS {float(getattr(it, "price", None) or 0):,.0f}</strong>'
+                    f' | Stock: <strong>{int(getattr(it, "stock_qty", None) or 0)}</strong>'
+                    f'</li>'
+                    for it in items
+                )
+                items_html = (
+                    f'<details style="margin-top:8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px;">'
+                    f'<summary style="cursor:pointer; font-size:12.5px; font-weight:700; color:#0f172a;">📦 Angalia Orodha ya Bidhaa ({len(items)})</summary>'
+                    f'<ul style="margin:8px 0 0 18px; padding:0; font-size:12px; color:#334155;">{item_lines}</ul>'
+                    f'</details>'
+                )
+            else:
+                items_html = '<div style="margin-top:6px; font-size:12px; color:#b45309;">⚠️ Hakuna bidhaa zilizoongezwa kwenye duka hili bado.</div>'
+
+            st_color = "#27ae60" if s.status == "Approved" else ("#e74c3c" if s.status == "Rejected" else "#f39c12")
             rows += f"""
             <tr>
+                <td style="padding:10px; border-bottom:1px solid #eee;">
+                    <strong>{s.title}</strong> ({len(items)} bidhaa)<br>
+                    <small style="color:#64748b;">💳 {s.payout_method}: {s.payout_account}</small>
+                    <div style="display:flex; gap:5px; margin-top:5px;">{thumbs}</div>
+                    {items_html}
+                </td>
                 <td style="padding:10px; border-bottom:1px solid #eee;">
                     <strong>{s.title}</strong> ({len(items)} bidhaa)<br>
                     <small style="color:#64748b;">💳 {s.payout_method}: {s.payout_account} ({s.payout_account_name})</small>
