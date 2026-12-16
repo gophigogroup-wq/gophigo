@@ -8813,11 +8813,10 @@ def admin_manage_shops(request: Request):
     </body>
     </html>
     """
-try:
+           try:
                 items = session.exec(select(ShopItem).where(ShopItem.product_id == s.id)).all()
             except Exception:
                 items = session.exec(select(ShopItem).where(ShopItem.shop_id == s.id)).all()
-
             if items:
                 item_lines = "".join(
                     f"<li><strong>{getattr(it, 'item_name', None) or getattr(it, 'name', None) or 'Bidhaa'}</strong>"
