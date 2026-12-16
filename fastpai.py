@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json 
 import os       
-import random             
+import random              
 from typing import Optional       
 import uuid       
 import cloudinary 
@@ -6747,6 +6747,50 @@ def download_shop_standard_csv_template():
         headers={"Content-Disposition": "attachment; filename=Gophigo_Standard_Product_Form.csv"},
     )
 
+@app.get("/author/shops/template.xlsx")
+def download_shop_standard_excel_template():
+    xml_content = """<?xml version="1.0"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+ <Worksheet ss:Name="Bidhaa_Gophigo">
+  <Table>
+   <Row>
+    <Cell><Data ss:Type="String">SKU</Data></Cell>
+    <Cell><Data ss:Type="String">Jina_la_Bidhaa</Data></Cell>
+    <Cell><Data ss:Type="String">Kundi</Data></Cell>
+    <Cell><Data ss:Type="String">Kipimo</Data></Cell>
+    <Cell><Data ss:Type="String">Rangi_Zilizopo</Data></Cell>
+    <Cell><Data ss:Type="String">Bei_TZS</Data></Cell>
+    <Cell><Data ss:Type="String">Idadi_Stock</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">SM-001</Data></Cell>
+    <Cell><Data ss:Type="String">Soda ya Chungwa 500ml</Data></Cell>
+    <Cell><Data ss:Type="String">Vinywaji</Data></Cell>
+    <Cell><Data ss:Type="String">Chupa</Data></Cell>
+    <Cell><Data ss:Type="String">Standard</Data></Cell>
+    <Cell><Data ss:Type="Number">1000</Data></Cell>
+    <Cell><Data ss:Type="Number">100</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">SM-002</Data></Cell>
+    <Cell><Data ss:Type="String">T-Shirt ya Polo</Data></Cell>
+    <Cell><Data ss:Type="String">Nguo</Data></Cell>
+    <Cell><Data ss:Type="String">Pcs</Data></Cell>
+    <Cell><Data ss:Type="String">Nyekundu, Nyeusi, Bluu</Data></Cell>
+    <Cell><Data ss:Type="Number">15000</Data></Cell>
+    <Cell><Data ss:Type="Number">30</Data></Cell>
+   </Row>
+  </Table>
+ </Worksheet>
+</Workbook>"""
+    return Response(
+        content=xml_content.strip(),
+        media_type="application/vnd.ms-excel",
+        headers={"Content-Disposition": "attachment; filename=Gophigo_Standard_Product_Form.xls"},
+    )
+
 @app.get("/author/shops", response_class=HTMLResponse)
 def author_manage_shops(request: Request):
     author_email = get_signed_cookie(request, "author_email")
@@ -7107,7 +7151,7 @@ async def author_add_shop(request: Request):
         )
 
 @app.get("/author/shops/manage/{product_id}", response_class=HTMLResponse)
-def author_manage_shop_items_page(request: Request, product_id: int, msg: str = ""):
+def author/shops/template.xlsx(request: Request, product_id: int, msg: str = ""):
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
         return RedirectResponse(url="/login", status_code=303)
