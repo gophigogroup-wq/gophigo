@@ -745,12 +745,11 @@ def direct_book_link(request: Request, book_id: str):
     
 @app.get("/item/{product_code}", response_class=HTMLResponse)
 def direct_item_link(request: Request, product_code: str, ref: int = None):
-    try:
-        nav_html = get_navbar(request) if "get_navbar" in globals() and callable(get_navbar) else ""
-        footer_html = globals().get("FOOTER", "")
-    except Exception as e:      
-        with Session(engine) as session:
-            product = session.exec(select(Product).where(Product.product_code == product_code)).first()
+    nav_html = get_navbar(request) if "get_navbar" in globals() and callable(get_navbar) else ""
+    footer_html = globals().get("FOOTER", "")
+
+    with Session(engine) as session:
+        product = session.exec(select(Product).where(Product.product_code == product_code)).first()
         if not product:
             return HTMLResponse(content="<h1>Item not found</h1>", status_code=404)
 
@@ -771,8 +770,6 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
         price_label = f"TZS {price_val:,.0f}"
         desc_text = f"Bei: {price_label} — {author_text}"
         buy_url = f"/checkout-product/{product.id}"
-
-        nav_html = get_navbar(request) if callable(get_navbar) else ""
 
         html = f"""<!DOCTYPE html>
 <html>
@@ -805,7 +802,7 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
             </a>
         </div>
     </div>
-    {FOOTER}
+    {footer_html}
 </body>
 </html>"""
         res = HTMLResponse(content=html, status_code=200)
@@ -2314,12 +2311,17 @@ def verify_vip_payment_manual(pay_ref: str, acc: str = ""):
     import httpx
 
     with Session(engine) as session:
-        pay = session.exec(select(VipBidPayment).where(VipBidPayment.payment_ref == pay_ref)).first()
+        pay = session.exec(select(VipBidPayment).where(VipBidPayment.payment_ref == bid_ref)).first()
         if not pay:
-            return RedirectResponse(f"/vip-bidding?acc={acc}&err={quote('Kumbukumbu haikupatikana.')}", status_code=303)
-        if pay.status == "Paid":
-            return RedirectResponse(f"/vip-bidding?acc={pay.account_number}&msg={quote('Malipo yameshasoma na dau lako liko ubaoni!')}", status_code=303)
+            return JSONResponse({"status": "not_found", "reference": bid_ref})
 
+        if pay.status == "Paid":
+            return JSONResponse({"status": "already_processed"})
+
+        _apply_paid_vip_payment(session, pay)
+        session.commit()
+
+    return JSONResponse({"status": "ok", "reference": bid_ref})
         snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
         if snippe_key and pay.snippe_reference:
             try:
@@ -3083,7 +3085,7 @@ async def author_add_stay_property(
             payout_account=payout_account.strip(),
             payout_account_name=payout_account_name.strip().title(),
             product_code=f"STAY-{uuid.uuid4().hex[:6].upper()}",
-            status="Pending Review",
+            status="Draft",
         )
         session.add(prop)
         session.commit()
@@ -4469,7 +4471,7 @@ async def author_add_bus(
             payout_account=payout_account.strip(),
             payout_account_name=payout_account_name.strip().title(),
             product_code=f"BUS-{uuid.uuid4().hex[:6].upper()}",
-            status="Pending Review",
+            status="Draft",
         )
         session.add(bus)
         session.commit()
@@ -5062,7 +5064,7 @@ async def author_add_hall(
             payout_account=payout_account.strip(),
             payout_account_name=payout_account_name.strip().title(),
             product_code=f"HALL-{uuid.uuid4().hex[:6].upper()}",
-            status="Pending Review",
+            status="Draft",
         )
         session.add(hall)
         session.commit()
@@ -5557,7 +5559,7 @@ async def author_add_fun_park(
             payout_account=payout_account.strip(),
             payout_account_name=payout_account_name.strip().title(),
             product_code=f"FUN-{uuid.uuid4().hex[:6].upper()}",
-            status="Pending Review",
+            status="Draft",
         )
         session.add(park)
         session.commit()
@@ -6496,7 +6498,7 @@ async def author_add_restaurant(request: Request):
             payout_account=payout_account,
             payout_account_name=payout_account_name.title(),
             product_code=f"REST-{uuid.uuid4().hex[:6].upper()}",
-            status="Pending Review",
+            status="Draft",
         )
         session.add(rest)
         session.commit()
@@ -6988,7 +6990,7 @@ async def author_add_shop(request: Request):
                 payout_account=str(form.get("payout_account") or "").strip(),
                 payout_account_name=str(form.get("payout_account_name") or "").strip().title(),
                 product_code=f"SHOP-{uuid.uuid4().hex[:6].upper()}",
-                status="Pending Review",
+                status="Draft",
             )
             session.add(shop)
             session.commit()
@@ -7286,9 +7288,29 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
     </body>
     </html>
     """
+
+def _parse_shop_gallery(shop) -> list[str]:
+    raw_gallery = (getattr(shop, "gallery_images", None) or "").strip()
+    urls: list[str] = []
+    if raw_gallery.startswith("["):
+        try:
+            parsed = json.loads(raw_gallery)
+            if isinstance(parsed, list):
+                urls = [str(u).strip() for u in parsed if str(u).strip()]
+        except Exception:
+            urls = []
+    elif raw_gallery:
+        urls = [u.strip() for u in raw_gallery.split(",") if u.strip()]
+
+    cover = (getattr(shop, "cover_image", None) or "").strip()
+    if cover and cover not in urls:
+        urls.insert(0, cover)
+    return urls
+
+
 @app.get("/author/shops/edit/{product_id}", response_class=HTMLResponse)
 def author_edit_shop_page(request: Request, product_id: int, msg: str = "", err: str = ""):
-    nav_html = get_navbar(request) if "get_navbar" in globals() and callable(get_navbar) else "" 
+    nav_html = get_navbar(request) if "get_navbar" in globals() and callable(get_navbar) else ""
     footer_html = globals().get("FOOTER", "")
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
@@ -7300,14 +7322,23 @@ def author_edit_shop_page(request: Request, product_id: int, msg: str = "", err:
         if not author or not shop or shop.author_id != author.id or getattr(shop, "category", None) != "Shop":
             return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
 
-        gallery_urls = []
-        raw_gallery = getattr(shop, "gallery_images", None) or ""
-        if raw_gallery:
-            gallery_urls = [u.strip() for u in str(raw_gallery).split(",") if u.strip()]
-        if getattr(shop, "cover_image", None) and shop.cover_image.strip() not in gallery_urls:
-            gallery_urls.insert(0, shop.cover_image.strip())
-
+        gallery_urls = _parse_shop_gallery(shop)
         current_status = getattr(shop, "status", None) or "Draft"
+
+        title_val = (getattr(shop, "title", None) or "").strip().replace('"', "&quot;")
+        loc_raw = f"{getattr(shop, 'region', '') or ''} - {getattr(shop, 'district', '') or ''}".strip(" -")
+        location_val = loc_raw.replace('"', "&quot;")
+        raw_phone = (
+            getattr(shop, "payout_account", None)
+            or getattr(shop, "contact_phone", None)
+            or getattr(author, "payout_account", None)
+            or getattr(author, "phone_number", None)
+            or ""
+        )
+        payment_phone_val = str(raw_phone).strip().replace('"', "&quot;")
+        payout_name_val = str(getattr(shop, "payout_account_name", None) or getattr(author, "fullname", None) or "").strip().replace('"', "&quot;")
+        payout_method_val = str(getattr(shop, "payout_method", None) or "Lipa Namba - M-Pesa").strip().replace('"', "&quot;")
+
         banner_html = ""
         if msg:
             banner_html = f'<div style="background:#dcfce7; color:#166534; padding:12px 16px; border-radius:8px; margin-bottom:16px; font-weight:bold;">✅ {msg}</div>'
@@ -7325,30 +7356,17 @@ def author_edit_shop_page(request: Request, product_id: int, msg: str = "", err:
                     f'</div>'
                 )
             thumbs_html = f'<div style="display:flex; gap:10px; flex-wrap:wrap; margin:10px 0 14px;">{"".join(cards)}</div>'
-            raw_phone = (
-            getattr(shop, "payment_phone", None)
-            or getattr(shop, "phone_number", None)
-            or getattr(author, "mobile", None)
-            or ""
-        )
-        payment_phone_val = str(raw_phone).strip().replace('"', "&quot;")
-        raw_phone = (
-          getattr(shop, "payment_phone", None)
-          or getattr(shop, "phone_number", None)
-          or getattr(author, "mobile", None)
-          or ""
-       )
-        payment_phone_val = str(raw_phone).strip().replace('"', "&quot;")
+
         html = f"""<!DOCTYPE html>
 <html>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Edit Duka — {shop.title or 'Gophigo'}</title>
+    <title>Edit Duka — {title_val or 'Gophigo'}</title>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
 </head>
 <body style="font-family:'Poppins', Arial, sans-serif; background:#f4f6f9; margin:0; color:#1e293b;">
-    {get_navbar(request)}
+    {nav_html}
     <div style="max-width:720px; margin:28px auto; padding:0 15px;">
         <div style="background:white; padding:26px; border-radius:12px; box-shadow:0 4px 16px rgba(0,0,0,0.06);">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
@@ -7361,16 +7379,19 @@ def author_edit_shop_page(request: Request, product_id: int, msg: str = "", err:
             {banner_html}
             <form action="/author/shops/edit/{shop.id}" method="POST" enctype="multipart/form-data">
                 <label style="display:block; font-weight:600; font-size:13px; margin-bottom:5px;">Jina la Duka / Supermarket *</label>
-                <input type="text" name="payment_phone" value="{payment_phone_val}" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">
+                <input type="text" name="title" value="{title_val}" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">
 
-                <label style="display:block; font-weight:600; font-size:13px; margin-bottom:5px;">Eneo / Mahali (Mkoa, Wilaya, Mtaa) *</label>
-                <input type="text" name="location" value="{(getattr(shop, 'location', '') or getattr(shop, 'region', '') or '').replace('"', '&quot;')}" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">
+                <label style="display:block; font-weight:600; font-size:13px; margin-bottom:5px;">Eneo / Mahali (Mkoa - Wilaya, Mtaa) *</label>
+                <input type="text" name="location" value="{location_val}" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">
+
+                <label style="display:block; font-weight:600; font-size:13px; margin-bottom:5px;">Njia ya Malipo *</label>
+                <input type="text" name="payout_method" value="{payout_method_val}" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">
 
                 <label style="display:block; font-weight:600; font-size:13px; margin-bottom:5px;">Namba ya Malipo / Lipa Namba au Simu *</label>
-                <input type="text" name="payment_phone" value="{(getattr(shop, 'payment_phone', '') or getattr(shop, 'phone_number', '') or getattr(author, 'mobile', '') '').replace('"', '&quot;')}" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">
+                <input type="text" name="payment_phone" value="{payment_phone_val}" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">
 
-                <label style="display:block; font-weight:600; font-size:13px; margin-bottom:5px;">Maelezo Mafupi ya Duka</label>
-                <textarea name="description" rows="3" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">{getattr(shop, 'description', '') or ''}</textarea>
+                <label style="display:block; font-weight:600; font-size:13px; margin-bottom:5px;">Jina la Mpokeaji wa Malipo *</label>
+                <input type="text" name="payout_account_name" value="{payout_name_val}" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">
 
                 <label style="display:block; font-weight:600; font-size:13px; margin-bottom:5px;">Picha za Duka Zilizopo ({len(gallery_urls)} / 3+ zinapendekezwa)</label>
                 {thumbs_html}
@@ -7385,7 +7406,7 @@ def author_edit_shop_page(request: Request, product_id: int, msg: str = "", err:
             </form>
         </div>
     </div>
-    {FOOTER}
+    {footer_html}
 </body>
 </html>"""
         return HTMLResponse(content=html, status_code=200)
@@ -7397,8 +7418,9 @@ async def author_edit_shop_submit(
     product_id: int,
     title: str = Form(...),
     location: str = Form(...),
+    payout_method: str = Form("Lipa Namba - M-Pesa"),
     payment_phone: str = Form(...),
-    description: str = Form(""),
+    payout_account_name: str = Form(""),
     shop_photos: list[UploadFile] = File(default=[]),
 ):
     from urllib.parse import quote
@@ -7411,11 +7433,9 @@ async def author_edit_shop_submit(
     for f in shop_photos or []:
         if f and f.filename:
             try:
-                content = await f.read()
-                if content and "upload_to_cloudinary" in globals():
-                    url = upload_to_cloudinary(content, folder="gophigo/shops")
-                    if url:
-                        uploaded_urls.append(url)
+                up = cloudinary.uploader.upload(f.file, folder="gophigo_shops", resource_type="image")
+                if up.get("secure_url"):
+                    uploaded_urls.append(up["secure_url"])
             except Exception as e:
                 print("Shop edit photo upload error:", e)
 
@@ -7426,24 +7446,24 @@ async def author_edit_shop_submit(
             return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
 
         shop.title = title.strip()
-        if hasattr(shop, "location"):
-            shop.location = location.strip()
-        if hasattr(shop, "region"):
-            shop.region = location.strip()
-        if hasattr(shop, "payment_phone"):
-            shop.payment_phone = payment_phone.strip()
-        if hasattr(shop, "description"):
-            shop.description = description.strip()
+        if " - " in location:
+            reg_part, dist_part = location.split(" - ", 1)
+            shop.region = reg_part.strip()
+            shop.district = dist_part.strip()
+        else:
+            shop.district = location.strip()
+
+        shop.payout_method = payout_method.strip()
+        shop.payout_account = payment_phone.strip()
+        if payout_account_name.strip():
+            shop.payout_account_name = payout_account_name.strip().title()
 
         if uploaded_urls:
-            existing_list = []
-            if hasattr(shop, "gallery_images") and shop.gallery_images:
-                existing_list = [u.strip() for u in str(shop.gallery_images).split(",") if u.strip()]
+            existing_list = _parse_shop_gallery(shop)
             for u in uploaded_urls:
                 if u not in existing_list:
                     existing_list.append(u)
-            if hasattr(shop, "gallery_images"):
-                shop.gallery_images = ",".join(existing_list)
+            shop.gallery_images = json.dumps(existing_list)
             if not getattr(shop, "cover_image", None):
                 shop.cover_image = uploaded_urls[0]
 
@@ -7454,6 +7474,7 @@ async def author_edit_shop_submit(
         url=f"/author/shops/edit/{product_id}?msg={quote('Taarifa za duka zimehifadhiwa! Unaweza kuendelea na bidhaa au kutuma kwa Admin.')}",
         status_code=303,
     )
+
 
 @app.post("/author/shops/submit/{product_id}")
 def author_submit_shop_for_review(request: Request, product_id: int):
@@ -7470,9 +7491,7 @@ def author_submit_shop_for_review(request: Request, product_id: int):
             return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
 
         items_count = len(session.exec(select(ShopItem).where(ShopItem.product_id == shop.id)).all())
-        gallery_count = len([u.strip() for u in str(getattr(shop, "gallery_images", "") or "").split(",") if u.strip()])
-        has_cover = 1 if getattr(shop, "cover_image", None) else 0
-        total_shop_photos = max(gallery_count, has_cover)
+        total_shop_photos = len(_parse_shop_gallery(shop))
 
         if total_shop_photos < 3:
             return RedirectResponse(
@@ -7485,10 +7504,7 @@ def author_submit_shop_for_review(request: Request, product_id: int):
                 status_code=303,
             )
 
-        if hasattr(shop, "status"):
-            shop.status = "Pending Review"
-        if hasattr(shop, "approval_status"):
-            shop.approval_status = "Pending Review"
+        shop.status = "Pending Review"
         session.add(shop)
         session.commit()
 
@@ -7496,7 +7512,6 @@ def author_submit_shop_for_review(request: Request, product_id: int):
         url=f"/author/shops?msg={quote('Duka limetumwa rasmi kwa Admin kwa ajili ya uhakiki!')}",
         status_code=303,
     )
-
 
 @app.post("/author/shops/save-grid/{product_id}")
 async def author_save_shop_editable_grid(request: Request, product_id: int):
