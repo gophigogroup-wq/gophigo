@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO 
 import json  
-import os               
+import os                
 import random                     
 from typing import Optional            
 import uuid       
@@ -2517,8 +2517,7 @@ def submit_vip_bank_payment(
 
     ok_msg = f"Risiti ya benki ya TZS {pay_amount:,.0f} kwa akaunti {acc_no} imepokelewa! Ikithibitishwa tu, kiasi hiki kitajumlishwa kwenye dau lako."
     return RedirectResponse(f"/vip-bidding?acc={acc_no}&msg={quote(ok_msg)}", status_code=303)
-
-
+    
 @app.post("/vip-bidding/webhook")
 async def vip_bidding_webhook(request: Request):
     try:
@@ -2526,56 +2525,51 @@ async def vip_bidding_webhook(request: Request):
     except Exception:
         return JSONResponse({"status": "ignored", "reason": "invalid json"}, status_code=400)
 
-    # Soma taarifa za malipo kutoka Snippe
     data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
     event_status = str(
         payload.get("status")
         or data.get("status")
-        or payload.get("event") 
+        or payload.get("event")
         or ""
     ).lower()
 
     metadata = data.get("metadata") or payload.get("metadata") or {}
-    bid_ref = (
-        metadata.get("bid_reference")
+    pay_ref = str(
+        metadata.get("payment_ref")
+        or metadata.get("bid_reference")
         or metadata.get("purchase_reference")
-        or data.get("reference")
         or ""
-    )
-    snippe_tx_id = str(data.get("reference") or data.get("id") or "")
+    ).strip()
+    snippe_tx_id = str(data.get("reference") or data.get("id") or "").strip()
 
-    # Thibitisha kuwa muamala umekamilika
     if not any(word in event_status for word in ("paid", "completed", "success", "succeeded")):
         return JSONResponse({"status": "acknowledged", "state": event_status})
 
-    if not bid_ref:
-        return JSONResponse({"status": "ignored", "reason": "missing reference"})
-
     with Session(engine) as session:
-        bid = session.exec(select(VipBid).where(VipBid.reference == bid_ref)).first()
-        if not bid:
-            return JSONResponse({"status": "not_found", "reference": bid_ref})
+        pay = None
+        if pay_ref:
+            pay = session.exec(
+                select(VipBidPayment).where(VipBidPayment.payment_ref == pay_ref)
+            ).first()
+        if not pay and snippe_tx_id:
+            pay = session.exec(
+                select(VipBidPayment).where(VipBidPayment.snippe_reference == snippe_tx_id)
+            ).first()
 
-        if bid.status == "paid":
+        if not pay:
+            return JSONResponse({"status": "not_found", "reference": pay_ref or snippe_tx_id})
+
+        if pay.status == "Paid":
             return JSONResponse({"status": "already_processed"})
 
-        bid.status = "paid"
-        if snippe_tx_id:
-            bid.snippe_ref = snippe_tx_id
-        session.add(bid)
+        if snippe_tx_id and not pay.snippe_reference:
+            pay.snippe_reference = snippe_tx_id
+
+        _apply_paid_vip_payment(session, pay)
         session.commit()
 
-        # Tuma SMS ya uthibitisho wa dau kupitia Beem
-        if bid.phone_number:
-            sms = (
-                f"GOPHIGO VIP: Dau lako la TZS {int(bid.bid_amount):,} kwa ajili ya "
-                f"{bid.item_title} (Rejea: #{bid.reference}) limethibitishwa! "
-                f"Tutakujulisha mara moja mshindi atakapotangazwa."
-            )
-            await send_beem_sms(bid.phone_number, sms)
-
-    return JSONResponse({"status": "ok", "reference": bid_ref})
-
+    return JSONResponse({"status": "ok", "reference": pay.payment_ref})
+    
 @app.get("/vip-bidding/verify/{pay_ref}")
 def verify_vip_payment_manual(pay_ref: str, acc: str = ""):
     from urllib.parse import quote
@@ -4046,6 +4040,18 @@ def view_restaurant_page(request: Request, product_id: int):
 
 @app.post("/restaurant/{product_id}/order")
 async def submit_restaurant_order(request: Request, product_id: int):
+def _calc_transport_fare(dist_km: float, vehicle_type: str = "Bodaboda") -> float:
+    km = max(0.5, float(dist_km or 2.0))
+    v = (vehicle_type or "Bodaboda").strip().lower()
+    if "bajaji" in v:
+        base, per_km = 3000.0, 1200.0
+    elif "daladala" in v or "van" in v or "kirikuu" in v:
+        base, per_km = 5000.0, 1800.0
+    else:
+        base, per_km = 2000.0, 800.0
+    extra_km = max(0.0, km - 2.0)
+    fare = round((base + extra_km * per_km) / 500.0) * 500.0
+    return float(fare)
     form = await request.form()
     fulfillment_type = str(form.get("fulfillment_type") or "Delivery")
     vehicle_type = str(form.get("vehicle_type") or "Bodaboda")
