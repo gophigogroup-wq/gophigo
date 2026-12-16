@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO 
 import json  
-import os             
+import os              
 import random                     
 from typing import Optional           
 import uuid       
@@ -6931,7 +6931,7 @@ def author_shops_page(request: Request, msg: str = "", err: str = ""):
     <div style="max-width:880px; margin:28px auto; padding:0 15px;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
             <h2 style="margin:0; color:#0f172a;">🛒 Maduka &amp; Supermarkets Zako</h2>
-           <a href="/partner/menu" style="background:#0f172a; color:white; padding:9px 15px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:700;">⬅️ Rudi Kwenye Menu Kuu</a>
+           <a href="/author/menu" style="background:#0f172a; color:white; padding:9px 15px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:700;">⬅️ Rudi Kwenye Menu Kuu</a>
         </div>
         {banner}
         {list_block}
@@ -8345,6 +8345,90 @@ def partner_services_menu_page(request: Request):
         author = session.exec(select(Author).where(Author.email == author_email)).first()
         if not author:
             return RedirectResponse(url="/login?next=/partner/menu", status_code=303)
+
+        author_name = (getattr(author, "fullname", None) or author.email or "Partner").replace("<", "&lt;").replace(">", "&gt;")
+
+    html = f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Menu Kuu ya Huduma — Gophigo</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body style="font-family:'Poppins', Arial, sans-serif; background:#f4f6f9; margin:0; color:#0f172a;">
+    {get_navbar(request)}
+    <div style="max-width:920px; margin:28px auto; padding:0 15px;">
+        <div style="background:white; padding:24px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-bottom:20px;">
+            <h2 style="margin:0 0 6px;">🧭 Menu Kuu ya Biashara &amp; Huduma</h2>
+            <p style="margin:0; color:#64748b; font-size:13.5px;">Karibu <strong>{author_name}</strong> — chagua sehemu unayotaka kusimamia sasa:</p>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:14px;">
+            <a href="/author/shops" style="background:white; border:2px solid #16a34a; border-radius:12px; padding:18px; text-decoration:none; color:#0f172a; display:block;">
+                <div style="font-size:22px;">🛒</div>
+                <strong style="display:block; font-size:16px; margin:6px 0 4px;">Supermarkets &amp; Maduka</strong>
+                <small style="color:#64748b;">Simamia maduka, bidhaa, bei, stock na picha</small>
+            </a>
+
+            <a href="/author/stays" style="background:white; border:1px solid #cbd5e1; border-radius:12px; padding:18px; text-decoration:none; color:#0f172a; display:block;">
+                <div style="font-size:22px;">🏨</div>
+                <strong style="display:block; font-size:16px; margin:6px 0 4px;">Hotels &amp; Apartments</strong>
+                <small style="color:#64748b;">Sajili na simamia vyumba na malazi</small>
+            </a>
+
+            <a href="/author/restaurants" style="background:white; border:1px solid #cbd5e1; border-radius:12px; padding:18px; text-decoration:none; color:#0f172a; display:block;">
+                <div style="font-size:22px;">🍽️</div>
+                <strong style="display:block; font-size:16px; margin:6px 0 4px;">Restaurants &amp; Delivery</strong>
+                <small style="color:#64748b;">Menyu, oda za chakula na usafirishaji</small>
+            </a>
+
+            <a href="/author/halls" style="background:white; border:1px solid #cbd5e1; border-radius:12px; padding:18px; text-decoration:none; color:#0f172a; display:block;">
+                <div style="font-size:22px;">🏛️</div>
+                <strong style="display:block; font-size:16px; margin:6px 0 4px;">Event Halls &amp; Walk-in</strong>
+                <small style="color:#64748b;">Kumbi za sherehe/mikutano na kalenda</small>
+            </a>
+
+            <a href="/author/buses" style="background:white; border:1px solid #cbd5e1; border-radius:12px; padding:18px; text-decoration:none; color:#0f172a; display:block;">
+                <div style="font-size:22px;">🚌</div>
+                <strong style="display:block; font-size:16px; margin:6px 0 4px;">Mabasi &amp; Seat Sync</strong>
+                <small style="color:#64748b;">Ruti, tiketi na usawazishaji wa viti</small>
+            </a>
+
+            <a href="/author/fun" style="background:white; border:1px solid #cbd5e1; border-radius:12px; padding:18px; text-decoration:none; color:#0f172a; display:block;">
+                <div style="font-size:22px;">🎡</div>
+                <strong style="display:block; font-size:16px; margin:6px 0 4px;">Fun, Pools &amp; Kids Park</strong>
+                <small style="color:#64748b;">Tiketi za mabwawa na michezo</small>
+            </a>
+
+            <a href="/author/lipapolepole" style="background:white; border:1px solid #cbd5e1; border-radius:12px; padding:18px; text-decoration:none; color:#0f172a; display:block;">
+                <div style="font-size:22px;">🎯</div>
+                <strong style="display:block; font-size:16px; margin:6px 0 4px;">LipaPolepole Goals</strong>
+                <small style="color:#64748b;">Matukio makubwa na mipango ya awamu</small>
+            </a>
+
+            <a href="/payouts" style="background:white; border:1px solid #cbd5e1; border-radius:12px; padding:18px; text-decoration:none; color:#0f172a; display:block;">
+                <div style="font-size:22px;">💰</div>
+                <strong style="display:block; font-size:16px; margin:6px 0 4px;">Wallet &amp; Mapato</strong>
+                <small style="color:#64748b;">Angalia salio na malipo yako</small>
+            </a>
+        </div>
+    </div>
+    {FOOTER}
+</body>
+</html>"""
+    return HTMLResponse(content=html, status_code=200)
+
+@app.get("/author/menu", response_class=HTMLResponse)
+def author_services_menu_page(request: Request):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/menu", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login?next=/author/menu", status_code=303)
 
         author_name = (getattr(author, "fullname", None) or author.email or "Partner").replace("<", "&lt;").replace(">", "&gt;")
 
