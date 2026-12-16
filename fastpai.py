@@ -748,8 +748,8 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
     try:
         nav_html = get_navbar(request) if "get_navbar" in globals() and callable(get_navbar) else ""
         footer_html = globals().get("FOOTER", "")
-
-    with Session(engine) as session:
+     except Exception as e:      
+        with Session(engine) as session:
         product = session.exec(select(Product).where(Product.product_code == product_code)).first()
         if not product:
             return HTMLResponse(content="<h1>Item not found</h1>", status_code=404)
