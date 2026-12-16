@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO 
 import json 
-import os          
+import os           
 import random                  
 from typing import Optional        
 import uuid       
@@ -750,7 +750,7 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
         footer_html = globals().get("FOOTER", "")
     except Exception as e:      
         with Session(engine) as session:
-        product = session.exec(select(Product).where(Product.product_code == product_code)).first()
+            product = session.exec(select(Product).where(Product.product_code == product_code)).first()
         if not product:
             return HTMLResponse(content="<h1>Item not found</h1>", status_code=404)
 
