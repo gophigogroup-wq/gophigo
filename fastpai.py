@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO 
 import json 
 import os          
-import random                 
+import random                  
 from typing import Optional        
 import uuid       
 import cloudinary 
@@ -748,7 +748,7 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
     try:
         nav_html = get_navbar(request) if "get_navbar" in globals() and callable(get_navbar) else ""
         footer_html = globals().get("FOOTER", "")
-     except Exception as e:      
+    except Exception as e:      
         with Session(engine) as session:
         product = session.exec(select(Product).where(Product.product_code == product_code)).first()
         if not product:
