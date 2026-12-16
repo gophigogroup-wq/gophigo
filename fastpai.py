@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json 
-import os        
+import os         
 import random                 
 from typing import Optional        
 import uuid       
@@ -6884,6 +6884,11 @@ def author_manage_shops(request: Request):
                         <form action="/author/shops/delete/{s.id}" method="POST" onsubmit="return confirm('Futa duka hili na bidhaa zake zote?');" style="margin:0;">
                             <button type="submit" style="background:#e74c3c; color:white; border:none; padding:6px 9px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer;">🗑️</button>
                         </form>
+                        <a href="/author/shops/edit/{shop.id}" style="background:#2563eb; color:white; padding:6px 11px; border-radius:6px; text-decoration:none; font-size:12px; font-weight:bold;">✏️ Edit Duka</a>
+                        <a href="/author/shops/manage/{shop.id}" style="background:#0f172a; color:#facc15; padding:6px 11px; border-radius:6px; text-decoration:none; font-size:12px; font-weight:bold;">📦 Bidhaa &amp; Picha</a>
+                        <form action="/author/shops/submit/{shop.id}" method="POST" style="display:inline; margin:0;">
+                             <button type="submit" style="background:#16a34a; color:white; border:none; padding:6px 11px; border-radius:6px; font-size:12px; font-weight:bold; cursor:pointer;">🚀 Submit Kwa Admin</button>
+                        </form>
                     </div>
                 </td>
             </tr>
@@ -7477,6 +7482,202 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
     </body>
     </html>
     """
+@app.get("/author/shops/edit/{product_id}", response_class=HTMLResponse)
+def author_edit_shop_page(request: Request, product_id: int, msg: str = "", err: str = ""):
+    get_navbar, FOOTER = _shared_ui()
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        shop = session.get(Product, product_id)
+        if not author or not shop or shop.author_id != author.id or getattr(shop, "category", None) != "Shop":
+            return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
+
+        gallery_urls = []
+        raw_gallery = getattr(shop, "gallery_images", None) or ""
+        if raw_gallery:
+            gallery_urls = [u.strip() for u in str(raw_gallery).split(",") if u.strip()]
+        if getattr(shop, "cover_image", None) and shop.cover_image.strip() not in gallery_urls:
+            gallery_urls.insert(0, shop.cover_image.strip())
+
+        current_status = getattr(shop, "status", None) or "Draft"
+        banner_html = ""
+        if msg:
+            banner_html = f'<div style="background:#dcfce7; color:#166534; padding:12px 16px; border-radius:8px; margin-bottom:16px; font-weight:bold;">✅ {msg}</div>'
+        elif err:
+            banner_html = f'<div style="background:#fee2e2; color:#991b1b; padding:12px 16px; border-radius:8px; margin-bottom:16px; font-weight:bold;">⚠️ {err}</div>'
+
+        thumbs_html = ""
+        if gallery_urls:
+            cards = []
+            for idx, g_url in enumerate(gallery_urls):
+                cards.append(
+                    f'<div style="border:1px solid #e2e8f0; border-radius:8px; padding:6px; background:#f8fafc; width:110px; text-align:center;">'
+                    f'<img src="{g_url}" style="width:100%; height:80px; object-fit:cover; border-radius:6px;">'
+                    f'<div style="font-size:11px; color:#475569; margin-top:4px;">Picha #{idx + 1}</div>'
+                    f'</div>'
+                )
+            thumbs_html = f'<div style="display:flex; gap:10px; flex-wrap:wrap; margin:10px 0 14px;">{"".join(cards)}</div>'
+
+        html = f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Edit Duka — {shop.title or 'Gophigo'}</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body style="font-family:'Poppins', Arial, sans-serif; background:#f4f6f9; margin:0; color:#1e293b;">
+    {get_navbar(request)}
+    <div style="max-width:720px; margin:28px auto; padding:0 15px;">
+        <div style="background:white; padding:26px; border-radius:12px; box-shadow:0 4px 16px rgba(0,0,0,0.06);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
+                <div>
+                    <h2 style="margin:0; color:#0f172a;">✏️ Hariri Taarifa &amp; Picha za Duka</h2>
+                    <p style="margin:4px 0 0; font-size:13px; color:#64748b;">Hali ya sasa: <strong>{current_status}</strong> — Endelea ulipoishia kabla ya kutuma kwa Admin.</p>
+                </div>
+                <a href="/author/shops" style="background:#e2e8f0; color:#0f172a; padding:8px 14px; border-radius:7px; text-decoration:none; font-weight:bold; font-size:13px;">⬅️ Rudi Orodha ya Maduka</a>
+            </div>
+            {banner_html}
+            <form action="/author/shops/edit/{shop.id}" method="POST" enctype="multipart/form-data">
+                <label style="display:block; font-weight:600; font-size:13px; margin-bottom:5px;">Jina la Duka / Supermarket *</label>
+                <input type="text" name="title" value="{(shop.title or '').replace('"', '&quot;')}" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">
+
+                <label style="display:block; font-weight:600; font-size:13px; margin-bottom:5px;">Eneo / Mahali (Mkoa, Wilaya, Mtaa) *</label>
+                <input type="text" name="location" value="{(getattr(shop, 'location', '') or getattr(shop, 'region', '') or '').replace('"', '&quot;')}" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">
+
+                <label style="display:block; font-weight:600; font-size:13px; margin-bottom:5px;">Namba ya Malipo / Lipa Namba au Simu *</label>
+                <input type="text" name="payment_phone" value="{(getattr(shop, 'payment_phone', '') or getattr(shop, 'phone_number', '') or author.phone or '').replace('"', '&quot;')}" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">
+
+                <label style="display:block; font-weight:600; font-size:13px; margin-bottom:5px;">Maelezo Mafupi ya Duka</label>
+                <textarea name="description" rows="3" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">{getattr(shop, 'description', '') or ''}</textarea>
+
+                <label style="display:block; font-weight:600; font-size:13px; margin-bottom:5px;">Picha za Duka Zilizopo ({len(gallery_urls)} / 3+ zinapendekezwa)</label>
+                {thumbs_html}
+
+                <label style="display:block; font-weight:600; font-size:13px; margin-bottom:5px;">Ongeza / Badilisha Picha za Duka (Unaweza kuchagua picha 1 au zaidi)</label>
+                <input type="file" name="shop_photos" accept="image/*" multiple style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:18px; background:#f8fafc; box-sizing:border-box;">
+
+                <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                    <button type="submit" style="background:#2563eb; color:white; border:none; padding:12px 18px; border-radius:8px; font-weight:bold; cursor:pointer; font-size:13.5px;">💾 Hifadhi Mabadiliko ya Duka</button>
+                    <a href="/author/shops/manage/{shop.id}" style="background:#0f172a; color:#facc15; padding:12px 18px; border-radius:8px; text-decoration:none; font-weight:bold; font-size:13.5px;">📦 Endelea Kwenye Bidhaa &amp; Picha ➔</a>
+                </div>
+            </form>
+        </div>
+    </div>
+    {FOOTER}
+</body>
+</html>"""
+        return HTMLResponse(content=html, status_code=200)
+
+
+@app.post("/author/shops/edit/{product_id}")
+async def author_edit_shop_submit(
+    request: Request,
+    product_id: int,
+    title: str = Form(...),
+    location: str = Form(...),
+    payment_phone: str = Form(...),
+    description: str = Form(""),
+    shop_photos: list[UploadFile] = File(default=[]),
+):
+    from urllib.parse import quote
+
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    uploaded_urls = []
+    for f in shop_photos or []:
+        if f and f.filename:
+            try:
+                content = await f.read()
+                if content and "upload_to_cloudinary" in globals():
+                    url = upload_to_cloudinary(content, folder="gophigo/shops")
+                    if url:
+                        uploaded_urls.append(url)
+            except Exception as e:
+                print("Shop edit photo upload error:", e)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        shop = session.get(Product, product_id)
+        if not author or not shop or shop.author_id != author.id or getattr(shop, "category", None) != "Shop":
+            return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
+
+        shop.title = title.strip()
+        if hasattr(shop, "location"):
+            shop.location = location.strip()
+        if hasattr(shop, "region"):
+            shop.region = location.strip()
+        if hasattr(shop, "payment_phone"):
+            shop.payment_phone = payment_phone.strip()
+        if hasattr(shop, "description"):
+            shop.description = description.strip()
+
+        if uploaded_urls:
+            existing_list = []
+            if hasattr(shop, "gallery_images") and shop.gallery_images:
+                existing_list = [u.strip() for u in str(shop.gallery_images).split(",") if u.strip()]
+            for u in uploaded_urls:
+                if u not in existing_list:
+                    existing_list.append(u)
+            if hasattr(shop, "gallery_images"):
+                shop.gallery_images = ",".join(existing_list)
+            if not getattr(shop, "cover_image", None):
+                shop.cover_image = uploaded_urls[0]
+
+        session.add(shop)
+        session.commit()
+
+    return RedirectResponse(
+        url=f"/author/shops/edit/{product_id}?msg={quote('Taarifa za duka zimehifadhiwa! Unaweza kuendelea na bidhaa au kutuma kwa Admin.')}",
+        status_code=303,
+    )
+
+@app.post("/author/shops/submit/{product_id}")
+def author_submit_shop_for_review(request: Request, product_id: int):
+    from urllib.parse import quote
+
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        shop = session.get(Product, product_id)
+        if not author or not shop or shop.author_id != author.id or getattr(shop, "category", None) != "Shop":
+            return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
+
+        items_count = len(session.exec(select(ShopItem).where(ShopItem.product_id == shop.id)).all())
+        gallery_count = len([u.strip() for u in str(getattr(shop, "gallery_images", "") or "").split(",") if u.strip()])
+        has_cover = 1 if getattr(shop, "cover_image", None) else 0
+        total_shop_photos = max(gallery_count, has_cover)
+
+        if total_shop_photos < 3:
+            return RedirectResponse(
+                url=f"/author/shops/edit/{product_id}?err={quote('Weka picha angalau 3 za duka kabla ya kutuma kwa Admin.')}",
+                status_code=303,
+            )
+        if items_count < 1:
+            return RedirectResponse(
+                url=f"/author/shops/manage/{product_id}?err={quote('Ongeza angalau bidhaa 1 kabla ya kutuma duka kwa Admin.')}",
+                status_code=303,
+            )
+
+        if hasattr(shop, "status"):
+            shop.status = "Pending Review"
+        if hasattr(shop, "approval_status"):
+            shop.approval_status = "Pending Review"
+        session.add(shop)
+        session.commit()
+
+    return RedirectResponse(
+        url=f"/author/shops?msg={quote('Duka limetumwa rasmi kwa Admin kwa ajili ya uhakiki!')}",
+        status_code=303,
+    )
 
 
 @app.post("/author/shops/save-grid/{product_id}")
