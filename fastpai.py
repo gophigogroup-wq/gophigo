@@ -8813,7 +8813,26 @@ def admin_manage_shops(request: Request):
     </body>
     </html>
     """
+try:
+                items = session.exec(select(ShopItem).where(ShopItem.product_id == s.id)).all()
+            except Exception:
+                items = session.exec(select(ShopItem).where(ShopItem.shop_id == s.id)).all()
 
+            if items:
+                item_lines = "".join(
+                    f"<li><strong>{getattr(it, 'item_name', None) or getattr(it, 'name', None) or 'Bidhaa'}</strong>"
+                    f" — TZS {float(getattr(it, 'price', None) or 0):,.0f}"
+                    f" | Stock: {int(getattr(it, 'stock_qty', None) or getattr(it, 'stock', None) or 0)}</li>"
+                    for it in items
+                )
+                items_html = (
+                    f"<details open style='margin-top:8px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:8px;'>"
+                    f"<summary style='cursor:pointer; font-size:12.5px; font-weight:700;'>📦 Bidhaa ({len(items)})</summary>"
+                    f"<ul style='margin:6px 0 0 18px; padding:0; font-size:12px;'>{item_lines}</ul>"
+                    f"</details>"
+                )
+            else:
+                items_html = "<div style='margin-top:6px; font-size:12px; color:#b45309;'>⚠️ Hakuna bidhaa zilizopatikana kwa duka hili.</div>"
 
 @app.post("/admin/shops/approve/{product_id}")
 def admin_approve_shop(request: Request, product_id: int):
