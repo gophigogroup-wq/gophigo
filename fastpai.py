@@ -5,7 +5,7 @@ from io import BytesIO
 import json 
 import os            
 import random                  
-from typing import Optional        
+from typing import Optional         
 import uuid       
 import cloudinary 
 import cloudinary.uploader
@@ -7332,7 +7332,13 @@ def author_edit_shop_page(request: Request, product_id: int, msg: str = "", err:
             or ""
         )
         payment_phone_val = str(raw_phone).strip().replace('"', "&quot;")
-
+        raw_phone = (
+          getattr(shop, "payment_phone", None)
+          or getattr(shop, "phone_number", None)
+          or getattr(author, "mobile", None)
+          or ""
+       )
+       payment_phone_val = str(raw_phone).strip().replace('"', "&quot;")
         html = f"""<!DOCTYPE html>
 <html>
 <head>
