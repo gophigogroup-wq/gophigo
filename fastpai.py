@@ -1,4 +1,4 @@
-import asyncio
+import asyncio 
 import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
@@ -742,10 +742,9 @@ def process_review(request: Request, purchase_id: int, rating: int = Form(...), 
 @app.get("/book/{book_id}")
 def direct_book_link(request: Request, book_id: str):
     return RedirectResponse(url=f"/item/{book_id}", status_code=303)
-
-
 @app.get("/item/{product_code}", response_class=HTMLResponse)
 def direct_item_link(request: Request, product_code: str, ref: int = None):
+    get_navbar, FOOTER = _shared_ui()
     with Session(engine) as session:
         product = session.exec(select(Product).where(Product.product_code == product_code)).first()
         if not product:
@@ -760,8 +759,9 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
         title_text = (product.title or "Gophigo Book").replace('"', "&quot;")
         author_text = (product.cast_or_artist or (author.fullname if author else "Gophigo")).replace('"', "&quot;")
         price_val = float(product.price or 0)
-        desc_text = f"{title_text} — {author_text} (TZS {price_val:,.0f})"
-        target_url = f"/checkout-product/{product.id}"
+        price_label = f"TZS {price_val:,.0f}"
+        desc_text = f"Bei: {price_label} — {author_text}"
+        buy_url = f"/checkout-product/{product.id}"
 
         html = f"""
         <!DOCTYPE html>
@@ -769,25 +769,33 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
         <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <title>{title_text} — Gophigo</title>
-            <meta property="og:type" content="book">
+            <title>{title_text} — {price_label}</title>
+            <meta property="og:type" content="product">
             <meta property="og:site_name" content="Gophigo Store">
-            <meta property="og:title" content="{title_text}">
+            <meta property="og:title" content="{title_text} ({price_label})">
             <meta property="og:description" content="{desc_text}">
             <meta property="og:image" content="{cover_url}">
             <meta property="og:image:secure_url" content="{cover_url}">
             <meta name="twitter:card" content="summary_large_image">
-            <meta name="twitter:title" content="{title_text}">
+            <meta name="twitter:title" content="{title_text} ({price_label})">
             <meta name="twitter:description" content="{desc_text}">
             <meta name="twitter:image" content="{cover_url}">
-            <meta http-equiv="refresh" content="0;url={target_url}">
+            <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
         </head>
-        <body style="font-family:Poppins, Arial, sans-serif; text-align:center; padding:40px; background:#f4f6f9; color:#2c3e50;">
-            <img src="{cover_url}" alt="{title_text}" style="max-width:220px; border-radius:10px; box-shadow:0 6px 18px rgba(0,0,0,0.12); margin-bottom:16px;">
-            <h3 style="margin:0 0 8px;">{title_text}</h3>
-            <p style="margin:0 0 14px; color:#64748b;">Inafungua ukurasa wa kitabu...</p>
-            <a href="{target_url}" style="display:inline-block; background:#16a34a; color:white; padding:10px 20px; border-radius:8px; text-decoration:none; font-weight:bold;">Fungua Sasa</a>
-            <script>window.location.replace("{target_url}");</script>
+        <body style="font-family:'Poppins', Arial, sans-serif; margin:0; background:#f4f6f9; color:#2c3e50;">
+            {get_navbar(request)}
+            <div style="padding:36px 15px;">
+                <div style="max-width:420px; margin:auto; background:white; border-radius:14px; padding:24px; text-align:center; box-shadow:0 6px 20px rgba(0,0,0,0.08);">
+                    <img src="{cover_url}" alt="{title_text}" style="width:190px; height:250px; object-fit:contain; background:#f8f9fa; border-radius:10px; margin:0 auto 14px; display:block;">
+                    <h2 style="margin:0 0 6px; font-size:20px; color:#1e293b;">{title_text}</h2>
+                    <p style="margin:0 0 10px; font-size:13.5px; color:#64748b;">{author_text}</p>
+                    <div style="font-size:22px; font-weight:700; color:#16a34a; margin:10px 0 18px;">{price_label}</div>
+                    <a href="{buy_url}" style="display:block; width:100%; box-sizing:border-box; background:#2ecc71; color:white; padding:14px; border-radius:9px; text-decoration:none; font-weight:700; font-size:16px;">
+                        🛒 Buy Now — {price_label}
+                    </a>
+                </div>
+            </div>
+            {FOOTER}
         </body>
         </html>
         """
@@ -795,6 +803,7 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
         if ref:
             res.set_cookie(key="gophigo_ref", value=str(ref), max_age=86400 * 7, httponly=True, samesite="lax")
         return res
+  
 @app.post("/update-customer-avatar")
 def update_customer_avatar(request: Request, avatar: UploadFile = File(...)):
     customer_email = get_signed_cookie(request, "customer_email")
