@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO 
 import json 
 import os            
-import random                  
+import random                   
 from typing import Optional         
 import uuid       
 import cloudinary 
@@ -6947,20 +6947,17 @@ async def author_add_shop(request: Request):
     try:
         form = await request.form()
         if str(form.get("accept_terms") or "") != "yes":
-            return HTMLResponse("<script>alert('❌ Lazima ukubali Vigezo na Masharti!'); window.history.back();</script>", status_code=400)
+            return HTMLResponse(
+                "<script>alert('❌ Lazima ukubali Vigezo na Masharti!'); window.history.back();</script>",
+                status_code=400,
+            )
 
         photos = [p for p in form.getlist("photos") if getattr(p, "filename", None)]
         if len(photos) < 3:
-            return HTMLResponse("<script>alert('Pakia picha zisizopungua 3 za duka!'); window.history.back();</script>", status_code=400)
-
-        uploaded_urls = []
-        for ph in photos[:8]:
-            up = cloudinary.uploader.upload(ph.file, folder="gophigo_shops", resource_type="image")
-            if up.get("secure_url"):
-                uploaded_urls.append(up["secure_url"])
-
-        if len(uploaded_urls) < 3:
-            return HTMLResponse("<script>alert('Imeshindwa kupakia picha 3. Jaribu tena.'); window.history.back();</script>", status_code=500)
+            return HTMLResponse(
+                "<script>alert('Pakia picha zisizopungua 3 za duka!'); window.history.back();</script>",
+                status_code=400,
+            )
 
         title = str(form.get("title") or "").strip()
         region = str(form.get("region") or "").strip()
@@ -6968,11 +6965,32 @@ async def author_add_shop(request: Request):
         street = str(form.get("street_landmark") or "").strip()
         full_district = f"{district} ({street})".strip(" ()") if street else district
 
-        shop_id = 0
         with Session(engine) as session:
             author = session.exec(select(Author).where(Author.email == author_email)).first()
             if not author:
                 return RedirectResponse(url="/login", status_code=303)
+
+            existing_shop = session.exec(
+                select(Product).where(
+                    Product.author_id == author.id,
+                    Product.category == "Shop",
+                    Product.title == title,
+                )
+            ).first()
+            if existing_shop:
+                return RedirectResponse(url=f"/author/shops/manage/{existing_shop.id}", status_code=303)
+
+            uploaded_urls = []
+            for ph in photos[:8]:
+                up = cloudinary.uploader.upload(ph.file, folder="gophigo_shops", resource_type="image")
+                if up.get("secure_url"):
+                    uploaded_urls.append(up["secure_url"])
+
+            if len(uploaded_urls) < 3:
+                return HTMLResponse(
+                    "<script>alert('Imeshindwa kupakia picha 3. Jaribu tena.'); window.history.back();</script>",
+                    status_code=500,
+                )
 
             shop = Product(
                 author_id=author.id,
@@ -6998,11 +7016,20 @@ async def author_add_shop(request: Request):
 
             lat_s = str(form.get("latitude") or "").strip()
             lng_s = str(form.get("longitude") or "").strip()
+            try:
+                lat_val = float(lat_s) if lat_s else None
+            except ValueError:
+                lat_val = None
+            try:
+                lng_val = float(lng_s) if lng_s else None
+            except ValueError:
+                lng_val = None
+
             session.execute(
                 text("UPDATE product SET latitude = :lat, longitude = :lng, contact_phone = :cp WHERE id = :pid"),
                 {
-                    "lat": float(lat_s) if lat_s else None,
-                    "lng": float(lng_s) if lng_s else None,
+                    "lat": lat_val,
+                    "lng": lng_val,
                     "cp": str(form.get("contact_phone") or shop.payout_account).strip(),
                     "pid": shop_id,
                 },
