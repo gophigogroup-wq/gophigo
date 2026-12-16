@@ -7997,7 +7997,7 @@ async def author_edit_shop_submit(
             shop.district = location.strip()
 
         shop.payout_method = payout_method.strip()
-        shop.payout_account = payment_phone.strip()
+        shop.payout_account = payment_phone.strip() 
         if payout_account_name.strip():
             shop.payout_account_name = payout_account_name.strip().title()
 
@@ -8817,6 +8817,7 @@ def admin_manage_shops(request: Request):
                 items = session.exec(select(ShopItem).where(ShopItem.product_id == s.id)).all()
             except Exception:
                 items = session.exec(select(ShopItem).where(ShopItem.shop_id == s.id)).all()
+
             if items:
                 item_lines = "".join(
                     f"<li><strong>{getattr(it, 'item_name', None) or getattr(it, 'name', None) or 'Bidhaa'}</strong>"
@@ -8832,7 +8833,7 @@ def admin_manage_shops(request: Request):
                 )
             else:
                 items_html = "<div style='margin-top:6px; font-size:12px; color:#b45309;'>⚠️ Hakuna bidhaa zilizopatikana kwa duka hili.</div>"
-
+                
 @app.post("/admin/shops/approve/{product_id}")
 def admin_approve_shop(request: Request, product_id: int):
     if not get_signed_cookie(request, "admin_session"):
