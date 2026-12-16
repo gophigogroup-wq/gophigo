@@ -7151,7 +7151,7 @@ async def author_add_shop(request: Request):
         )
 
 @app.get("/author/shops/manage/{product_id}", response_class=HTMLResponse)
-def author/shops/template.xlsx(request: Request, product_id: int, msg: str = ""):
+def author_manage_shop_items_page(request: Request, product_id: int, msg: str = ""):
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
         return RedirectResponse(url="/login", status_code=303)
