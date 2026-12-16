@@ -7354,7 +7354,7 @@ def author_edit_shop_page(request: Request, product_id: int, msg: str = "", err:
                 <input type="text" name="location" value="{(getattr(shop, 'location', '') or getattr(shop, 'region', '') or '').replace('"', '&quot;')}" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">
 
                 <label style="display:block; font-weight:600; font-size:13px; margin-bottom:5px;">Namba ya Malipo / Lipa Namba au Simu *</label>
-                <input type="text" name="payment_phone" value="{(getattr(shop, 'payment_phone', '') or getattr(shop, 'phone_number', '') or author.phone or '').replace('"', '&quot;')}" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">
+                <input type="text" name="payment_phone" value="{(getattr(shop, 'payment_phone', '') or getattr(shop, 'phone_number', '') or getattr(author, 'mobile', '') '').replace('"', '&quot;')}" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">
 
                 <label style="display:block; font-weight:600; font-size:13px; margin-bottom:5px;">Maelezo Mafupi ya Duka</label>
                 <textarea name="description" rows="3" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; margin-bottom:14px; box-sizing:border-box;">{getattr(shop, 'description', '') or ''}</textarea>
