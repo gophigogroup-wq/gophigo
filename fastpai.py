@@ -5,7 +5,7 @@ from io import BytesIO
 import json  
 import os             
 import random                     
-from typing import Optional          
+from typing import Optional           
 import uuid       
 import cloudinary 
 import cloudinary.uploader
@@ -6931,7 +6931,7 @@ def author_shops_page(request: Request, msg: str = "", err: str = ""):
     <div style="max-width:880px; margin:28px auto; padding:0 15px;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
             <h2 style="margin:0; color:#0f172a;">🛒 Maduka &amp; Supermarkets Zako</h2>
-           <a href="/" style="background:#0f172a; color:white; padding:9px 15px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:700;">⬅️ Rudi Kwenye Menu Kuu</a>
+           <a href="/author/shops" style="background:#0f172a; color:white; padding:9px 15px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:700;">⬅️ Menu ya Supermarket &amp; Maduka</a>
         </div>
         {banner}
         {list_block}
