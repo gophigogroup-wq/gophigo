@@ -7182,20 +7182,20 @@ def author_shops_page(request: Request, msg: str = "", err: str = "", period: st
             slow_moving_names=slow_moving_names,
         )
 
-            raw_status = (getattr(sh, "status", None) or getattr(sh, "approval_status", None) or "Draft").strip()
-            st_lower = raw_status.lower()
-            if st_lower in ("approved", "active"):
-                status_label = "Approved"
-                status_color = "#16a34a"
-                status_bg = "#dcfce7"
-            elif "pending" in st_lower:
-                status_label = "Pending Admin Approval"
-                status_color = "#b45309"
-                status_bg = "#fef3c7"
-            else:
-                status_label = "Draft"
-                status_color = "#334155"
-                status_bg = "#e2e8f0"
+        raw_status = (getattr(sh, "status", None) or getattr(sh, "approval_status", None) or "Draft").strip()
+        st_lower = raw_status.lower()
+        if st_lower in ("approved", "active"):
+            status_label = "Approved"
+            status_color = "#16a34a"
+            status_bg = "#dcfce7"
+        elif "pending" in st_lower:
+            status_label = "Pending Admin Approval" 
+            status_color = "#b45309"
+            status_bg = "#fef3c7"
+        else:
+            status_label = "Draft"
+            status_color = "#334155"
+            status_bg = "#e2e8f0"
 
             photo_count = len(_parse_shop_gallery(sh)) if "_parse_shop_gallery" in globals() else 0
 
