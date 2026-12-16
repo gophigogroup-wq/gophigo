@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO 
 import json  
-import os              
+import os               
 import random                     
 from typing import Optional            
 import uuid       
@@ -1752,6 +1752,277 @@ def _apply_paid_vip_payment(session: Session, pay: VipBidPayment) -> None:
             )
         )
 
+
+def build_service_sales_report(
+    session: Session,
+    author_id: int,
+    service_filter: str = "All",
+    period: str = "month",
+) -> dict:
+    now_dt = datetime.now(timezone.utc)
+    today_str = now_dt.strftime("%Y-%m-%d")
+    month_prefix = now_dt.strftime("%Y-%m")
+    year_prefix = now_dt.strftime("%Y")
+
+    clean_period = (period or "month").strip().lower()
+    if clean_period not in ("day", "month", "year"):
+        clean_period = "month"
+
+    purchases = session.exec(
+        select(Purchase).where(Purchase.author_id == author_id)
+    ).all()
+
+    paid_statuses = {"paid", "completed", "success", "succeeded", "partially_paid", "deposit_paid"}
+
+    def _rec_dt(rec) -> Optional[datetime]:
+        for attr in ("created_at", "paid_at", "updated_at"):
+            val = getattr(rec, attr, None)
+            if isinstance(val, datetime):
+                return val if val.tzinfo else val.replace(tzinfo=timezone.utc)
+        return None
+
+    def _matches_service(rec) -> bool:
+        if not service_filter or service_filter.strip().lower() == "all":
+            return True
+        fmt = (getattr(rec, "format_bought", None) or "").strip().lower()
+        target = service_filter.strip().lower()
+        if target in ("book", "author"):
+            return fmt in ("book", "ebook", "pdf", "media", "audio", "video", "newspaper", "manual", "law", "")
+        return fmt == target
+
+    today_total = 0.0
+    month_total = 0.0
+    year_total = 0.0
+    period_gross = 0.0
+    period_partner = 0.0
+    period_fee = 0.0
+    period_count = 0
+    item_counts: dict[str, int] = {}
+    item_revenue: dict[str, float] = {}
+
+    for p in purchases:
+        st = (getattr(p, "status", None) or "").strip().lower()
+        if st not in paid_statuses:
+            continue
+        if not _matches_service(p):
+            continue
+
+        dt = _rec_dt(p)
+        amt = float(getattr(p, "amount_paid", None) or 0.0)
+        partner_amt = float(getattr(p, "partner_share", None) or round(amt * 0.90, 2))
+        fee_amt = float(getattr(p, "gophigo_fee", None) or round(amt * 0.10, 2))
+        title_key = (getattr(p, "book_title", None) or getattr(p, "format_bought", None) or "Item").strip()
+
+        in_day = bool(dt and dt.strftime("%Y-%m-%d") == today_str)
+        in_month = bool(dt and dt.strftime("%Y-%m") == month_prefix)
+        in_year = bool(dt and dt.strftime("%Y") == year_prefix)
+
+        if in_day:
+            today_total += amt
+        if in_month:
+            month_total += amt
+        if in_year:
+            year_total += amt
+
+        in_selected = (
+            (clean_period == "day" and in_day)
+            or (clean_period == "year" and in_year)
+            or (clean_period == "month" and in_month)
+        )
+        if in_selected:
+            period_gross += amt
+            period_partner += partner_amt
+            period_fee += fee_amt
+            period_count += 1
+            item_counts[title_key] = item_counts.get(title_key, 0) + 1
+            item_revenue[title_key] = item_revenue.get(title_key, 0.0) + amt
+
+    if (service_filter or "All").strip().lower() in ("all", "lipapolepole"):
+        my_events = session.exec(
+            select(LipaPolepoleEvent).where(LipaPolepoleEvent.organizer_id == author_id)
+        ).all()
+        ev_map = {e.id: e.title for e in my_events if e.id is not None}
+        if ev_map:
+            installments = session.exec(
+                select(LipaPolepoleInstallment).where(
+                    LipaPolepoleInstallment.event_id.in_(list(ev_map.keys())),
+                    LipaPolepoleInstallment.status == "paid",
+                )
+            ).all()
+            for inst in installments:
+                dt = _rec_dt(inst)
+                amt = float(getattr(inst, "amount_paid", None) or getattr(inst, "amount", None) or 0.0)
+                p_share = float(
+                    getattr(inst, "partner_share", None)
+                    or getattr(inst, "organizer_share", None)
+                    or round(amt * 0.95, 2)
+                )
+                g_fee = float(getattr(inst, "gophigo_fee", None) or round(amt * 0.05, 2))
+                ev_title = ev_map.get(inst.event_id, "LipaPolepole Event")
+
+                in_day = bool(dt and dt.strftime("%Y-%m-%d") == today_str)
+                in_month = bool(dt and dt.strftime("%Y-%m") == month_prefix)
+                in_year = bool(dt and dt.strftime("%Y") == year_prefix)
+
+                if in_day:
+                    today_total += amt
+                if in_month:
+                    month_total += amt
+                if in_year:
+                    year_total += amt
+
+                in_selected = (
+                    (clean_period == "day" and in_day)
+                    or (clean_period == "year" and in_year)
+                    or (clean_period == "month" and in_month)
+                )
+                if in_selected:
+                    period_gross += amt
+                    period_partner += p_share
+                    period_fee += g_fee
+                    period_count += 1
+                    item_counts[ev_title] = item_counts.get(ev_title, 0) + 1
+                    item_revenue[ev_title] = item_revenue.get(ev_title, 0.0) + amt
+
+    fast_moving = sorted(
+        [
+            {"name": k, "units": item_counts[k], "revenue": item_revenue[k]}
+            for k in item_counts
+        ],
+        key=lambda x: (-x["units"], -x["revenue"]),
+    )[:5]
+
+    return {
+        "period": clean_period,
+        "today_total": today_total,
+        "month_total": month_total,
+        "year_total": year_total,
+        "period_gross": period_gross,
+        "period_partner": period_partner,
+        "period_fee": period_fee,
+        "period_count": period_count,
+        "fast_moving": fast_moving,
+    }
+
+
+def render_sales_report_block(
+    report: dict,
+    base_url: str,
+    title: str = "📊 Ripoti ya Mauzo & Bidhaa Zinazotoka Haraka",
+    low_stock_items: Optional[list[dict]] = None,
+    slow_moving_names: Optional[list[str]] = None,
+) -> str:
+    cur_period = report.get("period") or "month"
+    sep = "&" if "?" in base_url else "?"
+
+    def _p_btn(key: str, label: str) -> str:
+        active = cur_period == key
+        bg = "#16a34a" if active else "#f1f5f9"
+        fg = "white" if active else "#334155"
+        return (
+            f'<a href="{base_url}{sep}period={key}" '
+            f'style="background:{bg}; color:{fg}; padding:6px 12px; border-radius:7px; '
+            f'text-decoration:none; font-size:12px; font-weight:700;">{label}</a>'
+        )
+
+    period_label = {"day": "Leo (Siku)", "month": "Mwezi Huu", "year": "Mwaka Huu"}.get(cur_period, "Mwezi Huu")
+
+    fast_list = report.get("fast_moving") or []
+    if fast_list:
+        fm_rows = "".join(
+            f'<tr style="border-bottom:1px solid #f1f5f9;">'
+            f'<td style="padding:8px; font-weight:700; color:#0f172a;">{(x.get("name") or "").replace("<", "&lt;")}</td>'
+            f'<td style="padding:8px; text-align:center;"><strong>{int(x.get("units") or 0)}</strong></td>'
+            f'<td style="padding:8px; text-align:right; font-weight:700; color:#16a34a;">TZS {float(x.get("revenue") or 0):,.0f}</td>'
+            f'</tr>'
+            for x in fast_list
+        )
+    else:
+        fm_rows = '<tr><td colspan="3" style="padding:12px; text-align:center; color:#64748b; font-size:12.5px;">Hakuna mauzo yaliyorekodiwa katika kipindi hiki bado.</td></tr>'
+
+    extra_panels = ""
+    if low_stock_items is not None:
+        if low_stock_items:
+            ls_html = "".join(
+                f'<div style="display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid #fee2e2; font-size:12.5px;">'
+                f'<span>{(it.get("name") or "").replace("<", "&lt;")} <small style="color:#64748b;">({(it.get("shop") or "").replace("<", "&lt;")})</small></span>'
+                f'<strong style="color:#dc2626;">Stock: {int(it.get("stock") or 0)}</strong>'
+                f'</div>'
+                for it in low_stock_items[:6]
+            )
+        else:
+            ls_html = '<div style="font-size:12.5px; color:#166534;">✅ Hakuna bidhaa iliyo chini ya stock ya tahadhari (≤ 5).</div>'
+
+        slow_list = slow_moving_names or []
+        sm_html = (
+            ", ".join(n.replace("<", "&lt;") for n in slow_list[:6])
+            if slow_list
+            else "Bidhaa zote zina mzunguko au hazina mauzo bado."
+        )
+
+        extra_panels = f"""
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px; margin-top:14px;">
+            <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:10px; padding:12px;">
+                <div style="font-size:12px; font-weight:800; color:#991b1b; margin-bottom:6px;">⚠️ Low Stock Alert (Stock ≤ 5)</div>
+                {ls_html}
+            </div>
+            <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:10px; padding:12px;">
+                <div style="font-size:12px; font-weight:800; color:#92400e; margin-bottom:6px;">🐢 Bidhaa Zinazotoka Taratibu (Slow-Moving)</div>
+                <div style="font-size:12.5px; color:#78350f; line-height:1.5;">{sm_html}</div>
+            </div>
+        </div>
+        """
+
+    return f"""
+    <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-bottom:24px; border-top:4px solid #0f172a;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+            <div>
+                <h3 style="margin:0; color:#0f172a;">{title}</h3>
+                <small style="color:#64748b;">Kipindi kilichochaguliwa: <strong>{period_label}</strong> • Miamala: <strong>{int(report.get("period_count") or 0)}</strong></small>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                {_p_btn("day", "📅 Siku")}
+                {_p_btn("month", "🗓️ Mwezi")}
+                {_p_btn("year", "📆 Mwaka")}
+            </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:10px; margin-bottom:16px;">
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px;">
+                <div style="font-size:11px; font-weight:700; color:#64748b;">MAUZO YA LEO</div>
+                <div style="font-size:17px; font-weight:900; color:#0f172a; margin-top:2px;">TZS {float(report.get("today_total") or 0):,.0f}</div>
+            </div>
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px;">
+                <div style="font-size:11px; font-weight:700; color:#64748b;">MAUZO YA MWEZI</div>
+                <div style="font-size:17px; font-weight:900; color:#0f172a; margin-top:2px;">TZS {float(report.get("month_total") or 0):,.0f}</div>
+            </div>
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px;">
+                <div style="font-size:11px; font-weight:700; color:#64748b;">MAUZO YA MWAKA</div>
+                <div style="font-size:17px; font-weight:900; color:#0f172a; margin-top:2px;">TZS {float(report.get("year_total") or 0):,.0f}</div>
+            </div>
+            <div style="background:#f0fdf4; border:1px solid #86efac; border-radius:10px; padding:12px;">
+                <div style="font-size:11px; font-weight:800; color:#166534;">MGAO WAKO ({period_label.upper()})</div>
+                <div style="font-size:17px; font-weight:900; color:#15803d; margin-top:2px;">TZS {float(report.get("period_partner") or 0):,.0f}</div>
+            </div>
+        </div>
+
+        <h4 style="margin:0 0 8px; font-size:13px; color:#0f172a;">🔥 Fast-Moving Items / Huduma Zinazotoka Haraka ({period_label})</h4>
+        <div style="overflow-x:auto;">
+            <table style="width:100%; border-collapse:collapse; font-size:13px; border:1px solid #e2e8f0;">
+                <thead>
+                    <tr style="background:#f8fafc; text-align:left;">
+                        <th style="padding:8px;">Bidhaa / Huduma</th>
+                        <th style="padding:8px; text-align:center;">Idadi ya Oda</th>
+                        <th style="padding:8px; text-align:right;">Jumla ya Mauzo</th>
+                    </tr>
+                </thead>
+                <tbody>{fm_rows}</tbody>
+            </table>
+        </div>
+
+        {extra_panels}
+    </div>
+    """
 
 @app.post("/vip-bidding/register-account")
 def register_gophigo_member_account(
@@ -6847,7 +7118,7 @@ def download_shop_standard_excel_template():
     )
 
 @app.get("/author/shops", response_class=HTMLResponse)
-def author_shops_page(request: Request, msg: str = "", err: str = ""):
+def author_shops_page(request: Request, msg: str = "", err: str = "", period: str = "month"):
     nav_html = get_navbar(request) if "get_navbar" in globals() and callable(get_navbar) else ""
     footer_html = globals().get("FOOTER", "")
     author_email = get_signed_cookie(request, "author_email")
@@ -6873,6 +7144,43 @@ def author_shops_page(request: Request, msg: str = "", err: str = ""):
                 or getattr(sh, "location", None)
                 or "-"
             ).replace("<", "&lt;").replace(">", "&gt;")
+        shop_ids = [int(s.id) for s in shops if getattr(s, "id", None) is not None]
+        shop_title_map = {int(s.id): (getattr(s, "title", None) or "Shop") for s in shops if getattr(s, "id", None) is not None}
+        low_stock_items: list[dict] = []
+        slow_moving_names: list[str] = []
+
+        if shop_ids:
+            all_shop_items = session.exec(
+                select(ShopItem).where(ShopItem.product_id.in_(shop_ids))
+            ).all()
+            for it in all_shop_items:
+                stk = int(getattr(it, "stock_qty", None) or 0)
+                nm = (getattr(it, "item_name", None) or "").strip()
+                if stk <= 5:
+                    low_stock_items.append({
+                        "name": nm,
+                        "stock": stk,
+                        "shop": shop_title_map.get(int(it.product_id), ""),
+                    })
+                if nm and nm not in slow_moving_names:
+                    slow_moving_names.append(nm)
+
+        sales_report = build_service_sales_report(
+            session=session,
+            author_id=int(author.id),
+            service_filter="Shop",
+            period=period,
+        )
+        fast_names_set = {x["name"].strip().lower() for x in (sales_report.get("fast_moving") or [])}
+        slow_moving_names = [n for n in slow_moving_names if n.strip().lower() not in fast_names_set]
+
+        report_block = render_sales_report_block(
+            report=sales_report,
+            base_url="/author/shops",
+            title="📊 Ripoti ya Mauzo ya Supermarket & Maduka",
+            low_stock_items=low_stock_items,
+            slow_moving_names=slow_moving_names,
+        )
 
             raw_status = (getattr(sh, "status", None) or getattr(sh, "approval_status", None) or "Draft").strip()
             st_lower = raw_status.lower()
@@ -8584,7 +8892,7 @@ def partner_services_menu_page(request: Request):
     return HTMLResponse(content=html, status_code=200)
 
 @app.get("/author/menu", response_class=HTMLResponse)
-def author_services_menu_page(request: Request):
+def author_services_menu_page(request: Request, period: str = "month", service: str = "All"):
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
         return RedirectResponse(url="/login?next=/author/menu", status_code=303)
@@ -8595,6 +8903,17 @@ def author_services_menu_page(request: Request):
             return RedirectResponse(url="/login?next=/author/menu", status_code=303)
 
         author_name = (getattr(author, "fullname", None) or author.email or "Partner").replace("<", "&lt;").replace(">", "&gt;")
+        menu_report = build_service_sales_report(
+            session=session,
+            author_id=int(author.id),
+            service_filter=service,
+            period=period,
+        )
+        menu_report_html = render_sales_report_block(
+            report=menu_report,
+            base_url=f"/author/menu?service={service}",
+            title=f"📊 Muhtasari wa Mauzo — {service}",
+        )
 
     html = f"""<!DOCTYPE html>
 <html>
@@ -8611,6 +8930,8 @@ def author_services_menu_page(request: Request):
             <h2 style="margin:0 0 6px;">🧭 Menu Kuu ya Biashara &amp; Huduma</h2>
             <p style="margin:0; color:#64748b; font-size:13.5px;">Karibu <strong>{author_name}</strong> — chagua sehemu unayotaka kusimamia sasa:</p>
         </div>
+
+        {menu_report_html}
 
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:14px;">
             <a href="/author/shops" style="background:white; border:2px solid #16a34a; border-radius:12px; padding:18px; text-decoration:none; color:#0f172a; display:block;">
