@@ -1,7 +1,7 @@
 import asyncio 
 import base64
 from datetime import date, datetime, timedelta, timezone
-from io import BytesIO
+from io import BytesIO 
 import json 
 import os          
 import random                 
@@ -746,10 +746,8 @@ def direct_book_link(request: Request, book_id: str):
 @app.get("/item/{product_code}", response_class=HTMLResponse)
 def direct_item_link(request: Request, product_code: str, ref: int = None):
     try:
-        get_navbar, FOOTER = _shared_ui()
-    except Exception:
-        get_navbar = lambda req: ""
-        FOOTER = ""
+        nav_html = get_navbar(request) if "get_navbar" in globals() and callable(get_navbar) else ""
+        footer_html = globals().get("FOOTER", "")
 
     with Session(engine) as session:
         product = session.exec(select(Product).where(Product.product_code == product_code)).first()
