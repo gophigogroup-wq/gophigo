@@ -3,9 +3,9 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json 
-import os       
+import os        
 import random              
-from typing import Optional       
+from typing import Optional        
 import uuid       
 import cloudinary 
 import cloudinary.uploader
@@ -7244,7 +7244,11 @@ def author/shops/template.xlsx(request: Request, product_id: int, msg: str = "")
                 <div style="background:#f0fdf4; border:1.5px dashed #16a34a; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
                     <div>
                         <strong style="font-size:13px; color:#14532d;">Una bidhaa nyingi?</strong>
-                        <a href="/author/shops/template.csv" style="display:inline-block; margin-left:8px; background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:bold; font-size:12.5px;">⬇️ Pakua Fomu (Excel / CSV)</a>
+                        <a href="/author/shops/template.xlsx" style="display:inline-block; margin-left:8px; background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:bold; font-size:12.5px;">⬇️ Pakua Fomu ya Excel (.xls)</a>
+<form action="/author/shops/upload-file/{shop.id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
+    <input type="file" name="sheet_file" accept=".xls,.csv" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
+    <button type="submit" style="background:#16a34a; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:bold; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu Iliyojazwa</button>
+</form>
                     </div>
                     <form action="/author/shops/upload-file/{shop.id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
                         <input type="file" name="sheet_file" accept=".csv" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
@@ -7484,6 +7488,7 @@ async def author_upload_shop_csv_sheet(request: Request, product_id: int, sheet_
     import csv
     import io
     from urllib.parse import quote
+    import xml.etree.ElementTree as ET
 
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
@@ -7491,10 +7496,35 @@ async def author_upload_shop_csv_sheet(request: Request, product_id: int, sheet_
 
     raw_bytes = await sheet_file.read()
     text_data = raw_bytes.decode("utf-8-sig", errors="ignore").strip()
-    lines = [ln for ln in text_data.splitlines() if ln.strip()]
-    if lines and lines[0].lower().startswith("sep="):
-        lines = lines[1:]
-    delim = ";" if ("\n".join(lines[:5])).count(";") > ("\n".join(lines[:5])).count(",") else ","
+    rows_to_process = []
+
+    if text_data.startswith("<?xml") or "<Workbook" in text_data[:400]:
+        try:
+            root = ET.fromstring(text_data)
+            ns = {"ss": "urn:schemas-microsoft-com:office:spreadsheet"}
+            for idx_r, row_el in enumerate(root.findall(".//ss:Worksheet/ss:Table/ss:Row", ns)):
+                cells_vals = []
+                for cell_el in row_el.findall("ss:Cell", ns):
+                    data_el = cell_el.find("ss:Data", ns)
+                    cells_vals.append((data_el.text or "").strip() if data_el is not None else "")
+                if not any(cells_vals):
+                    continue
+                if idx_r == 0 and any(k in "".join(cells_vals).lower() for k in ("jina", "name", "price", "bei", "sku")):
+                    continue
+                rows_to_process.append(cells_vals)
+        except Exception as xml_err:
+            print("Excel XML parse error:", xml_err)
+
+    if not rows_to_process:
+        lines = [ln for ln in text_data.splitlines() if ln.strip()]
+        if lines and lines[0].lower().startswith("sep="):
+            lines = lines[1:]
+        sample_block = "\n".join(lines[:5])
+        delim = ";" if sample_block.count(";") > sample_block.count(",") else ","
+        for idx_r, r in enumerate(csv.reader(io.StringIO("\n".join(lines)), delimiter=delim)):
+            if idx_r == 0 and any(k in "".join(r).lower() for k in ("jina", "name", "price", "bei", "sku")):
+                continue
+            rows_to_process.append(r)
 
     created = 0
     min_price = None
@@ -7504,9 +7534,7 @@ async def author_upload_shop_csv_sheet(request: Request, product_id: int, sheet_
         if not author or not shop or shop.author_id != author.id:
             return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
 
-        for idx_r, r in enumerate(csv.reader(io.StringIO("\n".join(lines)), delimiter=delim)):
-            if idx_r == 0 and any(k in "".join(r).lower() for k in ("jina", "name", "price", "bei", "sku")):
-                continue
+        for r in rows_to_process:
             if not r or len(r) < 6:
                 continue
             sku_v = str(r[0] or "").strip() or None
@@ -7514,7 +7542,7 @@ async def author_upload_shop_csv_sheet(request: Request, product_id: int, sheet_
             cat_v = str(r[2] or "General").strip() or "General"
             unit_v = str(r[3] or "Pcs").strip() or "Pcs"
             colors_v = str(r[4] or "Standard").strip()
-            price_s = str(r[5] or "").replace(",", "").replace("TZS", "").strip()
+            price_s = str(r[5] or "").replace(",", "").replace("TZS", "").replace("tzs", "").strip()
             stock_s = str(r[6] if len(r) > 6 else "20").replace(",", "").strip()
 
             if not name_v or not price_s:
@@ -7554,7 +7582,6 @@ async def author_upload_shop_csv_sheet(request: Request, product_id: int, sheet_
         url=f"/author/shops/manage/{product_id}?msg={quote(f'Bidhaa/Rangi {created} zimepakiwa! Sasa pakia picha za kila bidhaa hapa chini.')}",
         status_code=303,
     )
-
 
 @app.post("/author/shops/item-photo-ajax/{item_id}")
 def author_upload_shop_item_photo_ajax(request: Request, item_id: int, item_photo: UploadFile = File(...)):
