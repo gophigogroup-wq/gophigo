@@ -7338,7 +7338,7 @@ def author_edit_shop_page(request: Request, product_id: int, msg: str = "", err:
           or getattr(author, "mobile", None)
           or ""
        )
-       payment_phone_val = str(raw_phone).strip().replace('"', "&quot;")
+        payment_phone_val = str(raw_phone).strip().replace('"', "&quot;")
         html = f"""<!DOCTYPE html>
 <html>
 <head>
