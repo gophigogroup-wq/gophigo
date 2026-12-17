@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO  
 import json    
 import os                   
-import random                             
+import random                              
 from typing import Optional              
 import uuid          
 import cloudinary 
@@ -331,14 +331,16 @@ def get_navbar(request: Request) -> str:
 
         links += f'<a href="/author/dashboard" style="color: #3498db; font-weight: bold; {link_style}">Dashboard</a>'
         links += f"""
-        <select onchange="if(this.value) window.location.href=this.value;" style="background:#1a252f; color:#f1c40f; border:1px solid #f1c40f; border-radius:6px; padding:4px 8px; font-weight:bold; font-size:12.5px; cursor:pointer;">
-            <option value="">🏢 Approve Services ▾</option>
-            <option value="/admin/books">📚 Books (Vitabu)</option>
-            <option value="/admin/stays">🏨 Hotels &amp; Apartments</option>
-            <option value="/admin/restaurants">🍽️ Restaurants</option>
-            <option value="/admin/venues">🏛️ Halls, Fun &amp; Buses</option>
-            <option value="/admin/shops">🛒 Supermarkets &amp; Maduka</option>
-            <option value="/admin/lipapolepole">🎯 LipaPolepole</option>
+        <select onchange="if(this.value) window.location.href=this.value;" style="background:#16a34a; color:#ffffff; border:1px solid #4ade80; border-radius:6px; padding:5px 10px; font-weight:bold; font-size:12.5px; cursor:pointer;">
+            <option value="">📤 Upload ▾</option>
+            <option value="/author/upload-book">📚 Kitabu (Book)</option>
+            <option value="/author/stays">🏨 Hotel &amp; Apartment</option>
+            <option value="/author/restaurants">🍽️ Restaurant &amp; Delivery</option>
+            <option value="/author/halls">🏛️ Event Hall</option>
+            <option value="/author/buses">🚌 Basi (Bus)</option>
+            <option value="/author/fun">🎡 Fun &amp; Pools</option>
+            <option value="/author/lipapolepole">🎯 LipaPolepole</option>
+            <option value="/author/shops">🛒 Supermarket / Duka</option>
         </select>
         """
         links += f'<a href="/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💰 Wallet</a>'
@@ -358,6 +360,7 @@ def get_navbar(request: Request) -> str:
         links += f"""
         <select onchange="if(this.value) window.location.href=this.value;" style="background:#1a252f; color:#f1c40f; border:1px solid #f1c40f; border-radius:6px; padding:4px 8px; font-weight:bold; font-size:12.5px; cursor:pointer;">
             <option value="">🏢 Approve Services ▾</option>
+            <option value="/admin/books">📚 Books (Vitabu)</option>
             <option value="/admin/stays">🏨 Hotels &amp; Apartments</option>
             <option value="/admin/restaurants">🍽️ Restaurants</option>
             <option value="/admin/venues">🏛️ Halls, Fun &amp; Buses</option>
@@ -367,7 +370,7 @@ def get_navbar(request: Request) -> str:
         """
         links += f'<a href="/admin/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Payouts</a>'
         links += f'<a href="/admin/reports" style="color: #3498db; font-weight: bold; {link_style}">📊 Reports</a>'
-        links += f'<a href="/admin-logout" style="color: #95a5a6; {link_style}">Logout</a>'    
+        links += f'<a href="/admin-logout" style="color: #95a5a6; {link_style}">Logout</a>'
     else:
         links += f'<a href="/author-portal" style="color: white; {link_style}">Author Portal</a>'
         links += f'<a href="/customer-login" style="color: white; {link_style}">Customer Login</a>'
