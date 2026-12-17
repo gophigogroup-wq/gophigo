@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO  
 import json   
-import os                 
+import os                  
 import random                           
 from typing import Optional              
 import uuid          
@@ -152,16 +152,6 @@ class LipaPolepoleInstallment(SQLModel, table=True):
     status: str = Field(default="pending")      # pending, paid
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-class GophigoMemberAccount(SQLModel, table=True): 
-    id: Optional[int] = Field(default=None, primary_key=True)
-    account_number: str = Field(unique=True, index=True)  # Mfano: GPH-1001
-    full_name: str
-    account_type: str = Field(default="Male")           # Male | Female | Company
-    phone_number: str = Field(index=True)
-    email: Optional[str] = None
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-
 class VipAuctionItem(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     organizer_id: int = Field(default=1)
@@ -259,7 +249,6 @@ with engine.begin() as conn:
         "ALTER TABLE hotelroom ADD COLUMN IF NOT EXISTS commission_percent FLOAT DEFAULT 12.0;",
         "ALTER TABLE hotelroom ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE;",
         "ALTER TABLE product ADD COLUMN IF NOT EXISTS latitude FLOAT;",
-        "ALTER TABLE product ADD COLUMN IF NOT EXISTS latitude FLOAT;",
         "ALTER TABLE product ADD COLUMN IF NOT EXISTS longitude FLOAT;",
         "ALTER TABLE product ADD COLUMN IF NOT EXISTS contact_phone VARCHAR;",
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS fulfillment_type VARCHAR DEFAULT 'Delivery';",
@@ -315,7 +304,16 @@ with Session(engine) as session:
         session.commit()
     
 FOOTER = '<footer style="background-color: #2c3e50; color: white; text-align: center; padding: 20px; margin-top: 50px; font-family: Poppins, Arial, sans-serif;"><p>&copy; 2026 GOPHIGO STORE. All rights reserved.</p></footer>'
-
+class GophigoMemberAccount(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    account_number: str = Field(unique=True, index=True)  # Mfano: GPH-1001
+    full_name: str
+    account_type: str = Field(default="Male")           # Male | Female | Company
+    phone_number: str = Field(index=True)
+    email: Optional[str] = None
+    password_hash: Optional[str] = Field(default=None)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    
 def get_navbar(request: Request) -> str:
     a = get_signed_cookie(request, "author_email")
     c = get_signed_cookie(request, "customer_email")
@@ -372,8 +370,7 @@ def get_navbar(request: Request) -> str:
         """
         links += f'<a href="/admin/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Payouts</a>'
         links += f'<a href="/admin/reports" style="color: #3498db; font-weight: bold; {link_style}">📊 Reports</a>'
-        links += f'<a href="/admin-logout" style="color: #95a5a6; {link_style}">Logout</a>' 
-    else:
+        links += f'<a href="/admin-logout" style="color: #95a5a6; {link_style}">Logout</a>'    else:
         links += f'<a href="/author-portal" style="color: white; {link_style}">Author Portal</a>'
         links += f'<a href="/customer-login" style="color: white; {link_style}">Customer Login</a>'
         links += f'<a href="/employee-login" style="color: #f39c12; font-weight: bold; {link_style}">Staff Login</a>'
