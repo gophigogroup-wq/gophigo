@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO  
 import json   
 import os                 
-import random                          
+import random                           
 from typing import Optional              
 import uuid          
 import cloudinary 
@@ -9132,11 +9132,13 @@ def author_services_menu_page(request: Request, period: str = "month", service: 
 </body>
 </html>"""
     return HTMLResponse(content=html, status_code=200)
+
 @app.post("/author/orders/confirm-pin")
 def author_confirm_delivery_pin(
     request: Request,
     reference: str = Form(...),
     otp_pin: str = Form(...),
+    next_url: str = Form("/author/shops"),
 ):
     author_email = get_signed_cookie(request, "author_email")
     admin_sess = get_signed_cookie(request, "admin_session")
@@ -9145,6 +9147,7 @@ def author_confirm_delivery_pin(
 
     clean_ref = (reference or "").strip()
     clean_pin = (otp_pin or "").strip()
+    safe_next = next_url if (next_url or "").startswith("/") else "/author/shops"
 
     with Session(engine) as session:
         p = session.exec(select(Purchase).where(Purchase.reference == clean_ref)).first()
@@ -9173,7 +9176,7 @@ def author_confirm_delivery_pin(
             p.status = "paid"
             session.add(p)
             session.commit()
-            return RedirectResponse(url="/author/restaurants", status_code=303)
+            return RedirectResponse(url=safe_next, status_code=303)
 
     return HTMLResponse(
         "<script>alert('❌ PIN uliyoingiza si sahihi! Muulize mteja tarakimu 4 zilizo kwenye skrini yake.'); window.history.back();</script>",
