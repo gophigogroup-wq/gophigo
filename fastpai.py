@@ -8772,8 +8772,8 @@ def admin_manage_shops(request: Request):
                     f'<ul style="margin:8px 0 0 18px; padding:0; font-size:12px; color:#334155;">{item_lines}</ul>'
                     f'</details>'
                 )
-            else:
-                items_html = '<div style="margin-top:6px; font-size:12px; color:#b45309;">⚠️ Hakuna bidhaa zilizoongezwa kwenye duka hili bado.</div>'
+             else:
+                 items_html = '<div style="margin-top:6px; font-size:12px; color:#b45309;">⚠️ Hakuna bidhaa zilizoongezwa kwenye duka hili bado.</div>'
 
             st_color = "#27ae60" if s.status == "Approved" else ("#e74c3c" if s.status == "Rejected" else "#f39c12")
             rows += f"""
