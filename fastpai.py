@@ -1,7 +1,7 @@
 import asyncio 
 import base64
 from datetime import date, datetime, timedelta, timezone
-from io import BytesIO  
+from io import BytesIO   
 import json    
 import os                   
 import random                              
@@ -755,6 +755,12 @@ def author_upload_book_page(request: Request, msg: str = "", err: str = ""):
                 <td style="padding:10px; font-weight:700; color:{st_color};">{st_val}</td>
             </tr>
             """
+            desc_raw = (getattr(b, "description", None) or "").strip()
+            desc_html = (
+                f'<div style="font-size:12px; color:#475569; margin-top:4px; line-height:1.45;">{desc_raw.replace("<", "&lt;").replace(">", "&gt;")}</div>'
+                if desc_raw
+                else ""
+            )
 
     banner = ""
     if msg:
@@ -1710,9 +1716,7 @@ def author_lipapolepole_page(request: Request, submitted: int = 0):
                 <td style="padding:10px;"><small>{ev_cohorts or 'Hakuna msimu'}</small></td>
                 <td style="padding:10px;">{status_badge}</td>
                 <td style="padding:10px;">Wateja: {len(ev_plans)}<br><strong style="color:#16a34a;">TZS {partner_earnings:,.0f}</strong><br><small style="color:#64748b;">(95% Mgao Wako)</small></td>
-            </tr>
-            """
-
+                
     return f"""
     <html>
     <head>
