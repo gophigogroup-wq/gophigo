@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO  
 import json    
 import os                  
-import random                           
+import random                            
 from typing import Optional              
 import uuid          
 import cloudinary 
@@ -322,32 +322,32 @@ def get_navbar(request: Request) -> str:
     link_style = "text-decoration: none; white-space: nowrap; font-size: 13px;"
     links = ""
     partner_slug = ""
-    if a:
+
+   if a:
         with Session(engine) as s_nav:
             author = s_nav.exec(select(Author).where(Author.email == a)).first()
             if author:
                 partner_slug = author.author_reg_no or str(author.id)
 
         links += f'<a href="/author/dashboard" style="color: #3498db; font-weight: bold; {link_style}">Dashboard</a>'
-        links += f'<a href="/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💰 Wallet</a>'
         links += f"""
-        <select onchange="if(this.value) window.location.href=this.value;" style="background:#1a252f; color:#2ecc71; border:1px solid #2ecc71; border-radius:6px; padding:4px 8px; font-weight:bold; font-size:12.5px; cursor:pointer;">
-            <option value="">🏨 Hotel, Food &amp; Halls ▾</option>
-            <option value="/author/shops">🛒 Supermarkets &amp; Maduka</option>
-            <option value="/author/stays">🏨 Hotels &amp; Apartments</option>
-            <option value="/author/restaurants">🍽️ Restaurants &amp; Delivery</option>
-            <option value="/author/halls">🏛️ Event Halls &amp; Walk-in</option>
-        </select>
-        <select onchange="if(this.value) window.location.href=this.value;" style="background:#1a252f; color:#f1c40f; border:1px solid #f1c40f; border-radius:6px; padding:4px 8px; font-weight:bold; font-size:12.5px; cursor:pointer;">
-            <option value="">🎫 Tickets &amp; Travel ▾</option>
-            <option value="/author/buses">🚌 Mabasi &amp; Seat Sync</option>
-            <option value="/author/fun">🎡 Fun, Pools &amp; Kids Park</option>
-            <option value="/author/lipapolepole">🎯 LipaPolepole Goals</option>
+        <select onchange="if(this.value) window.location.href=this.value;" style="background:#16a34a; color:#ffffff; border:1px solid #4ade80; border-radius:6px; padding:5px 10px; font-weight:bold; font-size:12.5px; cursor:pointer;">
+            <option value="">📤 Upload ▾</option>
+            <option value="/author/upload-book">📚 Kitabu (Book)</option>
+            <option value="/author/stays">🏨 Hotel &amp; Apartment</option>
+            <option value="/author/restaurants">🍽️ Restaurant &amp; Delivery</option>
+            <option value="/author/halls">🏛️ Event Hall</option>
+            <option value="/author/buses">🚌 Basi (Bus)</option>
+            <option value="/author/fun">🎡 Fun &amp; Pools</option>
+            <option value="/author/lipapolepole">🎯 LipaPolepole</option>
+            <option value="/author/shops">🛒 Supermarket / Duka</option>
         </select>
         """
+        links += f'<a href="/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💰 Wallet</a>'
         if partner_slug:
             links += f'<a href="/partner/{partner_slug}" style="color: #1abc9c; font-weight: bold; {link_style}">🏪 My Store</a>'
-        links += f'<a href="/logout" style="color: #e74c3c; {link_style}">Logout</a>'       
+        links += f'<a href="/logout" style="color: #e74c3c; {link_style}">Logout</a>'
+    
     elif c:   
         links += f'<a href="/my-library" style="color: #2ecc71; font-weight: bold; {link_style}">My Library</a>'
         links += f'<a href="/payouts" style="color: #f1c40f; font-weight: bold; {link_style}">💸 Affiliate</a>'
@@ -722,6 +722,202 @@ def download_purchased_media(request: Request, purchase_id: int):
 
         return RedirectResponse(url=file_url, status_code=302)
 
+@app.get("/author/upload-book", response_class=HTMLResponse)
+def author_upload_book_page(request: Request, msg: str = "", err: str = ""):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/upload-book", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login?next=/author/upload-book", status_code=303)
+
+        books = session.exec(
+            select(Product)
+            .where(Product.author_id == author.id, Product.category == "Book")
+            .order_by(Product.id.desc())
+        ).all()
+
+        book_rows = ""
+        for b in books:
+            st_val = getattr(b, "status", None) or "Pending Review"
+            st_color = "#16a34a" if st_val == "Approved" else ("#dc2626" if st_val == "Rejected" else "#d97706")
+            cover_img = getattr(b, "cover_image", None) or "https://via.placeholder.com/55x75?text=Book"
+            book_rows += f"""
+            <tr style="border-bottom:1px solid #e2e8f0;">
+                <td style="padding:10px;"><img src="{cover_img}" style="width:46px; height:64px; object-fit:cover; border-radius:5px; border:1px solid #cbd5e1;"></td>
+                <td style="padding:10px;">
+                    <strong>{str(getattr(b, "title", None) or "").replace("<", "&lt;")}</strong><br>
+                    <small style="color:#64748b;">Code: {getattr(b, "product_code", "-")}</small>
+                </td>
+                <td style="padding:10px; font-weight:700; color:#16a34a;">TZS {float(getattr(b, "price", 0) or 0):,.0f}</td>
+                <td style="padding:10px; font-weight:700; color:{st_color};">{st_val}</td>
+            </tr>
+            """
+
+    banner = ""
+    if msg:
+        banner = f'<div style="background:#dcfce7; color:#166534; padding:12px 16px; border-radius:10px; margin-bottom:16px; font-weight:700;">✅ {str(msg).replace("<", "&lt;")}</div>'
+    elif err:
+        banner = f'<div style="background:#fee2e2; color:#991b1b; padding:12px 16px; border-radius:10px; margin-bottom:16px; font-weight:700;">⚠️ {str(err).replace("<", "&lt;")}</div>'
+
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Upload Kitabu — Gophigo</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body style="font-family:'Poppins', Arial, sans-serif; background:#f4f6f9; margin:0; color:#1e293b;">
+    {get_navbar(request)}
+    <div style="max-width:860px; margin:28px auto; padding:0 15px;">
+        {banner}
+        <div style="background:white; padding:24px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-bottom:24px;">
+            <h2 style="margin:0 0 6px; color:#0f172a;">📚 Pakia Kitabu Kipya (eBook / PDF)</h2>
+            <p style="margin:0 0 18px; color:#64748b; font-size:13px;">Jaza taarifa za kitabu, pakia jalada (Cover) na faili la kitabu (PDF) kisha tuma kwa ukaguzi.</p>
+
+            <form action="/author/upload-book" method="POST" enctype="multipart/form-data" style="display:grid; gap:14px;">
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px;">
+                    <div>
+                        <label style="display:block; font-size:12.5px; font-weight:700; margin-bottom:4px;">Jina la Kitabu *</label>
+                        <input type="text" name="title" placeholder="Mfano: The Untouchable Life" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box;">
+                    </div>
+                    <div>
+                        <label style="display:block; font-size:12.5px; font-weight:700; margin-bottom:4px;">Bei ya Kitabu (TZS) *</label>
+                        <input type="number" name="price" placeholder="Mfano: 5000" min="500" step="100" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box;">
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px;">
+                    <div>
+                        <label style="display:block; font-size:12.5px; font-weight:700; margin-bottom:4px;">Jalada la Kitabu (Cover Image) *</label>
+                        <input type="file" name="cover_file" accept="image/*" required style="width:100%; padding:8px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box;">
+                    </div>
+                    <div>
+                        <label style="display:block; font-size:12.5px; font-weight:700; margin-bottom:4px;">Faili la Kitabu (PDF) *</label>
+                        <input type="file" name="book_file" accept=".pdf,application/pdf" required style="width:100%; padding:8px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box;">
+                    </div>
+                </div>
+
+                <div>
+                    <label style="display:block; font-size:12.5px; font-weight:700; margin-bottom:4px;">Maelezo Mafupi ya Kitabu</label>
+                    <textarea name="description" rows="3" placeholder="Elezea ujumbe mkuu wa kitabu chako..." style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box;"></textarea>
+                </div>
+
+                <button type="submit" style="background:#16a34a; color:white; border:none; padding:13px; border-radius:9px; font-weight:800; font-size:15px; cursor:pointer;">
+                    🚀 Pakia &amp; Wasilisha Kitabu
+                </button>
+            </form>
+        </div>
+
+        <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); overflow-x:auto;">
+            <h3 style="margin:0 0 12px; color:#0f172a;">📖 Vitabu Vyako Ulivyopakia</h3>
+            <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
+                <thead>
+                    <tr style="background:#f8fafc; border-bottom:2px solid #e2e8f0;">
+                        <th style="padding:10px;">Jalada</th>
+                        <th style="padding:10px;">Kitabu</th>
+                        <th style="padding:10px;">Bei</th>
+                        <th style="padding:10px;">Hali</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {book_rows or '<tr><td colspan="4" style="padding:16px; text-align:center; color:#64748b;">Bado hujapakia kitabu chochote.</td></tr>'}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {FOOTER}
+</body>
+</html>"""
+
+
+@app.post("/author/upload-book")
+async def author_upload_book_submit(
+    request: Request,
+    title: str = Form(...),
+    price: float = Form(...),
+    description: str = Form(""),
+    cover_file: UploadFile = File(...),
+    book_file: UploadFile = File(...),
+):
+    from urllib.parse import quote
+
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/upload-book", status_code=303)
+
+    clean_title = (title or "").strip()
+    if not clean_title or float(price or 0) <= 0:
+        return RedirectResponse(
+            url=f"/author/upload-book?err={quote('Weka jina la kitabu na bei sahihi.')}",
+            status_code=303,
+        )
+
+    if not cover_file or not cover_file.filename:
+        return RedirectResponse(
+            url=f"/author/upload-book?err={quote('Tafadhali chagua picha ya jalada la kitabu.')}",
+            status_code=303,
+        )
+
+    if not book_file or not book_file.filename:
+        return RedirectResponse(
+            url=f"/author/upload-book?err={quote('Tafadhali chagua faili la PDF la kitabu.')}",
+            status_code=303,
+        )
+
+    try:
+        cover_up = cloudinary.uploader.upload(
+            cover_file.file,
+            folder="gophigo_book_covers",
+            resource_type="image",
+        )
+        cover_url = cover_up.get("secure_url")
+
+        pdf_up = cloudinary.uploader.upload(
+            book_file.file,
+            folder="gophigo_books",
+            resource_type="raw",
+        )
+        pdf_url = pdf_up.get("secure_url")
+    except Exception as up_err:
+        return RedirectResponse(
+            url=f"/author/upload-book?err={quote(f'Imeshindwa kupakia faili: {up_err}')}",
+            status_code=303,
+        )
+
+    if not cover_url or not pdf_url:
+        return RedirectResponse(
+            url=f"/author/upload-book?err={quote('Upakiaji wa jalada au PDF haukukamilika. Jaribu tena.')}",
+            status_code=303,
+        )
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login?next=/author/upload-book", status_code=303)
+
+        prod_code = f"BK-{uuid.uuid4().hex[:6].upper()}"
+        new_book = Product(
+            author_id=author.id,
+            title=clean_title,
+            category="Book",
+            price=float(price),
+            description=(description or "").strip() or None,
+            cover_image=cover_url,
+            file_url=pdf_url,
+            product_code=prod_code,
+            status="Pending Review",
+        )
+        session.add(new_book)
+        session.commit()
+
+    return RedirectResponse(
+        url=f"/author/upload-book?msg={quote(f'Kitabu \"{clean_title}\" kimepakiwa na kutumwa kwa ukaguzi!')}",
+        status_code=303,
+    )
 
 @app.post("/review/{purchase_id}")
 def process_review(request: Request, purchase_id: int, rating: int = Form(...), comment: str = Form(...)):
