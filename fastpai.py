@@ -323,7 +323,7 @@ def get_navbar(request: Request) -> str:
     links = ""
     partner_slug = ""
 
-   if a:
+    if a:
         with Session(engine) as s_nav:
             author = s_nav.exec(select(Author).where(Author.email == a)).first()
             if author:
@@ -347,7 +347,6 @@ def get_navbar(request: Request) -> str:
         if partner_slug:
             links += f'<a href="/partner/{partner_slug}" style="color: #1abc9c; font-weight: bold; {link_style}">🏪 My Store</a>'
         links += f'<a href="/logout" style="color: #e74c3c; {link_style}">Logout</a>'
-    
     elif c:   
         links += f'<a href="/my-library" style="color: #2ecc71; font-weight: bold; {link_style}">My Library</a>'
         links += f'<a href="/payouts" style="color: #f1c40f; font-weight: bold; {link_style}">💸 Affiliate</a>'
