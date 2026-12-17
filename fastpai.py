@@ -5,7 +5,7 @@ from io import BytesIO
 import json  
 import os                 
 import random                          
-from typing import Optional             
+from typing import Optional              
 import uuid        
 import cloudinary 
 import cloudinary.uploader
@@ -7158,6 +7158,48 @@ def author_shops_page(request: Request, msg: str = "", err: str = "", period: st
                 or getattr(sh, "location", None)
                 or "-"
             ).replace("<", "&lt;").replace(">", "&gt;")
+
+            raw_status = (getattr(sh, "status", None) or getattr(sh, "approval_status", None) or "Draft").strip()
+            st_lower = raw_status.lower()
+            if st_lower in ("approved", "active"):
+                status_label = "Approved"
+                status_color = "#16a34a"
+                status_bg = "#dcfce7"
+            elif "pending" in st_lower:
+                status_label = "Pending Admin Approval"
+                status_color = "#b45309"
+                status_bg = "#fef3c7"
+            else:
+                status_label = "Draft"
+                status_color = "#334155"
+                status_bg = "#e2e8f0"
+
+            photo_count = len(_parse_shop_gallery(sh)) if "_parse_shop_gallery" in globals() else 0
+            try:
+                items_count = len(session.exec(select(ShopItem).where(ShopItem.product_id == sh_id)).all())
+            except Exception:
+                items_count = 0
+
+            shop_rows_html.append(
+                f"""
+                <div style="border:1px solid #cbd5e1; border-radius:12px; padding:16px; margin-bottom:12px; background:#fff; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                    <div>
+                        <div style="font-size:16.5px; font-weight:700; color:#0f172a;">{sh_title}</div>
+                        <div style="font-size:12.5px; color:#64748b; margin-top:4px;">
+                            📍 {sh_loc} • 🖼️ Picha: <strong>{photo_count}</strong> • 📦 Bidhaa: <strong>{items_count}</strong>
+                        </div>
+                    </div>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                        <a href="/author/shops/edit/{sh_id}" style="background:#2563eb; color:white; padding:8px 13px; border-radius:7px; text-decoration:none; font-size:12.5px; font-weight:700;">✏️ Edit Duka</a>
+                        <a href="/author/shops/manage/{sh_id}" style="background:#0f172a; color:#facc15; padding:8px 13px; border-radius:7px; text-decoration:none; font-size:12.5px; font-weight:700;">📦 Bidhaa, Bei &amp; Stock</a>
+                        <span style="background:{status_bg}; color:{status_color}; padding:7px 12px; border-radius:999px; font-size:12px; font-weight:800; border:1px solid {status_color};">
+                            {status_label}
+                        </span>
+                    </div>
+                </div>
+                """
+            )
+
         shop_ids = [int(s.id) for s in shops if getattr(s, "id", None) is not None]
         shop_title_map = {int(s.id): (getattr(s, "title", None) or "Shop") for s in shops if getattr(s, "id", None) is not None}
         low_stock_items: list[dict] = []
@@ -7196,237 +7238,9 @@ def author_shops_page(request: Request, msg: str = "", err: str = "", period: st
             slow_moving_names=slow_moving_names,
         )
 
-        raw_status = (getattr(sh, "status", None) or getattr(sh, "approval_status", None) or "Draft").strip()
-        st_lower = raw_status.lower()
-        if st_lower in ("approved", "active"):
-            status_label = "Approved"
-            status_color = "#16a34a"
-            status_bg = "#dcfce7"
-        elif "pending" in st_lower:
-            status_label = "Pending Admin Approval" 
-            status_color = "#b45309"
-            status_bg = "#fef3c7"
-        else:
-            status_label = "Draft"
-            status_color = "#334155"
-            status_bg = "#e2e8f0"
-
-            photo_count = len(_parse_shop_gallery(sh)) if "_parse_shop_gallery" in globals() else 0
-
-            try:
-                items_count = len(session.exec(select(ShopItem).where(ShopItem.product_id == sh_id)).all())
-            except Exception:
-                items_count = 0
-
-            shop_rows_html.append(
-                f"""
-                <div style="border:1px solid #cbd5e1; border-radius:12px; padding:16px; margin-bottom:12px; background:#fff; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-                    <div>
-                        <div style="font-size:16.5px; font-weight:700; color:#0f172a;">{sh_title}</div>
-                        <div style="font-size:12.5px; color:#64748b; margin-top:4px;">
-                            📍 {sh_loc} • 🖼️ Picha: <strong>{photo_count}</strong> • 📦 Bidhaa: <strong>{items_count}</strong>
-                        </div>
-                    </div>
-                    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-                        <a href="/author/shops/edit/{sh_id}" style="background:#2563eb; color:white; padding:8px 13px; border-radius:7px; text-decoration:none; font-size:12.5px; font-weight:700;">✏️ Edit Duka</a>
-                        <a href="/author/shops/manage/{sh_id}" style="background:#0f172a; color:#facc15; padding:8px 13px; border-radius:7px; text-decoration:none; font-size:12.5px; font-weight:700;">📦 Bidhaa, Bei &amp; Stock</a>
-                        <span style="background:{status_bg}; color:{status_color}; padding:7px 12px; border-radius:999px; font-size:12px; font-weight:800; border:1px solid {status_color};">
-                            {status_label}
-                        </span>
-                    </div>
-                </div>
-                """
-            )
-
         saved_phone = (getattr(author, "payout_account", None) or getattr(author, "phone_number", None) or "").replace('"', "&quot;")
         saved_name = (getattr(author, "payout_account_name", None) or getattr(author, "fullname", None) or "").replace('"', "&quot;")
 
-    region_options = "".join(
-        f'<option value="{reg}" {"selected" if reg == "Dar es Salaam" else ""}>{reg}</option>'
-        for reg in sorted(TZ_REGIONS_DISTRICTS.keys())
-    )
-    default_districts = "".join(
-        f'<option value="{d}">{d}</option>'
-        for d in TZ_REGIONS_DISTRICTS.get("Dar es Salaam", [])
-    )
-    regions_json = json.dumps(TZ_REGIONS_DISTRICTS)
-
-    banner = ""
-    if msg:
-        banner = f'<div style="background:#dcfce7; color:#166534; padding:12px 16px; border-radius:10px; margin-bottom:16px; font-weight:700;">✅ {msg}</div>'
-    elif err:
-        banner = f'<div style="background:#fee2e2; color:#991b1b; padding:12px 16px; border-radius:10px; margin-bottom:16px; font-weight:700;">⚠️ {err}</div>'
-
-    list_block = (
-        "".join(shop_rows_html)
-        if shop_rows_html
-        else '<p style="color:#64748b; background:white; padding:18px; border-radius:10px; border:1px solid #e2e8f0;">Bado hujasajili duka au supermarket yoyote. Tumia fomu iliyo hapo juu kuanza.</p>'
-    )
-
-    html = f"""<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Supermarkets &amp; Maduka — Gophigo</title>
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
-</head>
-<body style="font-family:'Poppins', Arial, sans-serif; background:#f4f6f9; margin:0; color:#1e293b;">
-    {nav_html}
-    <div style="max-width:980px; margin:28px auto; padding:0 15px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
-            <h2 style="margin:0; color:#0f172a;">🛒 Supermarkets &amp; Maduka</h2>
-            <a href="/author/menu" style="background:#0f172a; color:white; padding:9px 15px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:700;">⬅️ Menu Kuu ya Huduma</a>
-        </div>
-
-        {banner}
-
-        <div style="background:white; padding:24px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-bottom:26px;">
-            <h3 style="margin:0 0 6px; color:#0f172a;">➕ Sajili Duka au Supermarket Mpya</h3>
-            <p style="color:#64748b; font-size:13px; margin:0 0 16px;">Jaza fomu hii kuanza duka lako (linaanza kama <strong>Draft</strong> na unaweza kuongeza bidhaa, bei, stock na picha kabla ya kutuma kwa Admin).</p>
-
-            <form action="/author/shops/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:10px;">
-                <input type="text" name="title" placeholder="Jina la Duka / Supermarket" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
-                <select name="region" id="shopRegSelect" onchange="updateShopDistricts()" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
-                    {region_options}
-                </select>
-                <select name="district" id="shopDistSelect" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
-                    {default_districts}
-                </select>
-                <input type="text" name="street_landmark" placeholder="Mtaa / Kata (mfano: Mjimwema)" style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
-                <input type="tel" name="contact_phone" value="{saved_phone}" placeholder="Simu ya Duka (07...)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
-
-                <div style="grid-column:1 / -1; background:#eef9f1; padding:12px; border-radius:8px; border:1px solid #b7e4c7; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-                    <div>
-                        <strong style="font-size:13px; color:#1b4332;">📍 GPS ya Duka (Hiari kwa kupima umbali wa delivery):</strong>
-                        <div id="shopGpsText" style="font-size:12px; color:#2d6a4f;">Bonyeza kitufe kupima GPS ya duka</div>
-                    </div>
-                    <input type="hidden" name="latitude" id="shopLatInp">
-                    <input type="hidden" name="longitude" id="shopLngInp">
-                    <button type="button" onclick="getShopGps()" style="background:#2d6a4f; color:white; border:none; padding:8px 14px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">📍 Pima GPS</button>
-                </div>
-
-                <div style="grid-column:1 / -1; background:#f8fafc; padding:12px; border-radius:8px; border:1px solid #e2e8f0;">
-                    <strong style="font-size:13px; color:#0f172a; display:block; margin-bottom:8px;">💳 Taarifa za Kupokea Malipo:</strong>
-                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:10px;">
-                        <select name="payout_method" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
-                            <option value="Lipa Namba - M-Pesa">Lipa Namba - M-Pesa</option>
-                            <option value="Lipa Namba - Mixx by Yas">Lipa Namba - Mixx by Yas</option>
-                            <option value="Lipa Namba - Airtel Money">Lipa Namba - Airtel Money</option>
-                            <option value="Lipa Namba - Benki (TANQR)">Lipa Namba - Benki (TANQR)</option>
-                            <option value="Simu - M-Pesa">Simu - M-Pesa</option>
-                            <option value="Benki - CRDB">Benki - CRDB</option>
-                            <option value="Benki - NMB">Benki - NMB</option>
-                        </select>
-                        <input type="text" name="payout_account" value="{saved_phone}" placeholder="Lipa Namba / Simu / Akaunti" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
-                        <input type="text" name="payout_account_name" value="{saved_name}" placeholder="Jina la Mpokeaji" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
-                    </div>
-                </div>
-
-                <div style="grid-column:1 / -1; background:#f0fdf4; padding:14px; border-radius:8px; border:1.5px dashed #16a34a;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-                        <label style="font-size:13px; font-weight:700; color:#14532d;">📸 Picha za Duka / Supermarket (Angalau 3):</label>
-                        <span id="newShopPhotoBadge" style="background:#dc2626; color:white; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:700;">Picha: 0 (Zinahitajika 3+)</span>
-                    </div>
-                    <input type="file" id="newShopHiddenPhotos" name="photos" accept="image/*" multiple style="display:none;">
-                    <input type="file" id="newShopPicker" accept="image/*" multiple style="display:none;">
-                    <button type="button" onclick="document.getElementById('newShopPicker').click()" style="background:#16a34a; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">+ Chagua Picha za Duka (3+)</button>
-                    <div id="newShopPreview" style="display:flex; flex-wrap:wrap; gap:10px; margin-top:10px;"></div>
-                </div>
-
-                <div style="grid-column:1 / -1; background:#fffbeb; border:1.5px solid #f59e0b; padding:12px 14px; border-radius:8px; display:flex; align-items:flex-start; gap:10px;">
-                    <input type="checkbox" id="acceptShopTerms" name="accept_terms" value="yes" required style="margin-top:3px; width:18px; height:18px; cursor:pointer;">
-                    <label for="acceptShopTerms" style="font-size:12.5px; color:#78350f; line-height:1.5; cursor:pointer;">
-                        <strong>Vigezo na Masharti:</strong> Ninathibitisha kuwa taarifa, bei, na picha za duka ni sahihi na nitawajibika kikamilifu kwa oda za wateja.
-                    </label>
-                </div>
-
-                <button type="submit" style="grid-column:1 / -1; background:#16a34a; color:white; border:none; padding:13px; border-radius:8px; font-weight:800; font-size:15px; cursor:pointer;">
-                    💾 Hifadhi Duka (Draft) &amp; Endelea Kwenye Bidhaa ➔
-                </button>
-            </form>
-        </div>
-
-        <h3 style="margin:0 0 12px; color:#0f172a;">📋 Orodha ya Supermarkets &amp; Maduka Yako</h3>
-        {list_block}
-    </div>
-
-    <script>
-    const SHOP_TZ_MAP = {regions_json};
-    function updateShopDistricts() {{
-        const reg = document.getElementById('shopRegSelect').value;
-        const distSel = document.getElementById('shopDistSelect');
-        distSel.innerHTML = '';
-        (SHOP_TZ_MAP[reg] || []).forEach(d => {{
-            const opt = document.createElement('option');
-            opt.value = d;
-            opt.textContent = d;
-            distSel.appendChild(opt);
-        }});
-    }}
-
-    function getShopGps() {{
-        const st = document.getElementById('shopGpsText');
-        if (!navigator.geolocation) {{
-            st.textContent = 'Kivinjari hakina GPS.';
-            return;
-        }}
-        st.textContent = 'Inatafuta GPS...';
-        navigator.geolocation.getCurrentPosition(pos => {{
-            document.getElementById('shopLatInp').value = pos.coords.latitude.toFixed(6);
-            document.getElementById('shopLngInp').value = pos.coords.longitude.toFixed(6);
-            st.textContent = '✅ GPS Imepatikana: ' + pos.coords.latitude.toFixed(5) + ', ' + pos.coords.longitude.toFixed(5);
-        }}, () => {{
-            st.textContent = '⚠️ Ruhusu Location ili kupata GPS.';
-        }});
-    }}
-
-    (function() {{
-        const picker = document.getElementById('newShopPicker');
-        const hiddenInp = document.getElementById('newShopHiddenPhotos');
-        const grid = document.getElementById('newShopPreview');
-        const badge = document.getElementById('newShopPhotoBadge');
-        let filesList = [];
-
-        function renderPreviews() {{
-            const dt = new DataTransfer();
-            filesList.forEach(f => dt.items.add(f));
-            hiddenInp.files = dt.files;
-
-            if (filesList.length >= 3) {{
-                badge.style.background = '#16a34a';
-                badge.textContent = '✅ Picha: ' + filesList.length + ' (Tayari!)';
-            }} else {{
-                badge.style.background = '#dc2626';
-                badge.textContent = 'Picha: ' + filesList.length + ' (Zinahitajika 3+)';
-            }}
-
-            grid.innerHTML = '';
-            filesList.forEach((file, idx) => {{
-                const box = document.createElement('div');
-                box.style.cssText = 'position:relative; width:82px; height:82px; border-radius:8px; overflow:hidden; border:1px solid #cbd5e1;';
-                box.innerHTML = '<img src="' + URL.createObjectURL(file) + '" style="width:100%; height:100%; object-fit:cover;"><button type="button" style="position:absolute; top:2px; right:2px; background:#dc2626; color:white; border:none; width:19px; height:19px; border-radius:50%; cursor:pointer; font-size:11px;">✕</button>';
-                box.querySelector('button').onclick = () => {{
-                    filesList.splice(idx, 1);
-                    renderPreviews();
-                }};
-                grid.appendChild(box);
-            }});
-        }}
-
-        picker.addEventListener('change', () => {{
-            Array.from(picker.files).forEach(f => {{
-                if (filesList.length < 8) filesList.push(f);
-            }});
-            picker.value = '';
-            renderPreviews();
-        }});
-    }})();
-    </script>
-    {footer_html}
-</body>
-</html>"""
-    return HTMLResponse(content=html, status_code=200)        
 @app.post("/author/shops/update-item/{item_id}")
 def author_update_shop_item(
     request: Request,
