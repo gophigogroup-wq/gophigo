@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO  
 import json    
-import os                  
+import os                   
 import random                            
 from typing import Optional              
 import uuid          
@@ -331,16 +331,14 @@ def get_navbar(request: Request) -> str:
 
         links += f'<a href="/author/dashboard" style="color: #3498db; font-weight: bold; {link_style}">Dashboard</a>'
         links += f"""
-        <select onchange="if(this.value) window.location.href=this.value;" style="background:#16a34a; color:#ffffff; border:1px solid #4ade80; border-radius:6px; padding:5px 10px; font-weight:bold; font-size:12.5px; cursor:pointer;">
-            <option value="">📤 Upload ▾</option>
-            <option value="/author/upload-book">📚 Kitabu (Book)</option>
-            <option value="/author/stays">🏨 Hotel &amp; Apartment</option>
-            <option value="/author/restaurants">🍽️ Restaurant &amp; Delivery</option>
-            <option value="/author/halls">🏛️ Event Hall</option>
-            <option value="/author/buses">🚌 Basi (Bus)</option>
-            <option value="/author/fun">🎡 Fun &amp; Pools</option>
-            <option value="/author/lipapolepole">🎯 LipaPolepole</option>
-            <option value="/author/shops">🛒 Supermarket / Duka</option>
+        <select onchange="if(this.value) window.location.href=this.value;" style="background:#1a252f; color:#f1c40f; border:1px solid #f1c40f; border-radius:6px; padding:4px 8px; font-weight:bold; font-size:12.5px; cursor:pointer;">
+            <option value="">🏢 Approve Services ▾</option>
+            <option value="/admin/books">📚 Books (Vitabu)</option>
+            <option value="/admin/stays">🏨 Hotels &amp; Apartments</option>
+            <option value="/admin/restaurants">🍽️ Restaurants</option>
+            <option value="/admin/venues">🏛️ Halls, Fun &amp; Buses</option>
+            <option value="/admin/shops">🛒 Supermarkets &amp; Maduka</option>
+            <option value="/admin/lipapolepole">🎯 LipaPolepole</option>
         </select>
         """
         links += f'<a href="/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💰 Wallet</a>'
@@ -2891,6 +2889,129 @@ def view_lipapolepole_plan(request: Request, plan_code: str, pay: float = 0):
         </body>
         </html>
         """
+@app.get("/admin/books", response_class=HTMLResponse)
+def admin_manage_books(request: Request, msg: str = "", err: str = ""):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+
+    with Session(engine) as session:
+        books = session.exec(
+            select(Product)
+            .where(Product.category == "Book")
+            .order_by(Product.id.desc())
+        ).all()
+
+        rows = ""
+        for b in books:
+            author = session.get(Author, b.author_id) if b.author_id else None
+            author_name = (author.fullname if (author and author.fullname) else (author.email if author else "Unknown")).replace("<", "&lt;")
+            cover = getattr(b, "cover_image", None) or "https://via.placeholder.com/50x70?text=Book"
+            title_txt = str(getattr(b, "title", None) or "Untitled").replace("<", "&lt;")
+            code_txt = str(getattr(b, "product_code", None) or "-").replace("<", "&lt;")
+            pdf_link = f'<a href="{b.file_url}" target="_blank" style="color:#2563eb; font-size:12px; font-weight:bold;">📄 Fungua PDF</a>' if getattr(b, "file_url", None) else '<span style="color:#94a3b8; font-size:12px;">Hakuna PDF</span>'
+
+            st_val = getattr(b, "status", None) or "Pending Review"
+            st_color = "#16a34a" if st_val == "Approved" else ("#dc2626" if st_val == "Rejected" else "#d97706")
+
+            rows += f"""
+            <tr style="border-bottom:1px solid #e2e8f0;">
+                <td style="padding:10px; vertical-align:top;">
+                    <img src="{cover}" style="width:48px; height:68px; object-fit:cover; border-radius:6px; border:1px solid #cbd5e1;">
+                </td>
+                <td style="padding:10px; vertical-align:top;">
+                    <strong style="font-size:15px; color:#0f172a;">{title_txt}</strong><br>
+                    <small style="color:#64748b;">Mwandishi: {author_name} • Code: {code_txt}</small><br>
+                    <div style="margin-top:4px;">{pdf_link}</div>
+                </td>
+                <td style="padding:10px; vertical-align:top; font-weight:700; color:#16a34a;">
+                    TZS {float(getattr(b, "price", 0) or 0):,.0f}
+                </td>
+                <td style="padding:10px; vertical-align:top;">
+                    <div style="color:{st_color}; font-weight:800; margin-bottom:6px;">{st_val}</div>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <form method="post" action="/admin/books/approve/{b.id}" style="margin:0;">
+                            <button type="submit" style="background:#16a34a; color:#fff; border:none; padding:6px 11px; border-radius:6px; cursor:pointer; font-size:12px; font-weight:700;">✓ Approve</button>
+                        </form>
+                        <form method="post" action="/admin/books/reject/{b.id}" style="margin:0;">
+                            <button type="submit" style="background:#dc2626; color:#fff; border:none; padding:6px 11px; border-radius:6px; cursor:pointer; font-size:12px; font-weight:700;">✕ Reject</button>
+                        </form>
+                    </div>
+                </td>
+            </tr>
+            """
+
+        if not rows:
+            rows = '<tr><td colspan="4" style="padding:20px; text-align:center; color:#64748b;">Hakuna vitabu vilivyopakiwa bado.</td></tr>'
+
+    banner = ""
+    if msg:
+        banner = f'<div style="background:#dcfce7; color:#166534; padding:10px 14px; border-radius:8px; margin-bottom:14px; font-weight:700;">✅ {str(msg).replace("<", "&lt;")}</div>'
+    elif err:
+        banner = f'<div style="background:#fee2e2; color:#991b1b; padding:10px 14px; border-radius:8px; margin-bottom:14px; font-weight:700;">⚠️ {str(err).replace("<", "&lt;")}</div>'
+
+    return HTMLResponse(f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin — Simamia Vitabu (Books)</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body style="font-family:'Poppins', Arial, sans-serif; background:#f1f5f9; margin:0; color:#0f172a;">
+    {get_navbar(request)}
+    <div style="max-width:1020px; margin:26px auto; padding:0 15px;">
+        <div style="background:#fff; padding:22px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,.06); overflow-x:auto;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
+                <h2 style="margin:0;">📚 Simamia &amp; Approve Vitabu (Books)</h2>
+                <a href="/admin" style="text-decoration:none; background:#1e293b; color:#fff; padding:7px 12px; border-radius:6px; font-size:13px; font-weight:700;">Admin Home</a>
+            </div>
+            {banner}
+            <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
+                <thead>
+                    <tr style="background:#f8fafc; border-bottom:2px solid #e2e8f0;">
+                        <th style="padding:10px;">Jalada</th>
+                        <th style="padding:10px;">Kitabu &amp; Mwandishi</th>
+                        <th style="padding:10px;">Bei</th>
+                        <th style="padding:10px;">Hali &amp; Hatua</th>
+                    </tr>
+                </thead>
+                <tbody>{rows}</tbody>
+            </table>
+        </div>
+    </div>
+    {FOOTER}
+</body>
+</html>""")
+
+
+@app.post("/admin/books/approve/{product_id}")
+def admin_approve_book(request: Request, product_id: int):
+    from urllib.parse import quote
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+    with Session(engine) as session:
+        b = session.get(Product, product_id)
+        if b and b.category == "Book":
+            b.status = "Approved"
+            session.add(b)
+            session.commit()
+            return RedirectResponse(url=f"/admin/books?msg={quote(f'Kitabu \"{b.title}\" kimeidhinishwa!')}", status_code=303)
+    return RedirectResponse(url="/admin/books", status_code=303)
+
+
+@app.post("/admin/books/reject/{product_id}")
+def admin_reject_book(request: Request, product_id: int):
+    from urllib.parse import quote
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+    with Session(engine) as session:
+        b = session.get(Product, product_id)
+        if b and b.category == "Book":
+            b.status = "Rejected"
+            session.add(b)
+            session.commit()
+            return RedirectResponse(url=f"/admin/books?err={quote(f'Kitabu \"{b.title}\" kimekataliwa.')}", status_code=303)
+    return RedirectResponse(url="/admin/books", status_code=303)
 
 
 @app.get("/admin/lipapolepole", response_class=HTMLResponse)
