@@ -6,7 +6,7 @@ import json
 import os                 
 import random                         
 from typing import Optional             
-import uuid       
+import uuid        
 import cloudinary 
 import cloudinary.uploader
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
@@ -8732,93 +8732,148 @@ async def submit_shop_checkout(request: Request, product_id: int):
 # --- ADMIN: APPROVE SUPERMARKETS & SHOPS ---
 
 @app.get("/admin/shops", response_class=HTMLResponse)
-def admin_manage_shops(request: Request):
+def admin_manage_shops(request: Request, msg: str = "", err: str = ""):
     if not get_signed_cookie(request, "admin_session"):
         return RedirectResponse(url="/admin-login", status_code=303)
 
+    rows = ""
     with Session(engine) as session:
         shops = session.exec(
             select(Product)
             .where(Product.category == "Shop", Product.status != "Draft")
             .order_by(Product.id.desc())
         ).all()
-        rows = ""
+
         for s in shops:
             items = session.exec(select(ShopItem).where(ShopItem.product_id == s.id)).all()
-            pics = json.loads(s.gallery_images or "[]")
+            if not items:
+                shop_fk = getattr(ShopItem, "shop_id", None)
+                if shop_fk is not None:
+                    items = session.exec(select(ShopItem).where(shop_fk == s.id)).all()
+
+            raw_pics = getattr(s, "gallery_images", None) or "[]"
+            try:
+                pics = json.loads(raw_pics) if isinstance(raw_pics, str) else (raw_pics or [])
+            except Exception:
+                pics = []
+
             thumbs = "".join(
-                f'<a href="{u}" target="_blank"><img src="{u}" style="width:48px; height:48px; object-fit:cover; border-radius:6px; border:1px solid #cbd5e1;"></a>'
+                f'<a href="{str(u).replace(chr(34), "&quot;")}" target="_blank">'
+                f'<img src="{str(u).replace(chr(34), "&quot;")}" '
+                f'style="width:48px; height:48px; object-fit:cover; border-radius:6px; border:1px solid #cbd5e1;"></a>'
                 for u in pics
+                if u
             )
 
             if items:
                 item_lines = "".join(
-                    f"<li><strong>{(getattr(it, 'item_name', None) or getattr(it, 'name', None) or 'Bidhaa')}</strong>"
-                    f" — TZS {float(getattr(it, 'price', None) or 0):,.0f}"
-                    f" | Stock: {int(getattr(it, 'stock_qty', None) or getattr(it, 'stock', None) or 0)}</li>"
+                    f'<li style="margin-bottom:4px;">'
+                    f'<strong>{str(getattr(it, "item_name", None) or getattr(it, "name", None) or "Bidhaa").replace("<", "&lt;").replace(">", "&gt;")}</strong>'
+                    f' — Bei: <strong>TZS {float(getattr(it, "price", None) or 0):,.0f}</strong>'
+                    f' | Stock: <strong>{int(getattr(it, "stock_qty", None) or getattr(it, "stock", None) or 0)}</strong>'
+                    f'</li>'
                     for it in items
                 )
                 items_html = (
-                    f"<details open style='margin-top:8px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:8px;'>"
-                    f"<summary style='cursor:pointer; font-size:12.5px; font-weight:700;'>📦 Bidhaa ({len(items)})</summary>"
-                    f"<ul style='margin:6px 0 0 18px; padding:0; font-size:12px;'>{item_lines}</ul>"
-                    f"</details>"
-                )
-            else:
-                items_html = "<div style='margin-top:6px; font-size:12px; color:#b45309;'>⚠️ Hakuna bidhaa zilizopatikana kwa duka hili.</div>"
-                items_html = (
-                    f'<details style="margin-top:8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px;">'
-                    f'<summary style="cursor:pointer; font-size:12.5px; font-weight:700; color:#0f172a;">📦 Angalia Orodha ya Bidhaa ({len(items)})</summary>'
+                    f'<details open style="margin-top:8px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:8px 10px;">'
+                    f'<summary style="cursor:pointer; font-size:12.5px; font-weight:700; color:#0f172a;">'
+                    f'📦 Orodha ya Bidhaa ({len(items)})</summary>'
                     f'<ul style="margin:8px 0 0 18px; padding:0; font-size:12px; color:#334155;">{item_lines}</ul>'
                     f'</details>'
                 )
-             else:
-                 items_html = '<div style="margin-top:6px; font-size:12px; color:#b45309;">⚠️ Hakuna bidhaa zilizoongezwa kwenye duka hili bado.</div>'
+            else:
+                items_html = (
+                    '<div style="margin-top:6px; font-size:12px; color:#b45309;">'
+                    '⚠️ Hakuna bidhaa zilizoongezwa kwenye duka hili bado.</div>'
+                )
 
-            st_color = "#27ae60" if s.status == "Approved" else ("#e74c3c" if s.status == "Rejected" else "#f39c12")
+            st_val = getattr(s, "status", None) or "Pending Review"
+            st_color = (
+                "#27ae60"
+                if st_val == "Approved"
+                else ("#e74c3c" if st_val == "Rejected" else "#f39c12")
+            )
+
+            payout_method = str(getattr(s, "payout_method", None) or "-").replace("<", "&lt;")
+            payout_account = str(getattr(s, "payout_account", None) or "-").replace("<", "&lt;")
+            region_txt = str(getattr(s, "region", None) or "").replace("<", "&lt;")
+            district_txt = str(getattr(s, "district", None) or getattr(s, "location", None) or "").replace("<", "&lt;")
+            title_txt = str(getattr(s, "title", None) or "Duka").replace("<", "&lt;")
+
             rows += f"""
             <tr>
-                <td style="padding:10px; border-bottom:1px solid #eee;">
-                    <strong>{s.title}</strong> ({len(items)} bidhaa)<br>
-                    <small style="color:#64748b;">💳 {s.payout_method}: {s.payout_account}</small>
-                    <div style="display:flex; gap:5px; margin-top:5px;">{thumbs}</div>
+                <td style="padding:10px; border-bottom:1px solid #eee; vertical-align:top;">
+                    <strong>{title_txt}</strong> ({len(items)} bidhaa)<br>
+                    <small style="color:#64748b;">💳 {payout_method}: {payout_account}</small>
+                    <div style="display:flex; gap:5px; margin-top:5px; flex-wrap:wrap;">{thumbs}</div>
                     {items_html}
                 </td>
-                    <strong>{s.title}</strong> ({len(items)} bidhaa)<br>
-                    <small style="color:#64748b;">💳 {s.payout_method}: {s.payout_account} ({s.payout_account_name})</small>
-                    <div style="display:flex; gap:5px; margin-top:5px;">{thumbs}</div>
+                <td style="padding:10px; border-bottom:1px solid #eee; vertical-align:top;">
+                    {region_txt}<br><small style="color:#64748b;">{district_txt}</small>
                 </td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">{s.region}<br><small>{s.district or '-'}</small></td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">
-                    <div style="color:{st_color}; font-weight:bold; margin-bottom:6px;">{s.status}</div>
-                    <div style="display:flex; gap:6px;">
-                        <form action="/admin/shops/approve/{s.id}" method="POST" style="margin:0;"><button type="submit" style="background:#27ae60; color:white; border:none; padding:6px 11px; border-radius:5px; font-weight:bold; cursor:pointer; font-size:12px;">✅ Approve</button></form>
-                        <form action="/admin/shops/reject/{s.id}" method="POST" style="margin:0;"><button type="submit" style="background:#e74c3c; color:white; border:none; padding:6px 11px; border-radius:5px; font-weight:bold; cursor:pointer; font-size:12px;">❌ Reject</button></form>
+                <td style="padding:10px; border-bottom:1px solid #eee; vertical-align:top;">
+                    <div style="color:{st_color}; font-weight:bold; margin-bottom:6px;">{st_val}</div>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <form method="post" action="/admin/shops/approve/{s.id}" style="margin:0;">
+                            <button type="submit" style="background:#27ae60; color:#fff; border:none; padding:6px 10px; border-radius:5px; cursor:pointer; font-size:12px;">✓ Approve</button>
+                        </form>
+                        <form method="post" action="/admin/shops/reject/{s.id}" style="margin:0;">
+                            <button type="submit" style="background:#e74c3c; color:#fff; border:none; padding:6px 10px; border-radius:5px; cursor:pointer; font-size:12px;">✕ Reject</button>
+                        </form>
                     </div>
                 </td>
             </tr>
             """
 
-    return f"""
+        if not rows:
+            rows = """
+            <tr>
+                <td colspan="3" style="padding:16px; text-align:center; color:#64748b;">
+                    Hakuna supermarkets au maduka yaliyotumwa kwa ukaguzi bado.
+                </td>
+            </tr>
+            """
+
+    banner = ""
+    if msg:
+        banner = f'<div style="background:#dcfce7; color:#166534; padding:10px 14px; border-radius:8px; margin-bottom:14px;">{msg.replace("<", "&lt;")}</div>'
+    if err:
+        banner = f'<div style="background:#fee2e2; color:#991b1b; padding:10px 14px; border-radius:8px; margin-bottom:14px;">{err.replace("<", "&lt;")}</div>'
+
+    html = f"""
     <!DOCTYPE html>
     <html>
-    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Admin — Supermarkets &amp; Maduka</title></head>
-    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0;">
-        {get_navbar(request)}
-        <div style="max-width:980px; margin:30px auto; padding:0 15px;">
-            <div style="background:white; padding:22px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
-                <h2 style="margin-top:0;">🛒 Simamia Supermarkets &amp; Maduka</h2>
-                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
-                    <thead><tr style="background:#f8f9fa;"><th style="padding:10px;">Duka &amp; Picha</th><th style="padding:10px;">Mahali</th><th style="padding:10px;">Hatua</th></tr></thead>
-                    <tbody>{rows or '<tr><td colspan="3" style="padding:20px; text-align:center;">Hakuna duka lililosajiliwa bado.</td></tr>'}</tbody>
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Simamia Supermarkets & Maduka</title>
+    </head>
+    <body style="font-family:system-ui,-apple-system,sans-serif; background:#f1f5f9; margin:0; padding:20px;">
+        <div style="max-width:1050px; margin:0 auto; background:#fff; padding:22px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,.06);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
+                <h2 style="margin:0; color:#0f172a;">🛒 Simamia Supermarkets & Maduka</h2>
+                <a href="/admin" style="text-decoration:none; background:#1e293b; color:#fff; padding:7px 12px; border-radius:6px; font-size:13px;">Admin Home</a>
+            </div>
+            {banner}
+            <div style="overflow-x:auto;">
+                <table style="width:100%; border-collapse:collapse;">
+                    <thead>
+                        <tr style="background:#f8fafc; text-align:left; border-bottom:2px solid #e2e8f0;">
+                            <th style="padding:10px;">Duka, Bidhaa & Picha</th>
+                            <th style="padding:10px;">Mahali</th>
+                            <th style="padding:10px;">Hali & Hatua</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {rows}
+                    </tbody>
                 </table>
             </div>
         </div>
-        {FOOTER}
     </body>
     </html>
     """
-                       
+    return HTMLResponse(content=html)                       
 @app.post("/admin/shops/approve/{product_id}")
 def admin_approve_shop(request: Request, product_id: int):
     if not get_signed_cookie(request, "admin_session"):
