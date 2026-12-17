@@ -2,7 +2,7 @@ import asyncio
 import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO  
-import json   
+import json    
 import os                  
 import random                           
 from typing import Optional              
@@ -370,7 +370,8 @@ def get_navbar(request: Request) -> str:
         """
         links += f'<a href="/admin/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Payouts</a>'
         links += f'<a href="/admin/reports" style="color: #3498db; font-weight: bold; {link_style}">📊 Reports</a>'
-        links += f'<a href="/admin-logout" style="color: #95a5a6; {link_style}">Logout</a>'    else:
+        links += f'<a href="/admin-logout" style="color: #95a5a6; {link_style}">Logout</a>'    
+    else:
         links += f'<a href="/author-portal" style="color: white; {link_style}">Author Portal</a>'
         links += f'<a href="/customer-login" style="color: white; {link_style}">Customer Login</a>'
         links += f'<a href="/employee-login" style="color: #f39c12; font-weight: bold; {link_style}">Staff Login</a>'
