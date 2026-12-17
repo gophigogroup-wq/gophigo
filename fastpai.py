@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO  
 import json  
 import os                 
-import random                         
+import random                          
 from typing import Optional             
 import uuid        
 import cloudinary 
@@ -368,6 +368,14 @@ def get_navbar(request: Request) -> str:
             <option value="/admin/venues">🏛️ Halls, Fun &amp; Buses</option>
             <option value="/admin/shops">🛒 Supermarkets &amp; Maduka</option>
             <option value="/admin/lipapolepole">🎯 LipaPolepole</option>
+            <form action="/author/orders/confirm-pin" method="POST" style="display:flex; gap:6px; align-items:center; margin-top:6px;">
+                <input type="hidden" name="reference" value="{o.reference}">
+                <input type="text" name="otp_pin" maxlength="4" pattern="[0-9]{4}" placeholder="PIN (mf. 8673)" required
+                      style="padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; width:110px; font-weight:bold; text-align:center;">
+            <button type="submit" style="background:#27ae60; color:white; border:none; padding:6px 10px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:11.5px;">
+             ✅ Kamilisha Delivery
+            </button>
+            </form>
         </select>
         """
         links += f'<a href="/admin/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Payouts</a>'
@@ -9082,3 +9090,50 @@ def author_services_menu_page(request: Request, period: str = "month", service: 
 </body>
 </html>"""
     return HTMLResponse(content=html, status_code=200)
+@app.post("/author/orders/confirm-pin")
+def author_confirm_delivery_pin(
+    request: Request,
+    reference: str = Form(...),
+    otp_pin: str = Form(...),
+):
+    author_email = get_signed_cookie(request, "author_email")
+    admin_sess = get_signed_cookie(request, "admin_session")
+    if not author_email and not admin_sess:
+        return RedirectResponse(url="/login", status_code=303)
+
+    clean_ref = (reference or "").strip()
+    clean_pin = (otp_pin or "").strip()
+
+    with Session(engine) as session:
+        p = session.exec(select(Purchase).where(Purchase.reference == clean_ref)).first()
+        if not p:
+            return HTMLResponse(
+                "<script>alert('❌ Oda haikupatikana.'); window.history.back();</script>",
+                status_code=404,
+            )
+
+        if author_email and not admin_sess:
+            author = session.exec(select(Author).where(Author.email == author_email)).first()
+            if not author or p.author_id != author.id:
+                return HTMLResponse("<h3>Unauthorized</h3>", status_code=403)
+
+        row = session.execute(
+            text("SELECT delivery_otp FROM purchase WHERE id = :pid"),
+            {"pid": p.id},
+        ).first()
+        saved_otp = ((row[0] if row else "") or "").strip()
+
+        if saved_otp and clean_pin == saved_otp:
+            session.execute(
+                text("UPDATE purchase SET delivery_status = 'delivered', escrow_held = 0 WHERE id = :pid"),
+                {"pid": p.id},
+            )
+            p.status = "paid"
+            session.add(p)
+            session.commit()
+            return RedirectResponse(url="/author/restaurants", status_code=303)
+
+    return HTMLResponse(
+        "<script>alert('❌ PIN uliyoingiza si sahihi! Muulize mteja tarakimu 4 zilizo kwenye skrini yake.'); window.history.back();</script>",
+        status_code=400,
+    )
