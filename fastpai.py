@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO  
 import json  
 import os                 
-import random                        
+import random                         
 from typing import Optional             
 import uuid       
 import cloudinary 
@@ -8784,7 +8784,6 @@ def admin_manage_shops(request: Request):
                     <div style="display:flex; gap:5px; margin-top:5px;">{thumbs}</div>
                     {items_html}
                 </td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">
                     <strong>{s.title}</strong> ({len(items)} bidhaa)<br>
                     <small style="color:#64748b;">💳 {s.payout_method}: {s.payout_account} ({s.payout_account_name})</small>
                     <div style="display:flex; gap:5px; margin-top:5px;">{thumbs}</div>
