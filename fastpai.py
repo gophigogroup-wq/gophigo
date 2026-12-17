@@ -6,7 +6,7 @@ import json
 import os                 
 import random                          
 from typing import Optional              
-import uuid         
+import uuid          
 import cloudinary 
 import cloudinary.uploader
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
@@ -368,14 +368,6 @@ def get_navbar(request: Request) -> str:
             <option value="/admin/venues">🏛️ Halls, Fun &amp; Buses</option>
             <option value="/admin/shops">🛒 Supermarkets &amp; Maduka</option>
             <option value="/admin/lipapolepole">🎯 LipaPolepole</option>
-            <form action="/author/orders/confirm-pin" method="POST" style="display:flex; gap:6px; align-items:center; margin-top:6px;">
-                <input type="hidden" name="reference" value="{o.reference}">
-                <input type="text" name="otp_pin" maxlength="4" pattern="[0-9]{4}" placeholder="PIN (mf. 8673)" required
-                      style="padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; width:110px; font-weight:bold; text-align:center;">
-            <button type="submit" style="background:#27ae60; color:white; border:none; padding:6px 10px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:11.5px;">
-             ✅ Kamilisha Delivery
-            </button>
-            </form>
         </select>
         """
         links += f'<a href="/admin/payouts" style="color: #2ecc71; font-weight: bold; {link_style}">💸 Payouts</a>'
@@ -7159,17 +7151,11 @@ def author_shops_page(request: Request, msg: str = "", err: str = "", period: st
                 raw_status = str(getattr(sh, "status", None) or "Draft").strip()
                 st_lower = raw_status.lower()
                 if st_lower in ("approved", "active"):
-                    status_label = "Approved"
-                    status_color = "#16a34a"
-                    status_bg = "#dcfce7"
+                    status_label, status_color, status_bg = "Approved", "#16a34a", "#dcfce7"
                 elif "pending" in st_lower:
-                    status_label = "Pending Admin Approval"
-                    status_color = "#b45309"
-                    status_bg = "#fef3c7"
+                    status_label, status_color, status_bg = "Pending Admin Approval", "#b45309", "#fef3c7"
                 else:
-                    status_label = "Draft"
-                    status_color = "#334155"
-                    status_bg = "#e2e8f0"
+                    status_label, status_color, status_bg = "Draft", "#334155", "#e2e8f0"
 
                 photo_count = len(_parse_shop_gallery(sh)) if "_parse_shop_gallery" in globals() else 0
                 try:
@@ -7196,6 +7182,94 @@ def author_shops_page(request: Request, msg: str = "", err: str = "", period: st
                     </div>
                     """
                 )
+
+            shop_orders = session.exec(
+                select(Purchase)
+                .where(Purchase.author_id == author.id, Purchase.format_bought == "Shop")
+                .order_by(Purchase.id.desc())
+            ).all()
+
+            shop_order_rows = []
+            for o in shop_orders[:30]:
+                extra = session.execute(
+                    text(
+                        "SELECT fulfillment_type, vehicle_type, delivery_address, order_details, "
+                        "rider_name, rider_phone, delivery_status, delivery_fare FROM purchase WHERE id = :pid"
+                    ),
+                    {"pid": o.id},
+                ).first()
+                f_type = (extra[0] if extra else "Local") or "Local"
+                v_type = (extra[1] if extra else "Bodaboda") or "Bodaboda"
+                addr = (extra[2] if extra else "-") or "-"
+                details = (extra[3] if extra else o.book_title) or o.book_title
+                r_name = extra[4] if extra else None
+                r_phone = extra[5] if extra else None
+                d_status = (extra[6] if extra else "preparing") or "preparing"
+                d_fare = float((extra[7] if extra else 0) or 0)
+
+                adv_amt = round(float(o.partner_share or 0) * 0.25, 0)
+                esc_amt = round(float(o.partner_share or 0) * 0.75, 0)
+
+                if d_status == "delivered":
+                    pin_block = '<div style="color:#16a34a; font-weight:800; font-size:12.5px; margin-top:6px;">✅ Imekamilika (PIN Imethibitishwa)</div>'
+                else:
+                    pin_block = f"""
+                    <form action="/author/orders/confirm-pin" method="POST" style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:8px;">
+                        <input type="hidden" name="reference" value="{o.reference}">
+                        <input type="hidden" name="next_url" value="/author/shops">
+                        <input type="text" name="otp_pin" maxlength="4" pattern="[0-9]{{4}}" placeholder="PIN ya mteja" required
+                               style="padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; width:115px; font-weight:800; text-align:center;">
+                        <button type="submit" style="background:#16a34a; color:white; border:none; padding:6px 11px; border-radius:6px; font-weight:700; cursor:pointer; font-size:12px;">
+                            ✓ Kamilisha Delivery
+                        </button>
+                    </form>
+                    """
+
+                rider_info = (
+                    f'<div style="font-size:12px; color:#334155;">🏍️ <strong>{r_name or v_type}</strong> ({r_phone or "-"})</div>'
+                    if (r_name or r_phone)
+                    else f'<div style="font-size:12px; color:#64748b;">Usafiri: {f_type} • {v_type}</div>'
+                )
+
+                shop_order_rows.append(
+                    f"""
+                    <tr>
+                        <td style="padding:10px; border-bottom:1px solid #e2e8f0; vertical-align:top;">
+                            <strong>#{o.reference}</strong> • <span style="font-size:11.5px; font-weight:700; color:#d97706;">{d_status.upper()}</span><br>
+                            <small style="color:#64748b;">Mahali: {str(addr).replace("<", "&lt;")}</small>
+                            <div style="font-size:12.5px; margin-top:4px; color:#0f172a;">{str(details).replace("<", "&lt;")}</div>
+                        </td>
+                        <td style="padding:10px; border-bottom:1px solid #e2e8f0; vertical-align:top; font-size:12.5px;">
+                            Jumla: <strong>TZS {float(o.amount_paid or 0):,.0f}</strong><br>
+                            Advance (25%): <strong style="color:#16a34a;">TZS {adv_amt:,.0f}</strong><br>
+                            Escrow (75%): <strong>TZS {esc_amt:,.0f}</strong><br>
+                            Nauli: TZS {d_fare:,.0f}
+                        </td>
+                        <td style="padding:10px; border-bottom:1px solid #e2e8f0; vertical-align:top;">
+                            {rider_info}
+                            {pin_block}
+                        </td>
+                    </tr>
+                    """
+                )
+
+            shop_orders_html = f"""
+            <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-top:24px; overflow-x:auto;">
+                <h3 style="margin:0 0 12px; color:#0f172a;">🧾 Oda za Duka / Supermarket &amp; Uthibitisho wa PIN</h3>
+                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
+                    <thead>
+                        <tr style="background:#f8fafc; border-bottom:2px solid #e2e8f0;">
+                            <th style="padding:10px;">Oda &amp; Bidhaa</th>
+                            <th style="padding:10px;">Kiasi &amp; Mgao</th>
+                            <th style="padding:10px;">Thibitisha PIN</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {"".join(shop_order_rows) or '<tr><td colspan="3" style="padding:16px; text-align:center; color:#64748b;">Bado hakuna oda ya duka iliyoingia.</td></tr>'}
+                    </tbody>
+                </table>
+            </div>
+            """
 
             saved_phone = str(getattr(author, "payout_account", None) or getattr(author, "phone_number", None) or "").replace('"', "&quot;")
             saved_name = str(getattr(author, "payout_account_name", None) or getattr(author, "fullname", None) or "").replace('"', "&quot;")
@@ -7308,93 +7382,8 @@ def author_shops_page(request: Request, msg: str = "", err: str = "", period: st
 
         <h3 style="margin:0 0 12px; color:#0f172a;">📋 Orodha ya Supermarkets &amp; Maduka Yako</h3>
         {list_block}
-        shop_orders = session.exec(
-                select(Purchase)
-                .where(Purchase.author_id == author.id, Purchase.format_bought == "Shop")
-                .order_by(Purchase.id.desc())
-            ).all()
 
-            shop_order_rows = []
-            for o in shop_orders[:30]:
-                extra = session.execute(
-                    text(
-                        "SELECT fulfillment_type, vehicle_type, delivery_address, order_details, "
-                        "rider_name, rider_phone, delivery_status, delivery_fare FROM purchase WHERE id = :pid"
-                    ),
-                    {"pid": o.id},
-                ).first()
-                f_type = (extra[0] if extra else "Local") or "Local"
-                v_type = (extra[1] if extra else "Bodaboda") or "Bodaboda"
-                addr = (extra[2] if extra else "-") or "-"
-                details = (extra[3] if extra else o.book_title) or o.book_title
-                r_name = extra[4] if extra else None
-                r_phone = extra[5] if extra else None
-                d_status = (extra[6] if extra else "preparing") or "preparing"
-                d_fare = float((extra[7] if extra else 0) or 0)
-
-                adv_amt = round(float(o.partner_share or 0) * 0.25, 0)
-                esc_amt = round(float(o.partner_share or 0) * 0.75, 0)
-
-                if d_status == "delivered":
-                    pin_block = '<div style="color:#16a34a; font-weight:800; font-size:12.5px; margin-top:6px;">✅ Imekamilika (PIN Imethibitishwa)</div>'
-                else:
-                    pin_block = f"""
-                    <form action="/author/orders/confirm-pin" method="POST" style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:8px;">
-                        <input type="hidden" name="reference" value="{o.reference}">
-                        <input type="hidden" name="next_url" value="/author/shops">
-                        <input type="text" name="otp_pin" maxlength="4" pattern="[0-9]{{4}}" placeholder="PIN ya mteja" required
-                               style="padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; width:115px; font-weight:800; text-align:center;">
-                        <button type="submit" style="background:#16a34a; color:white; border:none; padding:6px 11px; border-radius:6px; font-weight:700; cursor:pointer; font-size:12px;">
-                            ✓ Kamilisha Delivery
-                        </button>
-                    </form>
-                    """
-
-                rider_info = (
-                    f'<div style="font-size:12px; color:#334155;">🏍️ <strong>{r_name or v_type}</strong> ({r_phone or "-"})</div>'
-                    if (r_name or r_phone)
-                    else f'<div style="font-size:12px; color:#64748b;">Usafiri: {f_type} • {v_type}</div>'
-                )
-
-                shop_order_rows.append(
-                    f"""
-                    <tr>
-                        <td style="padding:10px; border-bottom:1px solid #e2e8f0; vertical-align:top;">
-                            <strong>#{o.reference}</strong> • <span style="font-size:11.5px; font-weight:700; color:#d97706;">{d_status.upper()}</span><br>
-                            <small style="color:#64748b;">Mahali: {str(addr).replace("<", "&lt;")}</small>
-                            <div style="font-size:12.5px; margin-top:4px; color:#0f172a;">{str(details).replace("<", "&lt;")}</div>
-                        </td>
-                        <td style="padding:10px; border-bottom:1px solid #e2e8f0; vertical-align:top; font-size:12.5px;">
-                            Jumla: <strong>TZS {float(o.amount_paid or 0):,.0f}</strong><br>
-                            Advance (25%): <strong style="color:#16a34a;">TZS {adv_amt:,.0f}</strong><br>
-                            Escrow (75%): <strong>TZS {esc_amt:,.0f}</strong><br>
-                            Nauli: TZS {d_fare:,.0f}
-                        </td>
-                        <td style="padding:10px; border-bottom:1px solid #e2e8f0; vertical-align:top;">
-                            {rider_info}
-                            {pin_block}
-                        </td>
-                    </tr>
-                    """
-                )
-
-            shop_orders_html = f"""
-            <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-top:24px; overflow-x:auto;">
-                <h3 style="margin:0 0 12px; color:#0f172a;">🧾 Oda za Duka / Supermarket &amp; Uthibitisho wa PIN</h3>
-                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
-                    <thead>
-                        <tr style="background:#f8fafc; border-bottom:2px solid #e2e8f0;">
-                            <th style="padding:10px;">Oda &amp; Bidhaa</th>
-                            <th style="padding:10px;">Kiasi &amp; Mgao</th>
-                            <th style="padding:10px;">Thibitisha PIN</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {"".join(shop_order_rows) or '<tr><td colspan="3" style="padding:16px; text-align:center; color:#64748b;">Bado hakuna oda ya duka iliyoingia.</td></tr>'}
-                    </tbody>
-                </table>
-            </div>
-            """
+        {shop_orders_html}
     </div>
 
     <script>
@@ -7472,82 +7461,13 @@ def author_shops_page(request: Request, msg: str = "", err: str = "", period: st
     {footer_html}
 </body>
 </html>"""
-shop_orders = session.exec(
-                select(Purchase)
-                .where(Purchase.author_id == author.id, Purchase.format_bought == "Shop")
-                .order_by(Purchase.id.desc())
-            ).all()
-
-            shop_order_rows = []
-            for o in shop_orders[:30]:
-                extra = session.execute(
-                    text(
-                        "SELECT fulfillment_type, vehicle_type, delivery_address, order_details, "
-                        "rider_name, rider_phone, delivery_status, delivery_fare FROM purchase WHERE id = :pid"
-                    ),
-                    {"pid": o.id},
-                ).first()
-                f_type = (extra[0] if extra else "Local") or "Local"
-                v_type = (extra[1] if extra else "Bodaboda") or "Bodaboda"
-                addr = (extra[2] if extra else "-") or "-"
-                details = (extra[3] if extra else o.book_title) or o.book_title
-                r_name = extra[4] if extra else None
-                r_phone = extra[5] if extra else None
-                d_status = (extra[6] if extra else "preparing") or "preparing"
-                d_fare = float((extra[7] if extra else 0) or 0)
-
-                adv_amt = round(float(o.partner_share or 0) * 0.25, 0)
-                esc_amt = round(float(o.partner_share or 0) * 0.75, 0)
-
-                if d_status == "delivered":
-                    pin_block = '<div style="color:#16a34a; font-weight:800; font-size:12.5px; margin-top:6px;">✅ Imekamilika (PIN Imethibitishwa)</div>'
-                else:
-                    pin_block = f"""
-                    <form action="/author/orders/confirm-pin" method="POST" style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:8px;">
-                        <input type="hidden" name="reference" value="{o.reference}">
-                        <input type="hidden" name="next_url" value="/author/shops">
-                        <input type="text" name="otp_pin" maxlength="4" pattern="[0-9]{{4}}" placeholder="PIN ya mteja" required
-                               style="padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; width:115px; font-weight:800; text-align:center;">
-                        <button type="submit" style="background:#16a34a; color:white; border:none; padding:6px 11px; border-radius:6px; font-weight:700; cursor:pointer; font-size:12px;">
-                            ✓ Kamilisha Delivery
-                        </button>
-                    </form>
-                    """
-
-                rider_info = (
-                    f'<div style="font-size:12px; color:#334155;">🏍️ <strong>{r_name or v_type}</strong> ({r_phone or "-"})</div>'
-                    if (r_name or r_phone)
-                    else f'<div style="font-size:12px; color:#64748b;">Usafiri: {f_type} • {v_type}</div>'
-                )
-
-                shop_order_rows.append(
-                    f"""
-                    <tr>
-                        <td style="padding:10px; border-bottom:1px solid #e2e8f0; vertical-align:top;">
-                            <strong>#{o.reference}</strong> • <span style="font-size:11.5px; font-weight:700; color:#d97706;">{d_status.upper()}</span><br>
-                            <small style="color:#64748b;">Mahali: {str(addr).replace("<", "&lt;")}</small>
-                            <div style="font-size:12.5px; margin-top:4px; color:#0f172a;">{str(details).replace("<", "&lt;")}</div>
-                        </td>
-                        <td style="padding:10px; border-bottom:1px solid #e2e8f0; vertical-align:top; font-size:12.5px;">
-                            Jumla: <strong>TZS {float(o.amount_paid or 0):,.0f}</strong><br>
-                            Advance (25%): <strong style="color:#16a34a;">TZS {adv_amt:,.0f}</strong><br>
-                            Escrow (75%): <strong>TZS {esc_amt:,.0f}</strong><br>
-                            Nauli: TZS {d_fare:,.0f}
-                        </td>
-                        <td style="padding:10px; border-bottom:1px solid #e2e8f0; vertical-align:top;">
-                            {rider_info}
-                            {pin_block}
-                        </td>
-                    </tr>
-                    """
-                )
-
         return HTMLResponse(content=html, status_code=200)
     except Exception as exc:
         return HTMLResponse(
             content=f"{nav_html}<div style='max-width:720px; margin:30px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'><h3>Hitilafu Kwenye /author/shops</h3><pre>{str(exc).replace('<', '&lt;')}</pre></div>{footer_html}",
             status_code=500,
         )
+
         
 @app.post("/author/shops/update-item/{item_id}")
 def author_update_shop_item(
