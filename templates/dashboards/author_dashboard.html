@@ -49,15 +49,7 @@
         {% if products %}
         <div style="margin-top: 28px; text-align: left; border-top: 1px solid #eee; padding-top: 18px;">
             <h3 style="margin-top:0; color:#2c3e50;">Your Published Listings ({{ products|length }})</h3>
-            {% for item in products %}
-            <div style="display:flex; justify-content:space-between; align-items:center; padding:10px; border:1px solid #e5e7eb; border-radius:6px; margin-bottom:8px; background:#fafafa;">
-                <div>
-                    <strong>{{ item.title if item.title is defined else item.book_title }}</strong>
-                    <div style="font-size:12px; color:#666;">
-                        {{ item.category }} • TZS {{ "{:,.0f}".format(item.price or 0) }} • Status: <strong>{{ item.status }}</strong>
-                    </div>
-                </div>
-                <a href="/item/{{ item.product_code }}" style="color:#2980b9; font-weight:bold; font-size:13px; text-decoration:none;">View</a>
+            {{ listings_table_html | safe }}
             </div>
             {% endfor %}
         </div>
