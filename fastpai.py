@@ -5,7 +5,7 @@ from io import BytesIO
 import json    
 import os                   
 import random                              
-from typing import Optional                
+from typing import Optional                 
 import uuid          
 import cloudinary 
 import cloudinary.uploader
@@ -755,22 +755,47 @@ def author_upload_book_page(request: Request, msg: str = "", err: str = ""):
             st_val = getattr(b, "status", None) or "Pending Review"
             st_color = "#16a34a" if st_val == "Approved" else ("#dc2626" if st_val == "Rejected" else "#d97706")
             cover_img = getattr(b, "cover_image", None) or "https://via.placeholder.com/55x75?text=Book"
-            book_rows += f"""
-            <tr style="border-bottom:1px solid #e2e8f0;">
-                <td style="padding:10px;"><img src="{cover_img}" style="width:46px; height:64px; object-fit:cover; border-radius:5px; border:1px solid #cbd5e1;"></td>
-                <td style="padding:10px;">
-                    <strong>{str(getattr(b, "title", None) or "").replace("<", "&lt;")}</strong><br>
-                    <small style="color:#64748b;">Code: {getattr(b, "product_code", "-")}</small>
-                </td>
-                <td style="padding:10px; font-weight:700; color:#16a34a;">TZS {float(getattr(b, "price", 0) or 0):,.0f}</td>
-                <td style="padding:10px; font-weight:700; color:{st_color};">{st_val}</td>
-            </tr>
-            """
+
             desc_raw = (getattr(b, "description", None) or "").strip()
             desc_html = (
                 f'<div style="font-size:12px; color:#475569; margin-top:4px; line-height:1.45;">{desc_raw.replace("<", "&lt;").replace(">", "&gt;")}</div>'
                 if desc_raw
                 else ""
+            )
+
+            code_txt = str(getattr(b, "product_code", None) or "").strip()
+            link_html = (
+                f'<div style="margin-top:5px;"><a href="/item/{code_txt}" target="_blank" style="color:#2563eb; font-size:12px; font-weight:700; text-decoration:none;">🔗 Fungua Link (/item/{code_txt})</a></div>'
+                if code_txt
+                else '<div style="margin-top:5px;"><small style="color:#94a3b8;">Hakuna code/link bado</small></div>'
+            )
+
+            book_rows += f"""
+            <tr style="border-bottom:1px solid #e2e8f0;">
+                <td style="padding:10px;"><img src="{cover_img}" style="width:46px; height:64px; object-fit:cover; border-radius:5px; border:1px solid #cbd5e1;"></td>
+                <td style="padding:10px;">
+                    <strong>{str(getattr(b, "title", None) or "").replace("<", "&lt;")}</strong><br>
+                    <small style="color:#64748b;">Code: {code_txt or "-"}</small>
+                    {desc_html}
+                    {link_html}
+                </td>
+                <td style="padding:10px; font-weight:700; color:#16a34a;">TZS {float(getattr(b, "price", 0) or 0):,.0f}</td>
+                <td style="padding:10px; font-weight:700; color:{st_color};">{st_val}</td>
+            </tr>
+            """           
+            desc_raw = (getattr(b, "description", None) or "").strip()
+            desc_html = (
+                f'<div style="font-size:12px; color:#475569; margin-top:4px; line-height:1.45;">{desc_raw.replace("<", "&lt;").replace(">", "&gt;")}</div>'
+                if desc_raw
+                else ""
+            )
+            code_txt = str(getattr(b, "product_code", None) or "").strip()
+            link_html = (
+                 f'<div style="margin-top:5px;">'
+                 f'<a href="/item/{code_txt}" target="_blank" style="color:#2563eb; font-size:12px; font-weight:700; text-decoration:none;">🔗 Fungua Link (/item/{code_txt})</a>'
+                 f'</div>'
+                 if code_txt
+                 else '<div style="margin-top:5px;"><small style="color:#94a3b8;">Hakuna code/link bado</small></div>'
             )
 
     banner = ""
