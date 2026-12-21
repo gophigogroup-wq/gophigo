@@ -5,7 +5,7 @@ from io import BytesIO
 import json    
 import os                   
 import random                              
-from typing import Optional               
+from typing import Optional                
 import uuid          
 import cloudinary 
 import cloudinary.uploader
@@ -341,6 +341,7 @@ def get_navbar(request: Request) -> str:
         <select onchange="if(this.value) window.location.href=this.value;" style="background:#16a34a; color:#ffffff; border:1px solid #4ade80; border-radius:6px; padding:5px 10px; font-weight:bold; font-size:12.5px; cursor:pointer;">
             <option value="">📤 Upload ▾</option>
             <option value="/author/showroom">🚗 Showroom / Gari (Car)</option>
+            <option value="/author/hardware">🧱 Hardware Store (Vifaa)</option>
             <option value="/author/upload-book">📚 Kitabu (Book)</option>
             <option value="/author/stays">🏨 Hotel &amp; Apartment</option>
             <option value="/author/restaurants">🍽️ Restaurant &amp; Delivery</option>
@@ -369,6 +370,7 @@ def get_navbar(request: Request) -> str:
         <select onchange="if(this.value) window.location.href=this.value;" style="background:#1a252f; color:#f1c40f; border:1px solid #f1c40f; border-radius:6px; padding:4px 8px; font-weight:bold; font-size:12.5px; cursor:pointer;">
             <option value="">🏢 Approve Services ▾</option>
             <option value="/admin/showroom">🚗 Cars &amp; Showroom</option>
+            <option value="/admin/hardware">🧱 Hardware Stores</option>
             <option value="/admin/books">📚 Books (Vitabu)</option>
             <option value="/admin/stays">🏨 Hotels &amp; Apartments</option>
             <option value="/admin/restaurants">🍽️ Restaurants</option>
@@ -4631,6 +4633,748 @@ def admin_reject_car(request: Request, product_id: int):
             session.commit()
             return RedirectResponse(url=f"/admin/showroom?err={quote(f'Gari \"{c.title}\" limekataliwa.')}", status_code=303)
     return RedirectResponse(url="/admin/showroom", status_code=303)
+
+@app.get("/author/hardware", response_class=HTMLResponse)
+def author_manage_hardware(request: Request, msg: str = "", err: str = ""):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/hardware", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login?next=/author/hardware", status_code=303)
+
+        stores = session.exec(
+            select(Product)
+            .where(Product.author_id == author.id, Product.category == "Hardware")
+            .order_by(Product.id.desc())
+        ).all()
+
+        store_opts = "".join(
+            f'<option value="{s.id}">{str(s.title).replace("<", "&lt;")} ({s.district or s.region or "-"})</option>'
+            for s in stores
+        )
+
+        store_rows = ""
+        for s in stores:
+            hw_items = session.exec(
+                select(ShopItem).where(ShopItem.product_id == s.id).order_by(ShopItem.id.desc())
+            ).all()
+            items_preview = ", ".join(
+                f"{it.item_name} [{it.unit} • Stock:{it.stock_qty} @ TZS {it.price:,.0f}]"
+                for it in hw_items[:5]
+            ) or "Hakuna bidhaa za hardware bado"
+            pics = json.loads(s.gallery_images or "[]") or ([s.cover_image] if s.cover_image else [])
+            st_color = "#16a34a" if s.status == "Approved" else ("#dc2626" if s.status == "Rejected" else "#d97706")
+            store_rows += f"""
+            <tr style="border-bottom:1px solid #e2e8f0;">
+                <td style="padding:10px; vertical-align:top;">
+                    <strong>{str(s.title).replace("<", "&lt;")}</strong><br>
+                    <small style="color:#64748b;">📍 {s.region or '-'} ({s.district or '-'}) • 📸 {len(pics)}</small><br>
+                    <small style="color:#334155;">💳 {s.payout_method or '-'}: <strong>{s.payout_account or '-'}</strong></small>
+                </td>
+                <td style="padding:10px; vertical-align:top; font-size:12.5px; color:#334155;">
+                    <strong>Bidhaa ({len(hw_items)}):</strong><br>{items_preview}
+                </td>
+                <td style="padding:10px; vertical-align:top;">
+                    <span style="color:{st_color}; font-weight:800;">{s.status}</span><br>
+                    <a href="/hardware/{s.id}" target="_blank" style="display:inline-block; margin-top:4px; font-size:12px; color:#2563eb; text-decoration:none; font-weight:700;">👁️ Fungua Duka</a>
+                </td>
+            </tr>
+            """
+
+        add_item_box = ""
+        if stores:
+            add_item_box = f"""
+            <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-bottom:24px; border-top:4px solid #0f172a;">
+                <h3 style="margin:0 0 6px; color:#0f172a;">➕ Ongeza Vifaa / Bidhaa za Hardware</h3>
+                <p style="margin:0 0 14px; color:#64748b; font-size:13px;">Mfano: Saruji (Mfuko), Nondo 12mm (Pcs/Mita), Mabati 28G (Pcs), Rangi (Lita), Mabomba PVC.</p>
+                <form action="/author/hardware/add-item" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:10px;">
+                    <select name="product_id" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">{store_opts}</select>
+                    <input type="text" name="item_name" placeholder="Jina la Kifaa (mfano: Saruji Twiga)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+                    <select name="unit" style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
+                        <option value="Mfuko">Mfuko (Bag)</option>
+                        <option value="Pcs">Pcs / Ubao / Bati</option>
+                        <option value="Mita">Mita (Meter)</option>
+                        <option value="Lita">Lita (Litre)</option>
+                        <option value="Kg">Kg</option>
+                        <option value="Katoni">Katoni / Box</option>
+                    </select>
+                    <input type="text" name="variants" placeholder="Saizi / Rangi (mfano: 42.5N / Nyeupe)" value="Standard" style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+                    <input type="number" name="weight_kg" placeholder="Uzito Kg (mfano: 50)" value="1.0" min="0.1" step="0.1" style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+                    <input type="number" name="price" placeholder="Bei TZS (mfano: 18500)" min="100" step="50" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+                    <input type="number" name="stock_qty" placeholder="Stock (mfano: 100)" value="50" min="1" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+                    <div>
+                        <label style="font-size:11px; color:#64748b; display:block;">Picha ya Kifaa (Hiari):</label>
+                        <input type="file" name="item_photo" accept="image/*" style="width:100%; font-size:12px;">
+                    </div>
+                    <button type="submit" style="grid-column:1 / -1; background:#0f172a; color:#facc15; border:none; padding:12px; border-radius:8px; font-weight:800; font-size:14.5px; cursor:pointer;">
+                        + Hifadhi Kifaa Kwenye Hardware
+                    </button>
+                </form>
+            </div>
+            """
+
+        saved_phone = str(author.payout_account or author.phone_number or "").replace('"', "&quot;")
+        saved_name = str(author.payout_account_name or author.fullname or "").replace('"', "&quot;")
+
+    region_options = "".join(
+        f'<option value="{reg}" {"selected" if reg == "Dar es Salaam" else ""}>{reg}</option>'
+        for reg in sorted(TZ_REGIONS_DISTRICTS.keys())
+    )
+    default_districts = "".join(
+        f'<option value="{d}">{d}</option>'
+        for d in TZ_REGIONS_DISTRICTS.get("Dar es Salaam", [])
+    )
+    regions_json = json.dumps(TZ_REGIONS_DISTRICTS)
+
+    banner = ""
+    if msg:
+        banner = f'<div style="background:#dcfce7; color:#166534; padding:12px 16px; border-radius:10px; margin-bottom:16px; font-weight:700;">✅ {str(msg).replace("<", "&lt;")}</div>'
+    elif err:
+        banner = f'<div style="background:#fee2e2; color:#991b1b; padding:12px 16px; border-radius:10px; margin-bottom:16px; font-weight:700;">⚠️ {str(err).replace("<", "&lt;")}</div>'
+
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Maduka ya Hardware — Gophigo</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body style="font-family:'Poppins', Arial, sans-serif; background:#f4f6f9; margin:0; color:#1e293b;">
+    {get_navbar(request)}
+    <div style="max-width:980px; margin:28px auto; padding:0 15px;">
+        {banner}
+        <div style="background:white; padding:24px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-bottom:24px;">
+            <h2 style="margin:0 0 6px; color:#0f172a;">🧱 Sajili Duka la Hardware (Vifaa vya Ujenzi &amp; Mafundi)</h2>
+            <p style="margin:0 0 16px; color:#64748b; font-size:13px;">Weka taarifa za duka la hardware, Lipa Namba/akaunti yako, na picha angalau 3 za duka/vifaa.</p>
+
+            <form action="/author/hardware/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:10px;">
+                <input type="text" name="title" placeholder="Jina la Hardware (mfano: Gophigo Hardware Kigamboni)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+                <select name="region" id="hwRegSel" onchange="updateHwDists()" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
+                    {region_options}
+                </select>
+                <select name="district" id="hwDistSel" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
+                    {default_districts}
+                </select>
+                <input type="text" name="street_landmark" placeholder="Mtaa / Eneo (mfano: Mjimwema)" style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+                <input type="tel" name="contact_phone" value="{saved_phone}" placeholder="Simu ya Hardware (07...)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+
+                <div style="grid-column:1 / -1; background:#f8fafc; padding:12px; border-radius:8px; border:1px solid #e2e8f0;">
+                    <strong style="font-size:13px; color:#0f172a; display:block; margin-bottom:8px;">💳 Taarifa za Kupokea Malipo:</strong>
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:10px;">
+                        <select name="payout_method" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
+                            <option value="Lipa Namba - M-Pesa">Lipa Namba - M-Pesa</option>
+                            <option value="Lipa Namba - Mixx by Yas">Lipa Namba - Mixx by Yas</option>
+                            <option value="Lipa Namba - Airtel Money">Lipa Namba - Airtel Money</option>
+                            <option value="Lipa Namba - Benki (TANQR)">Lipa Namba - Benki (TANQR)</option>
+                            <option value="Simu - M-Pesa">Simu - M-Pesa</option>
+                            <option value="Benki - CRDB">Benki - CRDB</option>
+                            <option value="Benki - NMB">Benki - NMB</option>
+                        </select>
+                        <input type="text" name="payout_account" value="{saved_phone}" placeholder="Lipa Namba / Simu / Akaunti" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+                        <input type="text" name="payout_account_name" value="{saved_name}" placeholder="Jina la Mpokeaji" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+                    </div>
+                </div>
+
+                <div style="grid-column:1 / -1; background:#fffbeb; padding:14px; border-radius:8px; border:1.5px dashed #d97706;">
+                    <label style="display:block; font-size:13px; font-weight:700; color:#92400e; margin-bottom:6px;">
+                        📸 Picha za Hardware (Chagua Picha Angalau 3):
+                    </label>
+                    <input type="file" name="photos" accept="image/*" multiple required style="width:100%; padding:8px; background:white; border:1px solid #cbd5e1; border-radius:7px; box-sizing:border-box;">
+                </div>
+
+                <button type="submit" style="grid-column:1 / -1; background:#16a34a; color:white; border:none; padding:13px; border-radius:8px; font-weight:800; font-size:15px; cursor:pointer;">
+                    💾 Hifadhi Duka la Hardware
+                </button>
+            </form>
+        </div>
+
+        {add_item_box}
+
+        <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); overflow-x:auto;">
+            <h3 style="margin:0 0 12px; color:#0f172a;">🏗️ Maduka Yako ya Hardware</h3>
+            <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
+                <thead>
+                    <tr style="background:#f8fafc; border-bottom:2px solid #e2e8f0;">
+                        <th style="padding:10px;">Hardware &amp; Malipo</th>
+                        <th style="padding:10px;">Bidhaa Zilizopo</th>
+                        <th style="padding:10px;">Hali</th>
+                    </tr>
+                </thead>
+                <tbody>{store_rows or '<tr><td colspan="3" style="padding:18px; text-align:center; color:#64748b;">Bado hujasajili duka la hardware.</td></tr>'}</tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+    const HW_TZ_DATA = {regions_json};
+    function updateHwDists() {{
+        const reg = document.getElementById('hwRegSel').value;
+        const distSel = document.getElementById('hwDistSel');
+        distSel.innerHTML = '';
+        (HW_TZ_DATA[reg] || []).forEach(d => {{
+            const opt = document.createElement('option');
+            opt.value = d;
+            opt.textContent = d;
+            distSel.appendChild(opt);
+        }});
+    }}
+    </script>
+    {FOOTER}
+</body>
+</html>"""
+
+
+@app.post("/author/hardware/add")
+async def author_add_hardware(
+    request: Request,
+    title: str = Form(...),
+    region: str = Form(...),
+    district: str = Form(""),
+    street_landmark: str = Form(""),
+    contact_phone: str = Form(...),
+    payout_method: str = Form(...),
+    payout_account: str = Form(...),
+    payout_account_name: str = Form(...),
+    photos: list[UploadFile] = File(...),
+):
+    from urllib.parse import quote
+
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/hardware", status_code=303)
+
+    valid_photos = [p for p in photos if p and p.filename]
+    if len(valid_photos) < 3:
+        return RedirectResponse(
+            url=f"/author/hardware?err={quote('Tafadhali pakia picha zisizopungua 3 za duka la hardware.')}",
+            status_code=303,
+        )
+
+    uploaded_urls: list[str] = []
+    for photo in valid_photos[:8]:
+        up = cloudinary.uploader.upload(photo.file, folder="gophigo_hardware", resource_type="image")
+        if up.get("secure_url"):
+            uploaded_urls.append(up["secure_url"])
+
+    if len(uploaded_urls) < 3:
+        return RedirectResponse(
+            url=f"/author/hardware?err={quote('Imeshindwa kupakia angalau picha 3. Jaribu tena.')}",
+            status_code=303,
+        )
+
+    full_district = f"{district.strip()} ({street_landmark.strip()})".strip(" ()") if street_landmark.strip() else district.strip()
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login?next=/author/hardware", status_code=303)
+
+        hw = Product(
+            author_id=author.id,
+            title=title.strip(),
+            ussd_short_name=title.strip()[:14],
+            category="Hardware",
+            price=1000.0,
+            cover_image=uploaded_urls[0],
+            gallery_images=json.dumps(uploaded_urls),
+            region=region.strip(),
+            region_code=region.strip()[:3].upper(),
+            district=full_district,
+            payout_method=payout_method.strip(),
+            payout_account=payout_account.strip(),
+            payout_account_name=payout_account_name.strip().title(),
+            product_code=f"HW-{uuid.uuid4().hex[:6].upper()}",
+            status="Pending Review",
+        )
+        session.add(hw)
+        session.commit()
+        session.refresh(hw)
+
+        session.execute(
+            text("UPDATE product SET contact_phone = :cp WHERE id = :pid"),
+            {"cp": contact_phone.strip() or payout_account.strip(), "pid": hw.id},
+        )
+        session.commit()
+
+    return RedirectResponse(
+        url=f"/author/hardware?msg={quote('Duka la hardware limesajiliwa! Sasa unaweza kuongeza vifaa vya ujenzi hapa chini.')}",
+        status_code=303,
+    )
+
+
+@app.post("/author/hardware/add-item")
+async def author_add_hardware_item(
+    request: Request,
+    product_id: int = Form(...),
+    item_name: str = Form(...),
+    unit: str = Form("Mfuko"),
+    variants: str = Form("Standard"),
+    weight_kg: float = Form(1.0),
+    price: float = Form(...),
+    stock_qty: int = Form(50),
+    item_photo: Optional[UploadFile] = File(None),
+):
+    from urllib.parse import quote
+
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/hardware", status_code=303)
+
+    img_url = None
+    if item_photo and item_photo.filename:
+        try:
+            up = cloudinary.uploader.upload(item_photo.file, folder="gophigo_hardware_items", resource_type="image")
+            img_url = up.get("secure_url")
+        except Exception as e:
+            print("Hardware item photo upload note:", e)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        hw = session.get(Product, product_id)
+        if not author or not hw or hw.author_id != author.id or hw.category != "Hardware":
+            return RedirectResponse(url="/author/hardware", status_code=303)
+
+        p_val = float(price or 0)
+        if p_val <= 0 or not (item_name or "").strip():
+            return RedirectResponse(
+                url=f"/author/hardware?err={quote('Weka jina la kifaa na bei sahihi.')}",
+                status_code=303,
+            )
+
+        session.add(
+            ShopItem(
+                product_id=hw.id,
+                sku=f"HW-{uuid.uuid4().hex[:5].upper()}",
+                item_name=item_name.strip(),
+                category_tag="Hardware",
+                unit=(unit or "Mfuko").strip(),
+                price=p_val,
+                weight_kg=max(0.1, float(weight_kg or 1.0)),
+                variants=(variants or "Standard").strip(),
+                stock_qty=max(1, int(stock_qty or 1)),
+                image_url=img_url,
+            )
+        )
+        if float(hw.price or 0) <= 1000.0 or p_val < float(hw.price or 0):
+            hw.price = p_val
+            session.add(hw)
+        session.commit()
+
+    return RedirectResponse(
+        url=f"/author/hardware?msg={quote(f'Kifaa \"{item_name.strip()}\" kimeongezwa kwenye hardware!')}",
+        status_code=303,
+    )
+
+
+@app.get("/hardware/{product_id}", response_class=HTMLResponse)
+def view_hardware_storefront(request: Request, product_id: int, q: str = ""):
+    with Session(engine) as session:
+        hw = session.get(Product, product_id)
+        if not hw or hw.category != "Hardware":
+            return HTMLResponse(
+                f"{get_navbar(request)}<h2 style='text-align:center; padding:50px;'>Duka la hardware halikupatikana.</h2>{FOOTER}",
+                status_code=404,
+            )
+
+        meta = session.execute(text("SELECT contact_phone FROM product WHERE id = :pid"), {"pid": hw.id}).first()
+        s_phone = (meta[0] if (meta and meta[0]) else hw.payout_account) or ""
+        pics = json.loads(hw.gallery_images or "[]") or ([hw.cover_image] if hw.cover_image else [])
+        gallery_html = "".join(
+            f'<img src="{u}" style="width:100%; height:175px; object-fit:cover; border-radius:10px;">'
+            for u in pics[:4]
+        )
+
+        query = select(ShopItem).where(ShopItem.product_id == hw.id, ShopItem.is_available == True)
+        if q:
+            query = query.where(ShopItem.item_name.contains(q))
+        items = session.exec(query).all()
+
+        item_cards = ""
+        for it in items:
+            max_stk = max(0, int(it.stock_qty or 0))
+            img_box = (
+                f'<img src="{it.image_url}" style="width:100%; height:125px; object-fit:contain; border-radius:8px; margin-bottom:8px; background:#f8fafc;">'
+                if it.image_url
+                else '<div style="width:100%; height:95px; border-radius:8px; margin-bottom:8px; background:#fffbeb; border:1px dashed #f59e0b; display:flex; align-items:center; justify-content:center; font-weight:800; color:#92400e; font-size:13px;">🧱 HARDWARE</div>'
+            )
+            item_cards += f"""
+            <div style="background:white; border:1px solid #e2e8f0; border-radius:12px; padding:12px; display:flex; flex-direction:column; justify-content:space-between;">
+                <div>
+                    {img_box}
+                    <span style="background:#fef3c7; color:#92400e; padding:2px 7px; border-radius:4px; font-size:10.5px; font-weight:800;">{it.unit} • {it.weight_kg} kg • Stock: {max_stk}</span>
+                    <h4 style="margin:6px 0 3px; font-size:14.5px; color:#0f172a;">{str(it.item_name).replace("<", "&lt;")}</h4>
+                    <div style="font-size:11.5px; color:#64748b;">{it.variants or 'Standard'}</div>
+                    <div style="color:#16a34a; font-weight:900; font-size:15px; margin-top:4px;">TZS {float(it.price):,.0f} / {it.unit}</div>
+                </div>
+                <div style="display:flex; align-items:center; justify-content:space-between; margin-top:10px; padding-top:8px; border-top:1px solid #f1f5f9;">
+                    <button type="button" onclick="stepHwQty({it.id}, -1)" style="width:30px; height:30px; border-radius:6px; border:1px solid #cbd5e1; background:#f8fafc; font-weight:900; cursor:pointer;">−</button>
+                    <input type="number" id="hwqty_{it.id}" name="qty_{it.id}" class="hw-qty-inp" data-price="{float(it.price)}" data-weight="{float(it.weight_kg)}" data-name="{str(it.item_name).replace('"', '&quot;')}" data-unit="{it.unit}" value="0" min="0" max="{max_stk}" {"disabled" if max_stk <= 0 else ""} onchange="recalcHwCart()" style="width:48px; text-align:center; border:1px solid #cbd5e1; border-radius:6px; padding:4px; font-weight:800;">
+                    <button type="button" onclick="stepHwQty({it.id}, 1)" style="width:30px; height:30px; border-radius:6px; border:none; background:#16a34a; color:white; font-weight:900; cursor:pointer;">+</button>
+                </div>
+            </div>
+            """
+
+        wa_digits = _normalize_tz_phone(s_phone)
+
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{hw.title} — Gophigo Hardware</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body style="font-family:'Poppins', Arial, sans-serif; background:#f4f6f9; margin:0; color:#1e293b;">
+    {get_navbar(request)}
+    <div style="max-width:980px; margin:25px auto; padding:0 15px;">
+        <div style="background:white; padding:20px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div>
+                    <span style="background:#d97706; color:white; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:800;">🧱 HARDWARE &amp; BUILDING MATERIALS</span>
+                    <h1 style="margin:8px 0 4px; font-size:24px;">{str(hw.title).replace("<", "&lt;")}</h1>
+                    <p style="margin:0; color:#64748b; font-size:13.5px;">📍 {hw.district or ''}, {hw.region or ''}</p>
+                </div>
+                <div style="display:flex; gap:8px;">
+                    <a href="tel:{s_phone}" style="background:#0f172a; color:white; padding:8px 14px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:700;">📞 Piga Hardware</a>
+                    <a href="https://wa.me/{wa_digits}" target="_blank" style="background:#25D366; color:white; padding:8px 14px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:700;">💬 WhatsApp</a>
+                </div>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; margin-top:12px;">{gallery_html}</div>
+        </div>
+
+        <form method="GET" action="/hardware/{hw.id}" style="display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap;">
+            <input type="text" name="q" value="{q}" placeholder="Tafuta saruji, nondo, mabati, rangi..." style="flex:1; min-width:200px; padding:10px; border:1px solid #cbd5e1; border-radius:8px;">
+            <button type="submit" style="background:#0f172a; color:white; border:none; padding:10px 18px; border-radius:8px; font-weight:700; cursor:pointer;">🔍 Tafuta</button>
+        </form>
+
+        <form action="/hardware/{hw.id}/checkout" method="POST">
+            <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(205px, 1fr)); gap:12px; margin-bottom:22px;">
+                {item_cards or '<p style="background:white; padding:20px; border-radius:10px; grid-column:1/-1;">Hakuna vifaa vilivyopatikana.</p>'}
+            </div>
+
+            <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06);">
+                <h3 style="margin-top:0;">🚚 1. Usafirishaji wa Vifaa (Delivery / Pickup)</h3>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:10px; margin-bottom:14px;">
+                    <select id="hwVehSel" name="vehicle_type" onchange="recalcHwCart()" style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
+                        <option value="Bodaboda">🏍️ Bodaboda (Vifaa vidogo)</option>
+                        <option value="Bajaji">🛺 Bajaji (Mizigo ya wastani)</option>
+                        <option value="Kirikuu / Van">🚐 Kirikuu / Canter (Saruji, Nondo, Mabati)</option>
+                        <option value="Pickup">🏪 Kuchukua Mwenyewe (Pickup — Bure)</option>
+                    </select>
+                    <input type="text" name="delivery_address" placeholder="Site / Mtaa / Eneo la Kupokelea" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+                </div>
+
+                <div style="background:#f0fdf4; border:2px solid #16a34a; padding:16px; border-radius:12px; margin-bottom:16px;">
+                    <div style="font-size:12px; font-weight:800; color:#166534;">🛒 KIKAPU CHA VIFAA (<span id="hwKgTxt">0.0 kg</span>)</div>
+                    <div id="hwCartLines" style="font-size:13px; color:#334155; margin:6px 0;">Bado hujachagua kifaa chochote.</div>
+                    <div style="display:flex; justify-content:space-between; font-size:13.5px; border-top:1px dashed #86efac; padding-top:8px;">
+                        <span>Vifaa: <strong id="hwSubTxt">TZS 0</strong></span>
+                        <span>Usafiri: <strong id="hwShipTxt">TZS 2,500</strong></span>
+                    </div>
+                    <div style="font-size:20px; font-weight:900; color:#15803d; text-align:right; margin-top:6px;">JUMLA KUU: <span id="hwGrandTxt">TZS 2,500</span></div>
+                </div>
+
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; margin-bottom:14px;">
+                    <input type="text" name="customer_name" placeholder="Jina Lako Kamili" required style="padding:11px; border:1px solid #cbd5e1; border-radius:8px;">
+                    <input type="tel" name="phone_number" placeholder="Namba ya Simu ya Malipo (07...)" required style="padding:11px; border:1px solid #cbd5e1; border-radius:8px;">
+                </div>
+
+                <button type="submit" id="hwPayBtn" style="width:100%; background:#16a34a; color:white; border:none; padding:14px; border-radius:10px; font-weight:900; font-size:15.5px; cursor:pointer;">
+                    📲 Lipia &amp; Weka Oda ya Hardware
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <script>
+    function stepHwQty(id, delta) {{
+        const inp = document.getElementById('hwqty_' + id);
+        if (!inp || inp.disabled) return;
+        const cur = parseInt(inp.value || '0', 10);
+        const mx = parseInt(inp.getAttribute('max') || '999', 10);
+        inp.value = Math.max(0, Math.min(mx, cur + delta));
+        recalcHwCart();
+    }}
+
+    function recalcHwCart() {{
+        let sub = 0, kg = 0, lines = [];
+        document.querySelectorAll('.hw-qty-inp').forEach(inp => {{
+            const q = parseInt(inp.value || '0', 10);
+            if (q > 0) {{
+                const pr = parseFloat(inp.getAttribute('data-price') || '0');
+                const wt = parseFloat(inp.getAttribute('data-weight') || '1.0');
+                const nm = inp.getAttribute('data-name') || '';
+                const un = inp.getAttribute('data-unit') || '';
+                sub += q * pr;
+                kg += q * wt;
+                lines.push('• <strong>' + nm + '</strong> x' + q + ' ' + un + ' = TZS ' + (q * pr).toLocaleString());
+            }}
+        }});
+
+        const v = document.getElementById('hwVehSel').value;
+        let ship = 0;
+        if (v === 'Bodaboda') ship = 2500;
+        else if (v === 'Bajaji') ship = 5000;
+        else if (v === 'Kirikuu / Van') ship = 15000;
+        else ship = 0;
+
+        const grand = sub + ship;
+        document.getElementById('hwKgTxt').textContent = kg.toFixed(1) + ' kg';
+        document.getElementById('hwCartLines').innerHTML = lines.length ? lines.join('<br>') : 'Bado hujachagua kifaa chochote.';
+        document.getElementById('hwSubTxt').textContent = 'TZS ' + sub.toLocaleString();
+        document.getElementById('hwShipTxt').textContent = 'TZS ' + ship.toLocaleString();
+        document.getElementById('hwGrandTxt').textContent = 'TZS ' + grand.toLocaleString();
+        document.getElementById('hwPayBtn').textContent = '📲 Lipia & Weka Oda ya Hardware (TZS ' + grand.toLocaleString() + ')';
+    }}
+    </script>
+    {FOOTER}
+</body>
+</html>"""
+
+
+@app.post("/hardware/{product_id}/checkout")
+async def submit_hardware_checkout(
+    request: Request,
+    product_id: int,
+    vehicle_type: str = Form("Bodaboda"),
+    delivery_address: str = Form(...),
+    customer_name: str = Form(...),
+    phone_number: str = Form(...),
+):
+    import httpx
+
+    form = await request.form()
+    with Session(engine) as session:
+        hw = session.get(Product, product_id)
+        if not hw or hw.category != "Hardware":
+            return RedirectResponse("/", status_code=303)
+
+        items = session.exec(select(ShopItem).where(ShopItem.product_id == hw.id)).all()
+        goods_total = 0.0
+        total_kg = 0.0
+        lines = []
+        picked_pairs = []
+
+        for it in items:
+            raw_q = form.get(f"qty_{it.id}")
+            q = int(raw_q) if (raw_q and str(raw_q).isdigit()) else 0
+            if q > 0:
+                if int(it.stock_qty or 0) < q:
+                    return HTMLResponse(
+                        f"<script>alert('Stock ya {it.item_name} haitoshi (imebaki {it.stock_qty}).'); window.history.back();</script>",
+                        status_code=400,
+                    )
+                sub = q * float(it.price)
+                goods_total += sub
+                total_kg += q * float(it.weight_kg or 1.0)
+                lines.append(f"{it.item_name} x{q} {it.unit} (TZS {sub:,.0f})")
+                picked_pairs.append((it, q))
+
+        if goods_total <= 0:
+            return HTMLResponse(
+                "<script>alert('Chagua angalau kifaa kimoja cha hardware!'); window.history.back();</script>",
+                status_code=400,
+            )
+
+        for it_obj, q_bought in picked_pairs:
+            it_obj.stock_qty = max(0, int(it_obj.stock_qty or 0) - q_bought)
+            session.add(it_obj)
+
+        ship_fee = 0.0 if vehicle_type == "Pickup" else (15000.0 if "Kirikuu" in vehicle_type else (5000.0 if vehicle_type == "Bajaji" else 2500.0))
+        fee = round(goods_total * 0.10, 2)
+        share = round(goods_total - fee, 2)
+        grand_total = round(goods_total + ship_fee, 2)
+        ref = f"HW-{uuid.uuid4().hex[:6].upper()}"
+        otp = str(random.randint(1000, 9999))
+
+        cust_email = get_signed_cookie(request, "customer_email")
+        cust = session.exec(select(Customer).where(Customer.email == cust_email)).first() if cust_email else None
+        if not cust:
+            cust = session.exec(select(Customer)).first()
+        if not cust:
+            cust = Customer(
+                fullname=customer_name.strip(),
+                email=f"guest_{uuid.uuid4().hex[:6]}@gophigo.co.tz",
+                password="guest_checkout_only",
+            )
+            session.add(cust)
+            session.commit()
+            session.refresh(cust)
+
+        p = Purchase(
+            customer_id=cust.id,
+            author_id=hw.author_id,
+            book_title=f"{hw.title} ({vehicle_type})",
+            format_bought="Hardware",
+            phone_number=phone_number.strip(),
+            region=hw.region,
+            reference=ref,
+            status="pending",
+            amount_paid=grand_total,
+            gophigo_fee=fee,
+            partner_share=share,
+        )
+        session.add(p)
+        session.commit()
+        session.refresh(p)
+
+        session.execute(
+            text(
+                "UPDATE purchase SET product_id = :pid, fulfillment_type = :ft, vehicle_type = :vt, "
+                "delivery_address = :da, order_details = :od, delivery_otp = :otp, delivery_fare = :df WHERE id = :id"
+            ),
+            {
+                "pid": hw.id,
+                "ft": "Pickup" if vehicle_type == "Pickup" else "Delivery",
+                "vt": vehicle_type,
+                "da": delivery_address.strip(),
+                "od": ", ".join(lines),
+                "otp": otp,
+                "df": ship_fee,
+                "id": p.id,
+            },
+        )
+        session.commit()
+
+        snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
+        norm_phone = _normalize_tz_phone(phone_number)
+        if snippe_key and norm_phone and len(norm_phone) == 12:
+            name_parts = customer_name.strip().split()
+            try:
+                httpx.post(
+                    "https://api.snippe.sh/v1/payments",
+                    json={
+                        "payment_type": "mobile",
+                        "details": {"amount": int(round(grand_total)), "currency": "TZS"},
+                        "phone_number": norm_phone,
+                        "customer": {
+                            "firstname": name_parts[0] if name_parts else "Mteja",
+                            "lastname": name_parts[-1] if len(name_parts) > 1 else "Gophigo",
+                            "email": "hardware@gophigo.co.tz",
+                        },
+                        "webhook_url": "https://www.gophigo.co.tz/payments/webhook",
+                        "metadata": {"purchase_reference": ref},
+                    },
+                    headers={"Authorization": f"Bearer {snippe_key}", "Content-Type": "application/json"},
+                    timeout=15.0,
+                )
+            except Exception as e:
+                print("Snippe Hardware push error:", e)
+
+    return RedirectResponse(url=f"/track/{ref}", status_code=303)
+
+
+@app.get("/admin/hardware", response_class=HTMLResponse)
+def admin_manage_hardware(request: Request, msg: str = "", err: str = ""):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+
+    with Session(engine) as session:
+        stores = session.exec(
+            select(Product).where(Product.category == "Hardware").order_by(Product.id.desc())
+        ).all()
+
+        rows = ""
+        for s in stores:
+            hw_items = session.exec(select(ShopItem).where(ShopItem.product_id == s.id)).all()
+            pics = json.loads(s.gallery_images or "[]") or ([s.cover_image] if s.cover_image else [])
+            thumbs = "".join(
+                f'<a href="{u}" target="_blank"><img src="{u}" style="width:48px; height:42px; object-fit:cover; border-radius:5px; border:1px solid #cbd5e1;"></a>'
+                for u in pics[:4]
+            )
+            st_val = getattr(s, "status", None) or "Pending Review"
+            st_color = "#16a34a" if st_val == "Approved" else ("#dc2626" if st_val == "Rejected" else "#d97706")
+            rows += f"""
+            <tr style="border-bottom:1px solid #eee;">
+                <td style="padding:10px;">
+                    <strong>{str(s.title).replace("<", "&lt;")}</strong> ({len(hw_items)} bidhaa)<br>
+                    <small style="color:#64748b;">💳 {s.payout_method or '-'}: {s.payout_account or '-'}</small>
+                    <div style="display:flex; gap:5px; margin-top:5px; flex-wrap:wrap;">{thumbs}</div>
+                </td>
+                <td style="padding:10px;">{s.region or '-'} ({s.district or '-'})</td>
+                <td style="padding:10px;">
+                    <div style="color:{st_color}; font-weight:800; margin-bottom:6px;">{st_val}</div>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <form method="post" action="/admin/hardware/approve/{s.id}" style="margin:0;">
+                            <button type="submit" style="background:#16a34a; color:#fff; border:none; padding:6px 11px; border-radius:5px; cursor:pointer; font-size:12px; font-weight:700;">✓ Approve</button>
+                        </form>
+                        <form method="post" action="/admin/hardware/reject/{s.id}" style="margin:0;">
+                            <button type="submit" style="background:#dc2626; color:#fff; border:none; padding:6px 11px; border-radius:5px; cursor:pointer; font-size:12px; font-weight:700;">✕ Reject</button>
+                        </form>
+                    </div>
+                </td>
+            </tr>
+            """
+
+    banner = ""
+    if msg:
+        banner = f'<div style="background:#dcfce7; color:#166534; padding:10px 14px; border-radius:8px; margin-bottom:14px; font-weight:700;">✅ {str(msg).replace("<", "&lt;")}</div>'
+    elif err:
+        banner = f'<div style="background:#fee2e2; color:#991b1b; padding:10px 14px; border-radius:8px; margin-bottom:14px; font-weight:700;">⚠️ {str(err).replace("<", "&lt;")}</div>'
+
+    return HTMLResponse(f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin — Maduka ya Hardware</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body style="font-family:'Poppins', Arial, sans-serif; background:#f4f6f9; margin:0; color:#0f172a;">
+    {get_navbar(request)}
+    <div style="max-width:1020px; margin:28px auto; padding:0 15px;">
+        <div style="background:#fff; padding:22px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,.06); overflow-x:auto;">
+            <h2 style="margin:0 0 14px;">🧱 Simamia &amp; Approve Maduka ya Hardware</h2>
+            {banner}
+            <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
+                <thead>
+                    <tr style="background:#f8fafc; border-bottom:2px solid #e2e8f0;">
+                        <th style="padding:10px;">Hardware &amp; Picha</th>
+                        <th style="padding:10px;">Mahali</th>
+                        <th style="padding:10px;">Hali &amp; Hatua</th>
+                    </tr>
+                </thead>
+                <tbody>{rows or '<tr><td colspan="3" style="padding:18px; text-align:center; color:#64748b;">Hakuna duka la hardware lililowasilishwa bado.</td></tr>'}</tbody>
+            </table>
+        </div>
+    </div>
+    {FOOTER}
+</body>
+</html>""")
+
+
+@app.post("/admin/hardware/approve/{product_id}")
+def admin_approve_hardware(request: Request, product_id: int):
+    from urllib.parse import quote
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+    with Session(engine) as session:
+        s = session.get(Product, product_id)
+        if s and s.category == "Hardware":
+            s.status = "Approved"
+            session.add(s)
+            session.commit()
+            return RedirectResponse(url=f"/admin/hardware?msg={quote(f'Hardware \"{s.title}\" imeidhinishwa!')}", status_code=303)
+    return RedirectResponse(url="/admin/hardware", status_code=303)
+
+
+@app.post("/admin/hardware/reject/{product_id}")
+def admin_reject_hardware(request: Request, product_id: int):
+    from urllib.parse import quote
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+    with Session(engine) as session:
+        s = session.get(Product, product_id)
+        if s and s.category == "Hardware":
+            s.status = "Rejected"
+            session.add(s)
+            session.commit()
+            return RedirectResponse(url=f"/admin/hardware?err={quote(f'Hardware \"{s.title}\" imekataliwa.')}", status_code=303)
+    return RedirectResponse(url="/admin/hardware", status_code=303)
 
 @app.post("/author/restaurants/dispatch/{purchase_id}")
 def dispatch_restaurant_rider(
