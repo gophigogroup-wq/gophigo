@@ -1,5 +1,5 @@
 from datetime import datetime
-from urllib.parse import quote
+from urllib.parse import quote 
 import cloudinary.uploader
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -997,3 +997,5 @@ def play_media(request: Request, purchase_id: int):
                         wm.style.left = (5 + Math.floor(Math.random() * 65)) + '%';
                     }}
                 }}, 6000);
+            </script>
+            """
