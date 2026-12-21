@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 
 {% block title %}{{ author.fullname }}'s Dashboard — Gophigo{% endblock %}
- 
+
 {% block content %}
 <div style="padding: 25px 0; text-align: center;">
     <h2 style="color: #2c3e50; margin-bottom: 20px;">{{ author.fullname }}'s Dashboard</h2>
@@ -28,11 +28,9 @@
             </p>
         </div>
 
-        <div style="margin: 18px 0;">
         <div style="margin: 18px 0; display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
             <a href="/register" class="btn-primary" style="background:#2ecc71;">+ Publish Another Work / Property</a>
-            <a href="/author-reports" class="btn-primary" style="background:#0f172a; color:#facc15;">📊 Ripoti za Mauzo</a>    
-            <a href="/register" class="btn-primary" style="background:#2ecc71;">+ Publish Another Work / Property</a>
+            <a href="/author-reports" class="btn-primary" style="background:#0f172a; color:#facc15;">📊 Ripoti za Mauzo</a>
         </div>
 
         <!-- Membership, Price Update & Share Link Controls -->
