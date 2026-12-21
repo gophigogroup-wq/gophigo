@@ -28,14 +28,6 @@
             </p>
         </div>
 
-        <!-- Featured / Primary Work -->
-        {% if author.cover_image %}
-        <img src="{{ author.cover_image }}" alt="{{ author.book_title }}"
-             style="width:150px; height:200px; object-fit:cover; border-radius:6px; margin-bottom:10px;">
-        {% endif %}
-        <h3 style="margin:8px 0 4px 0;">{{ author.book_title }}</h3>
-        <p style="color:#7f8c8d; margin-top:0;">{{ author.book_format }}</p>
-
         <div style="margin: 18px 0;">
             <a href="/register" class="btn-primary" style="background:#2ecc71;">+ Publish Another Work / Property</a>
         </div>
