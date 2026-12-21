@@ -6,7 +6,7 @@ import json
 import os                    
 import random                               
 from typing import Optional                 
-import uuid          
+import uuid           
 import cloudinary 
 import cloudinary.uploader
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
