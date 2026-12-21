@@ -5,7 +5,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates  
 from sqlmodel import Session, select
  
-from database import engine
+from database import engine 
 from models import Author, Customer, Product, ProductTrack, Purchase
 from security import get_signed_cookie, hash_password, set_signed_cookie
 
@@ -242,237 +242,255 @@ def author_dashboard(request: Request, cat_filter: str = "All"):
         "Law": "Sheria",
     }
 
-    with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == author_email)).first()
-        if not author:
-            return RedirectResponse(url="/login", status_code=303)
+    try:
+        with Session(engine) as session:
+            author = session.exec(select(Author).where(Author.email == author_email)).first()
+            if not author:
+                return RedirectResponse(url="/login", status_code=303)
 
-        all_products = session.exec(
-            select(Product)
-            .where(Product.author_id == author.id)
-            .order_by(Product.id.desc())
-        ).all()
+            all_products = session.exec(
+                select(Product)
+                .where(Product.author_id == author.id)
+                .order_by(Product.id.desc())
+            ).all()
 
-        total_all = len(all_products)
-        approved_cnt = sum(1 for x in all_products if str(getattr(x, "status", "") or "").lower() == "approved")
-        pending_cnt = sum(
-            1
-            for x in all_products
-            if "pending" in str(getattr(x, "status", "") or "").lower()
-            or str(getattr(x, "status", "") or "").lower() == "draft"
-        )
-
-        filtered_products = all_products
-        if cat_filter and cat_filter != "All":
-            filtered_products = [
-                x
-                for x in all_products
-                if (getattr(x, "category", None) or "").strip().lower() == cat_filter.strip().lower()
-            ]
-
-        if author.membership_status == "Pending":
-            pay_html = (
-                '<div style="background:#fff3cd; padding:18px; border-radius:8px; margin-bottom:20px;">'
-                '<h3 style="margin:0 0 8px 0;">Membership Activation Required</h3>'
-                '<a href="/pay-membership" style="background:#e67e22; color:white; padding:10px 18px; border-radius:5px; text-decoration:none; font-weight:bold; display:inline-block;">Activate Membership</a>'
-                "</div>"
+            total_all = len(all_products)
+            approved_cnt = sum(
+                1 for x in all_products if str(getattr(x, "status", "") or "").strip().lower() == "approved"
             )
-        else:
-            pay_html = '<div style="background:#d4edda; padding:16px; margin-bottom:20px; border-radius:8px;"><h3 style="margin:0; color:#155724;">Account Status: Active</h3></div>'
+            pending_cnt = sum(
+                1
+                for x in all_products
+                if "pending" in str(getattr(x, "status", "") or "").strip().lower()
+                or str(getattr(x, "status", "") or "").strip().lower() == "draft"
+            )
 
-        price_form = f"""
-        <form action="/update-price" method="POST" style="background:#f8f9fa; padding:15px; border-radius:8px; margin-bottom:20px; display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
-            <div style="flex:1; min-width:160px;">
-                <label style="font-size:12px; font-weight:bold;">Default Digital Price (TZS):</label>
-                <input type="number" name="ebook_price" value="{author.ebook_price:.0f}" required style="width:100%; padding:8px; box-sizing:border-box; margin-top:4px;">
-            </div>
-            <div style="flex:1; min-width:160px;">
-                <label style="font-size:12px; font-weight:bold;">Paperback Price (TZS):</label>
-                <input type="number" name="paperback_price" value="{author.paperback_price:.0f}" required style="width:100%; padding:8px; box-sizing:border-box; margin-top:4px;">
-            </div>
-            <button type="submit" style="background:#2c3e50; color:white; border:none; padding:9px 16px; border-radius:5px; font-weight:bold; cursor:pointer;">Update Rates</button>
-        </form>
-        """
+            filtered_products = all_products
+            if cat_filter and cat_filter != "All":
+                filtered_products = [
+                    x
+                    for x in all_products
+                    if (getattr(x, "category", None) or "").strip().lower() == cat_filter.strip().lower()
+                ]
 
-        first_code = all_products[0].product_code if all_products else (author.book_id or "GOP-2026-0001")
-        share_link_form = f"""
-        <div style="background:#eef7ff; padding:14px; border-radius:8px; margin-bottom:20px;">
-            <strong style="font-size:13px; color:#2c3e50;">Direct Storefront Share Link:</strong><br>
-            <code style="display:inline-block; margin-top:5px; background:white; padding:6px 10px; border-radius:4px; font-size:13px;">https://www.gophigo.co.tz/item/{first_code}</code>
-        </div>
-        """
-
-        base_url = str(request.base_url).rstrip("/")
-        table_rows = ""
-        for idx, p in enumerate(filtered_products, start=1):
-            raw_cat = (getattr(p, "category", None) or "Item").strip()
-            cat_sw = category_sw_map.get(raw_cat, raw_cat)
-
-            raw_status = (getattr(p, "status", None) or "Pending Approval").strip()
-            st_low = raw_status.lower()
-            if st_low == "approved":
-                st_label, st_bg, st_fg = "Approved", "#dcfce7", "#166534"
-            elif st_low == "rejected":
-                st_label, st_bg, st_fg = "Rejected", "#fee2e2", "#991b1b"
-            elif st_low == "draft":
-                st_label, st_bg, st_fg = "Draft", "#e2e8f0", "#334155"
+            membership_st = str(getattr(author, "membership_status", "") or "").strip()
+            if membership_st == "Pending":
+                pay_html = (
+                    '<div style="background:#fff3cd; padding:18px; border-radius:8px; margin-bottom:20px;">'
+                    '<h3 style="margin:0 0 8px 0;">Membership Activation Required</h3>'
+                    '<a href="/pay-membership" style="background:#e67e22; color:white; padding:10px 18px; border-radius:5px; text-decoration:none; font-weight:bold; display:inline-block;">Activate Membership</a>'
+                    "</div>"
+                )
             else:
-                st_label = "Pending Approval" if "pending" in st_low else raw_status
-                st_bg, st_fg = "#fef3c7", "#92400e"
+                pay_html = '<div style="background:#d4edda; padding:16px; margin-bottom:20px; border-radius:8px;"><h3 style="margin:0; color:#155724;">Account Status: Active</h3></div>'
 
-            p_id = getattr(p, "id", None)
-            p_code = str(getattr(p, "product_code", None) or "").strip()
-            title_safe = str(getattr(p, "title", None) or "Untitled").replace("<", "&lt;").replace(">", "&gt;")
-            price_val = float(getattr(p, "price", None) or 0)
-
-            if raw_cat == "Shop" and p_id:
-                buy_path = f"/shop/{p_id}"
-            elif raw_cat == "Hardware" and p_id:
-                buy_path = f"/hardware/{p_id}"
-            elif raw_cat == "Car" and p_id:
-                buy_path = f"/showroom/{p_id}"
-            elif raw_cat in ("Hotel", "Apartment") and p_id:
-                buy_path = f"/stays/{p_id}"
-            elif raw_cat == "Restaurant" and p_id:
-                buy_path = f"/restaurant/{p_id}"
-            elif raw_cat == "Hall" and p_id:
-                buy_path = f"/hall/{p_id}"
-            elif raw_cat == "Bus" and p_id:
-                buy_path = f"/bus/{p_id}"
-            elif raw_cat == "Fun" and p_id:
-                buy_path = f"/fun/{p_id}"
-            elif p_id:
-                buy_path = f"/checkout-product/{p_id}"
-            else:
-                buy_path = f"/item/{p_code}" if p_code else "/"
-
-            full_buy_url = f"{base_url}{buy_path}"
-
-            if p_code:
-                view_path = f"/item/{p_code}"
-            elif raw_cat == "Shop" and p_id:
-                view_path = f"/shop/{p_id}"
-            elif raw_cat == "Hardware" and p_id:
-                view_path = f"/hardware/{p_id}"
-            elif raw_cat == "Car" and p_id:
-                view_path = f"/showroom/{p_id}"
-            elif raw_cat in ("Hotel", "Apartment") and p_id:
-                view_path = f"/stays/{p_id}"
-            elif raw_cat == "Restaurant" and p_id:
-                view_path = f"/restaurant/{p_id}"
-            elif raw_cat == "Hall" and p_id:
-                view_path = f"/hall/{p_id}"
-            elif raw_cat == "Bus" and p_id:
-                view_path = f"/bus/{p_id}"
-            elif raw_cat == "Fun" and p_id:
-                view_path = f"/fun/{p_id}"
-            else:
-                view_path = "/"
-
-            table_rows += f"""
-            <tr style="border-bottom:1px solid #e2e8f0;">
-                <td style="padding:10px; font-weight:700; color:#475569;">{idx}</td>
-                <td style="padding:10px;">
-                    <strong style="color:#0f172a; font-size:13.5px;">{title_safe}</strong><br>
-                    <small style="color:#16a34a; font-weight:700;">TZS {price_val:,.0f}</small>
-                </td>
-                <td style="padding:10px;">
-                    <span style="background:#f1f5f9; color:#0f172a; padding:4px 9px; border-radius:6px; font-size:12px; font-weight:700;">{cat_sw}</span>
-                </td>
-                <td style="padding:10px;">
-                    <span style="background:{st_bg}; color:{st_fg}; padding:4px 10px; border-radius:999px; font-size:11.5px; font-weight:800;">{st_label}</span>
-                </td>
-                <td style="padding:10px;">
-                    <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                        <a href="{buy_path}" target="_blank" style="background:#16a34a; color:white; padding:5px 10px; border-radius:6px; text-decoration:none; font-size:12px; font-weight:700;">💳 Buy Link</a>
-                        <button type="button" onclick="copyAuthorDashLink('{full_buy_url}')" style="background:#e2e8f0; color:#0f172a; border:none; padding:5px 9px; border-radius:6px; font-size:11.5px; font-weight:700; cursor:pointer;">Copy</button>
-                    </div>
-                </td>
-                <td style="padding:10px;">
-                    <a href="{view_path}" target="_blank" style="background:#0f172a; color:#facc15; padding:5px 11px; border-radius:6px; text-decoration:none; font-size:12px; font-weight:700;">👁️ View</a>
-                </td>
-            </tr>
+            ebook_p = float(getattr(author, "ebook_price", 0) or 0)
+            paper_p = float(getattr(author, "paperback_price", 0) or 0)
+            price_form = f"""
+            <form action="/update-price" method="POST" style="background:#f8f9fa; padding:15px; border-radius:8px; margin-bottom:20px; display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
+                <div style="flex:1; min-width:160px;">
+                    <label style="font-size:12px; font-weight:bold;">Default Digital Price (TZS):</label>
+                    <input type="number" name="ebook_price" value="{ebook_p:.0f}" required style="width:100%; padding:8px; box-sizing:border-box; margin-top:4px;">
+                </div>
+                <div style="flex:1; min-width:160px;">
+                    <label style="font-size:12px; font-weight:bold;">Paperback Price (TZS):</label>
+                    <input type="number" name="paperback_price" value="{paper_p:.0f}" required style="width:100%; padding:8px; box-sizing:border-box; margin-top:4px;">
+                </div>
+                <button type="submit" style="background:#2c3e50; color:white; border:none; padding:9px 16px; border-radius:5px; font-weight:bold; cursor:pointer;">Update Rates</button>
+            </form>
             """
 
-        if not table_rows:
-            table_rows = '<tr><td colspan="6" style="padding:18px; text-align:center; color:#64748b;">Hakuna bidhaa au huduma katika kategoria hii.</td></tr>'
+            first_code = (
+                (getattr(all_products[0], "product_code", None) if all_products else None)
+                or getattr(author, "book_id", None)
+                or "GOP-2026-0001"
+            )
+            share_link_form = f"""
+            <div style="background:#eef7ff; padding:14px; border-radius:8px; margin-bottom:20px;">
+                <strong style="font-size:13px; color:#2c3e50;">Direct Storefront Share Link:</strong><br>
+                <code style="display:inline-block; margin-top:5px; background:white; padding:6px 10px; border-radius:4px; font-size:13px;">https://www.gophigo.co.tz/item/{first_code}</code>
+            </div>
+            """
 
-        cat_options = ['<option value="All">Zote (All Categories)</option>']
-        for c_key, c_sw in category_sw_map.items():
-            sel = " selected" if cat_filter == c_key else ""
-            cat_options.append(f'<option value="{c_key}"{sel}>{c_sw}</option>')
+            base_url = str(request.base_url).rstrip("/")
+            table_rows = ""
+            for idx, p in enumerate(filtered_products, start=1):
+                raw_cat = str(getattr(p, "category", None) or "Item").strip()
+                cat_sw = category_sw_map.get(raw_cat, raw_cat)
 
-        listings_table_html = f"""
-        <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-top:20px;">
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:16px;">
-                <div style="background:#f8fafc; padding:12px; border-radius:8px; border-left:4px solid #0f172a;">
-                    <div style="font-size:11px; color:#64748b; font-weight:700;">JUMLA YA VYOTE</div>
-                    <div style="font-size:20px; font-weight:900;">{total_all}</div>
+                raw_status = str(getattr(p, "status", None) or "Pending Approval").strip()
+                st_low = raw_status.lower()
+                if st_low == "approved":
+                    st_label, st_bg, st_fg = "Approved", "#dcfce7", "#166534"
+                elif st_low == "rejected":
+                    st_label, st_bg, st_fg = "Rejected", "#fee2e2", "#991b1b"
+                elif st_low == "draft":
+                    st_label, st_bg, st_fg = "Draft", "#e2e8f0", "#334155"
+                else:
+                    st_label = "Pending Approval" if "pending" in st_low else raw_status
+                    st_bg, st_fg = "#fef3c7", "#92400e"
+
+                p_id = getattr(p, "id", None)
+                p_code = str(getattr(p, "product_code", None) or "").strip()
+                raw_title = getattr(p, "title", None) or getattr(p, "book_title", None) or "Untitled"
+                title_safe = str(raw_title).replace("<", "&lt;").replace(">", "&gt;")
+                price_val = float(getattr(p, "price", None) or 0)
+
+                if raw_cat == "Shop" and p_id:
+                    buy_path = f"/shop/{p_id}"
+                elif raw_cat == "Hardware" and p_id:
+                    buy_path = f"/hardware/{p_id}"
+                elif raw_cat == "Car" and p_id:
+                    buy_path = f"/showroom/{p_id}"
+                elif raw_cat in ("Hotel", "Apartment") and p_id:
+                    buy_path = f"/stays/{p_id}"
+                elif raw_cat == "Restaurant" and p_id:
+                    buy_path = f"/restaurant/{p_id}"
+                elif raw_cat == "Hall" and p_id:
+                    buy_path = f"/hall/{p_id}"
+                elif raw_cat == "Bus" and p_id:
+                    buy_path = f"/bus/{p_id}"
+                elif raw_cat == "Fun" and p_id:
+                    buy_path = f"/fun/{p_id}"
+                elif p_id:
+                    buy_path = f"/checkout-product/{p_id}"
+                else:
+                    buy_path = f"/item/{p_code}" if p_code else "/"
+
+                full_buy_url = f"{base_url}{buy_path}"
+
+                if p_code:
+                    view_path = f"/item/{p_code}"
+                elif raw_cat == "Shop" and p_id:
+                    view_path = f"/shop/{p_id}"
+                elif raw_cat == "Hardware" and p_id:
+                    view_path = f"/hardware/{p_id}"
+                elif raw_cat == "Car" and p_id:
+                    view_path = f"/showroom/{p_id}"
+                elif raw_cat in ("Hotel", "Apartment") and p_id:
+                    view_path = f"/stays/{p_id}"
+                elif raw_cat == "Restaurant" and p_id:
+                    view_path = f"/restaurant/{p_id}"
+                elif raw_cat == "Hall" and p_id:
+                    view_path = f"/hall/{p_id}"
+                elif raw_cat == "Bus" and p_id:
+                    view_path = f"/bus/{p_id}"
+                elif raw_cat == "Fun" and p_id:
+                    view_path = f"/fun/{p_id}"
+                else:
+                    view_path = "/"
+
+                table_rows += f"""
+                <tr style="border-bottom:1px solid #e2e8f0;">
+                    <td style="padding:10px; font-weight:700; color:#475569;">{idx}</td>
+                    <td style="padding:10px;">
+                        <strong style="color:#0f172a; font-size:13.5px;">{title_safe}</strong><br>
+                        <small style="color:#16a34a; font-weight:700;">TZS {price_val:,.0f}</small>
+                    </td>
+                    <td style="padding:10px;">
+                        <span style="background:#f1f5f9; color:#0f172a; padding:4px 9px; border-radius:6px; font-size:12px; font-weight:700;">{cat_sw}</span>
+                    </td>
+                    <td style="padding:10px;">
+                        <span style="background:{st_bg}; color:{st_fg}; padding:4px 10px; border-radius:999px; font-size:11.5px; font-weight:800;">{st_label}</span>
+                    </td>
+                    <td style="padding:10px;">
+                        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                            <a href="{buy_path}" target="_blank" style="background:#16a34a; color:white; padding:5px 10px; border-radius:6px; text-decoration:none; font-size:12px; font-weight:700;">💳 Buy Link</a>
+                            <button type="button" onclick="copyAuthorDashLink('{full_buy_url}')" style="background:#e2e8f0; color:#0f172a; border:none; padding:5px 9px; border-radius:6px; font-size:11.5px; font-weight:700; cursor:pointer;">Copy</button>
+                        </div>
+                    </td>
+                    <td style="padding:10px;">
+                        <a href="{view_path}" target="_blank" style="background:#0f172a; color:#facc15; padding:5px 11px; border-radius:6px; text-decoration:none; font-size:12px; font-weight:700;">👁️ View</a>
+                    </td>
+                </tr>
+                """
+
+            if not table_rows:
+                table_rows = '<tr><td colspan="6" style="padding:18px; text-align:center; color:#64748b;">Hakuna bidhaa au huduma katika kategoria hii.</td></tr>'
+
+            cat_options = ['<option value="All">Zote (All Categories)</option>']
+            for c_key, c_sw in category_sw_map.items():
+                sel = " selected" if cat_filter == c_key else ""
+                cat_options.append(f'<option value="{c_key}"{sel}>{c_sw}</option>')
+
+            listings_table_html = f"""
+            <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-top:20px;">
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:16px;">
+                    <div style="background:#f8fafc; padding:12px; border-radius:8px; border-left:4px solid #0f172a;">
+                        <div style="font-size:11px; color:#64748b; font-weight:700;">JUMLA YA VYOTE</div>
+                        <div style="font-size:20px; font-weight:900;">{total_all}</div>
+                    </div>
+                    <div style="background:#f0fdf4; padding:12px; border-radius:8px; border-left:4px solid #16a34a;">
+                        <div style="font-size:11px; color:#166534; font-weight:700;">APPROVED</div>
+                        <div style="font-size:20px; font-weight:900; color:#16a34a;">{approved_cnt}</div>
+                    </div>
+                    <div style="background:#fffbeb; padding:12px; border-radius:8px; border-left:4px solid #d97706;">
+                        <div style="font-size:11px; color:#92400e; font-weight:700;">PENDING / DRAFT</div>
+                        <div style="font-size:20px; font-weight:900; color:#d97706;">{pending_cnt}</div>
+                    </div>
                 </div>
-                <div style="background:#f0fdf4; padding:12px; border-radius:8px; border-left:4px solid #16a34a;">
-                    <div style="font-size:11px; color:#166534; font-weight:700;">APPROVED</div>
-                    <div style="font-size:20px; font-weight:900; color:#16a34a;">{approved_cnt}</div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+                    <h3 style="margin:0; color:#0f172a;">📋 Orodha ya Bidhaa &amp; Huduma Zako ({len(filtered_products)})</h3>
+                    <form method="GET" action="/author-dashboard" style="margin:0;">
+                        <select name="cat_filter" onchange="this.form.submit()" style="padding:7px 11px; border:1px solid #cbd5e1; border-radius:7px; background:white; font-size:12.5px; font-weight:600;">
+                            {"".join(cat_options)}
+                        </select>
+                    </form>
                 </div>
-                <div style="background:#fffbeb; padding:12px; border-radius:8px; border-left:4px solid #d97706;">
-                    <div style="font-size:11px; color:#92400e; font-weight:700;">PENDING / DRAFT</div>
-                    <div style="font-size:20px; font-weight:900; color:#d97706;">{pending_cnt}</div>
+
+                <div style="overflow-x:auto;">
+                    <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
+                        <thead>
+                            <tr style="background:#f8fafc; border-bottom:2px solid #e2e8f0;">
+                                <th style="padding:10px;">#</th>
+                                <th style="padding:10px;">Jina &amp; Bei</th>
+                                <th style="padding:10px;">Categories</th>
+                                <th style="padding:10px;">Status</th>
+                                <th style="padding:10px;">Buy Link</th>
+                                <th style="padding:10px;">View</th>
+                            </tr>
+                        </thead>
+                        <tbody>{table_rows}</tbody>
+                    </table>
                 </div>
             </div>
+            <script>
+            function copyAuthorDashLink(url) {{
+                navigator.clipboard.writeText(url).then(() => {{
+                    alert("Link imenakiliwa: " + url);
+                }});
+            }}
+            </script>
+            """
 
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
-                <h3 style="margin:0; color:#0f172a;">📋 Orodha ya Bidhaa &amp; Huduma Zako ({len(filtered_products)})</h3>
-                <form method="GET" action="/author-dashboard" style="margin:0;">
-                    <select name="cat_filter" onchange="this.form.submit()" style="padding:7px 11px; border:1px solid #cbd5e1; border-radius:7px; background:white; font-size:12.5px; font-weight:600;">
-                        {"".join(cat_options)}
-                    </select>
-                </form>
-            </div>
+            reg_no = getattr(author, "author_reg_no", None) or f"GOP-AUTH-2026-{author.id:04d}"
+            kyc_st = str(getattr(author, "kyc_status", "") or "").strip()
+            kyc_badge_color = "#2ecc71" if kyc_st == "Verified" else "#e67e22"
 
-            <div style="overflow-x:auto;">
-                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
-                    <thead>
-                        <tr style="background:#f8fafc; border-bottom:2px solid #e2e8f0;">
-                            <th style="padding:10px;">#</th>
-                            <th style="padding:10px;">Jina &amp; Bei</th>
-                            <th style="padding:10px;">Categories</th>
-                            <th style="padding:10px;">Status</th>
-                            <th style="padding:10px;">Buy Link</th>
-                            <th style="padding:10px;">View</th>
-                        </tr>
-                    </thead>
-                    <tbody>{table_rows}</tbody>
-                </table>
-            </div>
-        </div>
-        <script>
-        function copyAuthorDashLink(url) {{
-            navigator.clipboard.writeText(url).then(() => {{
-                alert("Link imenakiliwa: " + url);
-            }});
-        }}
-        </script>
-        """
-
-        reg_no = author.author_reg_no or f"GOP-AUTH-2026-{author.id:04d}"
-        kyc_badge_color = "#2ecc71" if author.kyc_status == "Verified" else "#e67e22"
-
-        return templates.TemplateResponse(
-            request=request,
-            name="dashboards/author_dashboard.html",
-            context={
-                "navbar": get_navbar(request),
-                "footer": FOOTER,
-                "author": author,
-                "products": filtered_products,
-                "reg_no": reg_no,
-                "kyc_badge_color": kyc_badge_color,
-                "pay_html": pay_html,
-                "price_form": price_form,
-                "share_link_form": share_link_form,
-                "listings_table_html": listings_table_html,
-            },
+            return templates.TemplateResponse(
+                request=request,
+                name="dashboards/author_dashboard.html",
+                context={
+                    "navbar": get_navbar(request),
+                    "footer": FOOTER,
+                    "author": author,
+                    "products": filtered_products,
+                    "reg_no": reg_no,
+                    "kyc_badge_color": kyc_badge_color,
+                    "pay_html": pay_html,
+                    "price_form": price_form,
+                    "share_link_form": share_link_form,
+                    "listings_table_html": listings_table_html,
+                },
+            )
+    except Exception as exc:
+        err_msg = str(exc).replace("<", "&lt;").replace(">", "&gt;")
+        return HTMLResponse(
+            f"{get_navbar(request)}<div style='max-width:720px; margin:30px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'>"
+            f"<h3>Hitilafu Kwenye Author Dashboard</h3><pre>{err_msg}</pre></div>{FOOTER}",
+            status_code=500,
         )
-
 @router.get("/pay-membership")
 def pay_membership(request: Request):
     author_email = get_signed_cookie(request, "author_email")
