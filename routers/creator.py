@@ -1,11 +1,12 @@
-from datetime import datetime 
+from datetime import datetime
+from urllib.parse import quote
 import cloudinary.uploader
 from fastapi import APIRouter, File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse 
-from fastapi.templating import Jinja2Templates   
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, select
- 
-from database import engine 
+
+from database import engine
 from models import Author, Customer, Product, ProductTrack, Purchase
 from security import get_signed_cookie, hash_password, set_signed_cookie
 
@@ -46,7 +47,7 @@ def register_page(request: Request):
                 return RedirectResponse(url="/author-dashboard", status_code=303)
 
     return HTMLResponse(
-        content=f""" 
+        content=f"""
         <!DOCTYPE html>
         <html>
         <head>
@@ -217,15 +218,16 @@ def process_registration(
     set_signed_cookie(response, "author_email", clean_email)
     return response
 
+
 @router.get("/author-dashboard", response_class=HTMLResponse)
-def author_dashboard(request: Request, cat_filter: str = "All"):
+def author_dashboard(request: Request, cat_filter: str = "All", msg: str = "", err: str = ""):
     get_navbar, FOOTER, _ = _shared_ui()
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
         return RedirectResponse(url="/login", status_code=303)
 
     category_sw_map = {
-        "Book": "Kitabu", 
+        "Book": "Kitabu",
         "Shop": "Supermarket / Duka",
         "Car": "Showroom ya Gari",
         "Hardware": "Hardware",
@@ -279,6 +281,25 @@ def author_dashboard(request: Request, cat_filter: str = "All"):
                 session.commit()
                 session.refresh(restored_book)
                 all_products.insert(0, restored_book)
+
+            total_all = len(all_products)
+            approved_cnt = sum(
+                1 for x in all_products if str(getattr(x, "status", "") or "").strip().lower() == "approved"
+            )
+            pending_cnt = sum(
+                1
+                for x in all_products
+                if "pending" in str(getattr(x, "status", "") or "").strip().lower()
+                or str(getattr(x, "status", "") or "").strip().lower() == "draft"
+            )
+
+            filtered_products = all_products
+            if cat_filter and cat_filter != "All":
+                filtered_products = [
+                    x
+                    for x in all_products
+                    if (getattr(x, "category", None) or "").strip().lower() == cat_filter.strip().lower()
+                ]
 
             membership_st = str(getattr(author, "membership_status", "") or "").strip()
             if membership_st == "Pending":
@@ -365,27 +386,7 @@ def author_dashboard(request: Request, cat_filter: str = "All"):
                     buy_path = f"/item/{p_code}" if p_code else "/"
 
                 full_buy_url = f"{base_url}{buy_path}"
-
-                if p_code:
-                    view_path = f"/item/{p_code}"
-                elif raw_cat == "Shop" and p_id:
-                    view_path = f"/shop/{p_id}"
-                elif raw_cat == "Hardware" and p_id:
-                    view_path = f"/hardware/{p_id}"
-                elif raw_cat == "Car" and p_id:
-                    view_path = f"/showroom/{p_id}"
-                elif raw_cat in ("Hotel", "Apartment") and p_id:
-                    view_path = f"/stays/{p_id}"
-                elif raw_cat == "Restaurant" and p_id:
-                    view_path = f"/restaurant/{p_id}"
-                elif raw_cat == "Hall" and p_id:
-                    view_path = f"/hall/{p_id}"
-                elif raw_cat == "Bus" and p_id:
-                    view_path = f"/bus/{p_id}"
-                elif raw_cat == "Fun" and p_id:
-                    view_path = f"/fun/{p_id}"
-                else:
-                    view_path = "/"
+                view_manage_path = f"/author-dashboard/manage/{p_id}" if p_id else "/"
 
                 table_rows += f"""
                 <tr style="border-bottom:1px solid #e2e8f0;">
@@ -407,7 +408,7 @@ def author_dashboard(request: Request, cat_filter: str = "All"):
                         </div>
                     </td>
                     <td style="padding:10px; white-space:nowrap;">
-                        <a href="{view_path}" target="_blank" style="background:#0f172a; color:#facc15; padding:5px 11px; border-radius:6px; text-decoration:none; font-size:12px; font-weight:700; white-space:nowrap;">👁️ View</a>
+                        <a href="{view_manage_path}" style="background:#0f172a; color:#facc15; padding:5px 11px; border-radius:6px; text-decoration:none; font-size:12px; font-weight:700; white-space:nowrap; display:inline-block;">👁️ View</a>
                     </td>
                 </tr>
                 """
@@ -420,8 +421,15 @@ def author_dashboard(request: Request, cat_filter: str = "All"):
                 sel = " selected" if cat_filter == c_key else ""
                 cat_options.append(f'<option value="{c_key}"{sel}>{c_sw}</option>')
 
+            notice_html = ""
+            if msg:
+                notice_html = f'<div style="background:#dcfce7; color:#166534; padding:10px 14px; border-radius:8px; margin-bottom:14px; font-weight:700;">✅ {str(msg).replace("<", "&lt;")}</div>'
+            elif err:
+                notice_html = f'<div style="background:#fee2e2; color:#991b1b; padding:10px 14px; border-radius:8px; margin-bottom:14px; font-weight:700;">⚠️ {str(err).replace("<", "&lt;")}</div>'
+
             listings_table_html = f"""
             <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-top:20px;">
+                {notice_html}
                 <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:16px;">
                     <div style="background:#f8fafc; padding:12px; border-radius:8px; border-left:4px solid #0f172a;">
                         <div style="font-size:11px; color:#64748b; font-weight:700;">JUMLA YA VYOTE</div>
@@ -498,6 +506,185 @@ def author_dashboard(request: Request, cat_filter: str = "All"):
             f"<h3>Hitilafu Kwenye Author Dashboard</h3><pre>{err_msg}</pre></div>{FOOTER}",
             status_code=500,
         )
+
+
+@router.get("/author-dashboard/manage/{product_id}", response_class=HTMLResponse)
+def author_manage_listing_view(request: Request, product_id: int, msg: str = ""):
+    get_navbar, FOOTER, _ = _shared_ui()
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author-dashboard", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        prod = session.get(Product, product_id)
+        if not author or not prod or prod.author_id != author.id:
+            return HTMLResponse(
+                f"{get_navbar(request)}<div style='max-width:600px; margin:40px auto; background:white; padding:24px; border-radius:12px;'><h3>Bidhaa au huduma haikupatikana.</h3><a href='/author-dashboard'>Rudi Author Dashboard</a></div>{FOOTER}",
+                status_code=404,
+            )
+
+        title_val = str(getattr(prod, "title", None) or "").replace('"', "&quot;")
+        price_val = float(getattr(prod, "price", None) or 0)
+        cat_val = str(getattr(prod, "category", None) or "Book")
+        status_val = str(getattr(prod, "status", None) or "Pending Review")
+        desc_val = str(getattr(prod, "description", None) or "").replace("<", "&lt;").replace(">", "&gt;")
+        p_code = str(getattr(prod, "product_code", None) or "").strip()
+        customer_view_url = f"/item/{p_code}" if p_code else f"/checkout-product/{prod.id}"
+
+        banner = (
+            f'<div style="background:#dcfce7; color:#166534; padding:12px 16px; border-radius:8px; margin-bottom:16px; font-weight:700;">✅ {str(msg).replace("<", "&lt;")}</div>'
+            if msg
+            else ""
+        )
+
+        cat_choices = [
+            "Book", "Shop", "Car", "Hardware", "Hotel", "Apartment",
+            "Restaurant", "Hall", "Bus", "Fun", "Media", "Ticket",
+        ]
+        cat_opts_html = "".join(
+            f'<option value="{c}" {"selected" if cat_val == c else ""}>{c}</option>'
+            for c in cat_choices
+        )
+
+        status_choices = ["Draft", "Pending Review", "Approved", "Rejected"]
+        status_opts_html = "".join(
+            f'<option value="{s}" {"selected" if status_val == s else ""}>{s}</option>'
+            for s in status_choices
+        )
+
+        return HTMLResponse(f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simamia: {title_val} — Gophigo</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body style="font-family:'Poppins', Arial, sans-serif; background:#f4f6f9; margin:0; color:#0f172a;">
+    {get_navbar(request)}
+    <div style="max-width:740px; margin:28px auto; padding:0 15px;">
+        <div style="background:white; padding:24px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
+                <div>
+                    <h2 style="margin:0;">✏️ Hariri au Futa: {title_val}</h2>
+                    <small style="color:#64748b;">Code: {p_code or "-"} • Hali ya sasa: <strong>{status_val}</strong></small>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <a href="{customer_view_url}" target="_blank" style="background:#0f172a; color:#facc15; padding:8px 13px; border-radius:8px; text-decoration:none; font-size:12.5px; font-weight:700;">👁️ Ukurasa wa Mteja</a>
+                    <a href="/author-dashboard" style="background:#e2e8f0; color:#0f172a; padding:8px 13px; border-radius:8px; text-decoration:none; font-size:12.5px; font-weight:700;">← Rudi Dashboard</a>
+                </div>
+            </div>
+
+            {banner}
+
+            <form method="POST" action="/author-dashboard/edit/{prod.id}" style="display:grid; gap:14px; margin-bottom:26px; padding-bottom:22px; border-bottom:1px solid #e2e8f0;">
+                <div>
+                    <label style="display:block; font-size:12.5px; font-weight:700; margin-bottom:4px;">Jina la Bidhaa / Kitabu / Huduma *</label>
+                    <input type="text" name="title" value="{title_val}" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box;">
+                </div>
+
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px;">
+                    <div>
+                        <label style="display:block; font-size:12.5px; font-weight:700; margin-bottom:4px;">Bei (TZS) *</label>
+                        <input type="number" name="price" value="{price_val:.0f}" min="0" step="50" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box;">
+                    </div>
+                    <div>
+                        <label style="display:block; font-size:12.5px; font-weight:700; margin-bottom:4px;">Category</label>
+                        <select name="category" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; background:white;">{cat_opts_html}</select>
+                    </div>
+                    <div>
+                        <label style="display:block; font-size:12.5px; font-weight:700; margin-bottom:4px;">Status</label>
+                        <select name="status" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; background:white;">{status_opts_html}</select>
+                    </div>
+                </div>
+
+                <div>
+                    <label style="display:block; font-size:12.5px; font-weight:700; margin-bottom:4px;">Maelezo (Description)</label>
+                    <textarea name="description" rows="3" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box;">{desc_val}</textarea>
+                </div>
+
+                <button type="submit" style="background:#16a34a; color:white; border:none; padding:12px; border-radius:8px; font-weight:800; font-size:14.5px; cursor:pointer;">
+                    💾 Hifadhi Mabadiliko (Edit)
+                </button>
+            </form>
+
+            <div style="background:#fef2f2; border:1px solid #fecaca; padding:16px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                <div>
+                    <strong style="color:#991b1b; font-size:14px;">🗑️ Futa Bidhaa / Huduma Hii Kabisa</strong>
+                    <div style="font-size:12px; color:#7f1d1d;">Kitendo hiki kitaondoa rekodi hii kwenye orodha yako ya Author Dashboard.</div>
+                </div>
+                <form method="POST" action="/author-dashboard/delete/{prod.id}" onsubmit="return confirm('Una uhakika unataka kufuta kabisa bidhaa/huduma hii?');" style="margin:0;">
+                    <button type="submit" style="background:#dc2626; color:white; border:none; padding:10px 16px; border-radius:8px; font-weight:800; font-size:13px; cursor:pointer;">
+                        🗑️ Futa Kabisa
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+    {FOOTER}
+</body>
+</html>""")
+
+
+@router.post("/author-dashboard/edit/{product_id}")
+def author_edit_listing_submit(
+    request: Request,
+    product_id: int,
+    title: str = Form(...),
+    price: float = Form(...),
+    category: str = Form("Book"),
+    status: str = Form("Pending Review"),
+    description: str = Form(""),
+):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author-dashboard", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        prod = session.get(Product, product_id)
+        if not author or not prod or prod.author_id != author.id:
+            return RedirectResponse(url="/author-dashboard", status_code=303)
+
+        clean_title = (title or "").strip()
+        if clean_title:
+            prod.title = clean_title
+        prod.price = max(0.0, float(price or 0))
+        if (category or "").strip():
+            prod.category = category.strip()
+        if (status or "").strip():
+            prod.status = status.strip()
+        prod.description = (description or "").strip() or None
+        session.add(prod)
+        session.commit()
+
+    return RedirectResponse(
+        url=f"/author-dashboard/manage/{product_id}?msg={quote('Mabadiliko yamehifadhiwa vizuri!')}",
+        status_code=303,
+    )
+
+
+@router.post("/author-dashboard/delete/{product_id}")
+def author_delete_listing_submit(request: Request, product_id: int):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author-dashboard", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        prod = session.get(Product, product_id)
+        if author and prod and prod.author_id == author.id:
+            deleted_title = str(getattr(prod, "title", None) or "Item")
+            session.delete(prod)
+            session.commit()
+            return RedirectResponse(
+                url=f"/author-dashboard?msg={quote(f'\"{deleted_title}\" imefutwa kwenye orodha yako.')}",
+                status_code=303,
+            )
+
+    return RedirectResponse(url="/author-dashboard", status_code=303)
+
 
 @router.get("/pay-membership")
 def pay_membership(request: Request):
@@ -810,148 +997,3 @@ def play_media(request: Request, purchase_id: int):
                         wm.style.left = (5 + Math.floor(Math.random() * 65)) + '%';
                     }}
                 }}, 6000);
-            </script>
-            """
-
-        extra_tracks = []
-        if product:
-            extra_tracks = session.exec(
-                select(ProductTrack).where(ProductTrack.product_id == product.id).order_by(ProductTrack.track_number)
-            ).all()
-
-        playlist_html = ""
-        if extra_tracks:
-            safe_main = p.book_title.replace("'", "\\'")
-            items = f"<button onclick=\"switchMedia('{media_url}', '{safe_main}')\" style='display:block; width:100%; text-align:left; padding:10px; margin-bottom:6px; background:#1f2937; color:#f1c40f; border:1px solid #374151; border-radius:6px; cursor:pointer; font-weight:bold;'>1. {p.book_title} (Main)</button>"
-            for idx, tr in enumerate(extra_tracks, start=2):
-                tr_url = (
-                    tr.file_url.replace("/upload/", "/upload/f_auto,q_auto/", 1)
-                    if "res.cloudinary.com" in tr.file_url
-                    else tr.file_url
-                )
-                safe_tr = tr.track_title.replace("'", "\\'")
-                dur_tag = f" ({tr.duration})" if tr.duration else ""
-                items += f"<button onclick=\"switchMedia('{tr_url}', '{safe_tr}')\" style='display:block; width:100%; text-align:left; padding:10px; margin-bottom:6px; background:#111827; color:white; border:1px solid #374151; border-radius:6px; cursor:pointer;'>{idx}. {tr.track_title}{dur_tag}</button>"
-            playlist_html = f"""
-            <div style="max-width:600px; margin:20px auto; text-align:left; background:#0f172a; padding:15px; border-radius:10px; border:1px solid #1e293b;">
-                <h4 style="margin:0 0 10px 0; color:#f1c40f;">💿 Full Tracklist / Episodes</h4>
-                {items}
-            </div>
-            <script>
-                function switchMedia(newUrl, title) {{
-                    var player = document.getElementById('mediaPlayer');
-                    if (player) {{
-                        player.src = newUrl;
-                        player.play();
-                    }}
-                }}
-            </script>
-            """
-
-        return f"""
-        <html><body style="font-family:Poppins, Arial, sans-serif; background:#0b0f19; color:white; margin:0;" oncontextmenu="return false;">
-            {get_navbar(request)}
-            <div style="padding:30px 15px; text-align:center;">
-                <h2 style="color:#f1c40f; margin-bottom:5px;">🎬 Gophigo Premiere Vault</h2>
-                <p style="color:#9ca3af; margin-top:0; font-size:14px;">{p.book_title} • {artist_info}</p>
-                {player_html}
-                {playlist_html}
-                <div style="margin-top:25px;">
-                    <a href="/my-library" style="background:#3498db; color:white; padding:12px 25px; text-decoration:none; border-radius:6px; font-weight:bold;">← Back to My Library</a>
-                </div>
-            </div>
-            {FOOTER}
-        </body></html>
-        """
-
-
-@router.get("/logout")
-def logout():
-    res = RedirectResponse(url="/", status_code=303)
-    res.delete_cookie("author_email")
-    return res
-@router.get("/author/publish-digital", response_class=HTMLResponse)
-def publish_digital_page(request: Request):
-    get_navbar, FOOTER, _ = _shared_ui()
-    author_email = get_signed_cookie(request, "author_email")
-    if not author_email:
-        return RedirectResponse(url="/login?next=/author/publish-digital", status_code=303)
-
-    return HTMLResponse(
-        content=f"""
-        <!DOCTYPE html>
-        <html>
-        <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Publish Digital Work — Gophigo</title></head>
-        <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
-            {get_navbar(request)}
-            <div style="max-width:560px; margin:30px auto; padding:0 15px;">
-                <div style="background:white; padding:26px; border-radius:14px; box-shadow:0 3px 12px rgba(0,0,0,0.07);">
-                    <h2 style="margin-top:0;">📚 Publish Book, Media, Manual or Newspaper</h2>
-                    <form action="/author/publish-digital" method="POST" enctype="multipart/form-data" style="display:grid; gap:12px;">
-                        <select name="category" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
-                            <option value="Book">Book (eBook / Paperback)</option>
-                            <option value="Media">Media (Music / Movie / Series)</option>
-                            <option value="Manual">Academic Manual / Notes</option>
-                            <option value="Newspaper">Newspaper / Magazine</option>
-                            <option value="Law">Law &amp; Policy Document</option>
-                            <option value="Ticket">Event Ticket</option>
-                        </select>
-                        <input type="text" name="title" placeholder="Title of Work" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
-                        <input type="number" name="price" placeholder="Price in TZS (e.g. 10000)" min="500" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
-                        <input type="text" name="cast_or_artist" placeholder="Author / Artist / Publisher Name (Optional)" style="padding:10px; border:1px solid #ccc; border-radius:8px;">
-                        <div><label style="font-size:12px; font-weight:bold;">Cover Image *</label><input type="file" name="cover" accept="image/*" required style="width:100%; margin-top:4px;"></div>
-                        <div><label style="font-size:12px; font-weight:bold;">Content File (PDF / MP3 / MP4) *</label><input type="file" name="content_file" required style="width:100%; margin-top:4px;"></div>
-                        <button type="submit" style="background:#27ae60; color:white; border:none; padding:12px; border-radius:8px; font-weight:bold; font-size:15px; cursor:pointer;">🚀 Publish Now</button>
-                    </form>
-                </div>
-            </div>
-            {FOOTER}
-        </body>
-        </html>
-        """
-    )
-
-
-@router.post("/author/publish-digital")
-def submit_digital_work(
-    request: Request,
-    category: str = Form(...),
-    title: str = Form(...),
-    price: float = Form(...),
-    cast_or_artist: str = Form(None),
-    cover: UploadFile = File(...),
-    content_file: UploadFile = File(...),
-):
-    author_email = get_signed_cookie(request, "author_email")
-    if not author_email:
-        return RedirectResponse(url="/login", status_code=303)
-
-    cover_url = cloudinary.uploader.upload(cover.file, folder="gophigo_covers", resource_type="auto").get("secure_url")
-    res_type = "video" if category == "Media" else "raw"
-    file_url = cloudinary.uploader.upload(content_file.file, folder="gophigo_files", resource_type=res_type).get("secure_url")
-
-    with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == author_email)).first()
-        if not author:
-            return RedirectResponse(url="/login", status_code=303)
-
-        total_products = len(session.exec(select(Product)).all())
-        code = f"GOP-{datetime.now().year}-{total_products + 1:04d}"
-        status = "Approved" if author.kyc_status == "Verified" else "Pending KYC"
-
-        session.add(
-            Product(
-                author_id=author.id,
-                title=title.strip(),
-                category=category,
-                cast_or_artist=cast_or_artist.strip() if cast_or_artist else author.fullname,
-                price=float(price),
-                cover_image=cover_url,
-                file_url=file_url,
-                product_code=code,
-                status=status,
-            )
-        )
-        session.commit()
-
-    return RedirectResponse(url="/author-dashboard", status_code=303)
