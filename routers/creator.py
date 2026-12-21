@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime 
 import cloudinary.uploader
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse 
@@ -248,11 +248,37 @@ def author_dashboard(request: Request, cat_filter: str = "All"):
             if not author:
                 return RedirectResponse(url="/login", status_code=303)
 
-            all_products = session.exec(
-                select(Product)
-                .where(Product.author_id == author.id)
-                .order_by(Product.id.desc())
-            ).all()
+            all_products = list(
+                session.exec(
+                    select(Product)
+                    .where(Product.author_id == author.id)
+                    .order_by(Product.id.desc())
+                ).all()
+            )
+
+            # Hakikisha kitabu cha zamani kilicho kwenye rekodi ya Author kinaonekana kwenye orodha
+            legacy_title = str(getattr(author, "book_title", None) or "").strip()
+            legacy_code = str(getattr(author, "book_id", None) or "").strip()
+            existing_titles = {str(getattr(x, "title", None) or "").strip().lower() for x in all_products}
+            existing_codes = {str(getattr(x, "product_code", None) or "").strip().lower() for x in all_products}
+
+            if legacy_title and legacy_title.lower() not in existing_titles and (
+                not legacy_code or legacy_code.lower() not in existing_codes
+            ):
+                legacy_prod = Product(
+                    author_id=author.id,
+                    title=legacy_title,
+                    category="Book",
+                    price=float(getattr(author, "ebook_price", None) or getattr(author, "paperback_price", None) or 0),
+                    cover_image=getattr(author, "cover_image", None),
+                    file_url=getattr(author, "pdf_file", None),
+                    product_code=legacy_code or f"GOP-2026-{author.id:04d}",
+                    status=getattr(author, "book_status", None) or "Approved",
+                )
+                session.add(legacy_prod)
+                session.commit()
+                session.refresh(legacy_prod)
+                all_products.insert(0, legacy_prod)
 
             total_all = len(all_products)
             approved_cnt = sum(
@@ -296,7 +322,7 @@ def author_dashboard(request: Request, cat_filter: str = "All"):
                     <label style="font-size:12px; font-weight:bold;">Paperback Price (TZS):</label>
                     <input type="number" name="paperback_price" value="{paper_p:.0f}" required style="width:100%; padding:8px; box-sizing:border-box; margin-top:4px;">
                 </div>
-                <button type="submit" style="background:#2c3e50; color:white; border:none; padding:9px 16px; border-radius:5px; font-weight:bold; cursor:pointer;">Update Rates</button>
+                <button type="submit" style="background:#2c3e50; color:white; border:none; padding:9px 16px; border-radius:5px; font-weight:bold; cursor:pointer; white-space:nowrap;">Update Rates</button>
             </form>
             """
 
@@ -382,25 +408,25 @@ def author_dashboard(request: Request, cat_filter: str = "All"):
 
                 table_rows += f"""
                 <tr style="border-bottom:1px solid #e2e8f0;">
-                    <td style="padding:10px; font-weight:700; color:#475569;">{idx}</td>
+                    <td style="padding:10px; font-weight:700; color:#475569; white-space:nowrap;">{idx}</td>
                     <td style="padding:10px;">
                         <strong style="color:#0f172a; font-size:13.5px;">{title_safe}</strong><br>
-                        <small style="color:#16a34a; font-weight:700;">TZS {price_val:,.0f}</small>
+                        <small style="color:#16a34a; font-weight:700; white-space:nowrap;">TZS {price_val:,.0f}</small>
                     </td>
                     <td style="padding:10px;">
-                        <span style="background:#f1f5f9; color:#0f172a; padding:4px 9px; border-radius:6px; font-size:12px; font-weight:700;">{cat_sw}</span>
+                        <span style="background:#f1f5f9; color:#0f172a; padding:4px 9px; border-radius:6px; font-size:12px; font-weight:700; white-space:nowrap;">{cat_sw}</span>
                     </td>
                     <td style="padding:10px;">
-                        <span style="background:{st_bg}; color:{st_fg}; padding:4px 10px; border-radius:999px; font-size:11.5px; font-weight:800;">{st_label}</span>
+                        <span style="background:{st_bg}; color:{st_fg}; padding:4px 10px; border-radius:999px; font-size:11.5px; font-weight:800; white-space:nowrap;">{st_label}</span>
                     </td>
-                    <td style="padding:10px;">
-                        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                            <a href="{buy_path}" target="_blank" style="background:#16a34a; color:white; padding:5px 10px; border-radius:6px; text-decoration:none; font-size:12px; font-weight:700;">💳 Buy Link</a>
-                            <button type="button" onclick="copyAuthorDashLink('{full_buy_url}')" style="background:#e2e8f0; color:#0f172a; border:none; padding:5px 9px; border-radius:6px; font-size:11.5px; font-weight:700; cursor:pointer;">Copy</button>
+                    <td style="padding:10px; white-space:nowrap;">
+                        <div style="display:inline-flex; gap:6px; align-items:center; flex-wrap:nowrap;">
+                            <a href="{buy_path}" target="_blank" style="background:#16a34a; color:white; padding:5px 10px; border-radius:6px; text-decoration:none; font-size:12px; font-weight:700; white-space:nowrap;">💳 Buy Link</a>
+                            <button type="button" onclick="copyAuthorDashLink('{full_buy_url}')" style="background:#e2e8f0; color:#0f172a; border:none; padding:5px 9px; border-radius:6px; font-size:11.5px; font-weight:700; cursor:pointer; white-space:nowrap;">Copy</button>
                         </div>
                     </td>
-                    <td style="padding:10px;">
-                        <a href="{view_path}" target="_blank" style="background:#0f172a; color:#facc15; padding:5px 11px; border-radius:6px; text-decoration:none; font-size:12px; font-weight:700;">👁️ View</a>
+                    <td style="padding:10px; white-space:nowrap;">
+                        <a href="{view_path}" target="_blank" style="background:#0f172a; color:#facc15; padding:5px 11px; border-radius:6px; text-decoration:none; font-size:12px; font-weight:700; white-space:nowrap;">👁️ View</a>
                     </td>
                 </tr>
                 """
@@ -443,12 +469,12 @@ def author_dashboard(request: Request, cat_filter: str = "All"):
                     <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
                         <thead>
                             <tr style="background:#f8fafc; border-bottom:2px solid #e2e8f0;">
-                                <th style="padding:10px;">#</th>
-                                <th style="padding:10px;">Jina &amp; Bei</th>
-                                <th style="padding:10px;">Categories</th>
-                                <th style="padding:10px;">Status</th>
-                                <th style="padding:10px;">Buy Link</th>
-                                <th style="padding:10px;">View</th>
+                                <th style="padding:10px; white-space:nowrap;">#</th>
+                                <th style="padding:10px; white-space:nowrap;">Jina &amp; Bei</th>
+                                <th style="padding:10px; white-space:nowrap;">Categories</th>
+                                <th style="padding:10px; white-space:nowrap;">Status</th>
+                                <th style="padding:10px; white-space:nowrap;">Buy Link</th>
+                                <th style="padding:10px; white-space:nowrap;">View</th>
                             </tr>
                         </thead>
                         <tbody>{table_rows}</tbody>
@@ -491,6 +517,7 @@ def author_dashboard(request: Request, cat_filter: str = "All"):
             f"<h3>Hitilafu Kwenye Author Dashboard</h3><pre>{err_msg}</pre></div>{FOOTER}",
             status_code=500,
         )
+
 @router.get("/pay-membership")
 def pay_membership(request: Request):
     author_email = get_signed_cookie(request, "author_email")
