@@ -48,8 +48,8 @@
         <!-- All Published Listings by This Creator -->
         {% if products %}
         <div style="margin-top: 28px; text-align: left; border-top: 1px solid #eee; padding-top: 18px;">
-             <h3 style="margin-top:0; color:#2c3e50;">Your Published Listings ({{ products|length }})</h3>
              {{ listings_table_html | safe }}
-        </div>
-        {% endif %} 
-        {% endblock %} 
+         </div>
+         {% endif %}
+        
+         {% endblock %}
