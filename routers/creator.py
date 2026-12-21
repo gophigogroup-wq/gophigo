@@ -46,7 +46,7 @@ def register_page(request: Request):
                 return RedirectResponse(url="/author-dashboard", status_code=303)
 
     return HTMLResponse(
-        content=f"""
+        content=f""" 
         <!DOCTYPE html>
         <html>
         <head>
@@ -280,24 +280,29 @@ def author_dashboard(request: Request, cat_filter: str = "All"):
                 session.refresh(restored_book)
                 all_products.insert(0, restored_book)
 
-            if legacy_title and legacy_title.lower() not in existing_titles and (
-                not legacy_code or legacy_code.lower() not in existing_codes
+            # Hakikisha kitabu cha zamani cha mwandishi (mfano The Untouchable Life) kipo kwenye orodha
+            old_book_title = str(getattr(author, "book_title", None) or "").strip()
+            old_book_code = str(getattr(author, "book_id", None) or "").strip()
+            existing_titles = {str(getattr(x, "title", None) or "").strip().lower() for x in all_products}
+            existing_codes = {str(getattr(x, "product_code", None) or "").strip().lower() for x in all_products}
+
+            if old_book_title and old_book_title.lower() not in existing_titles and (
+                not old_book_code or old_book_code.lower() not in existing_codes
             ):
-                legacy_prod = Product(
+                restored_book = Product(
                     author_id=author.id,
-                    title=legacy_title,
+                    title=old_book_title,
                     category="Book",
                     price=float(getattr(author, "ebook_price", None) or getattr(author, "paperback_price", None) or 0),
                     cover_image=getattr(author, "cover_image", None),
                     file_url=getattr(author, "pdf_file", None),
-                    product_code=legacy_code or f"GOP-2026-{author.id:04d}",
+                    product_code=old_book_code or f"GOP-2026-{author.id:04d}",
                     status=getattr(author, "book_status", None) or "Approved",
                 )
-                session.add(legacy_prod)
+                session.add(restored_book)
                 session.commit()
-                session.refresh(legacy_prod)
-                all_products.insert(0, legacy_prod)
-
+                session.refresh(restored_book)
+                all_products.insert(0, restored_book)
             total_all = len(all_products)
             approved_cnt = sum(
                 1 for x in all_products if str(getattr(x, "status", "") or "").strip().lower() == "approved"
