@@ -12,7 +12,7 @@ from security import get_signed_cookie, hash_password, set_signed_cookie
 router = APIRouter()
 templates = Jinja2Templates(directory="templates")
 
-
+ 
 def _shared_ui():
     from fastpai import get_navbar, FOOTER, TZ_REGIONS_DISTRICTS
     return get_navbar, FOOTER, TZ_REGIONS_DISTRICTS
@@ -690,9 +690,25 @@ def update_price(request: Request, ebook_price: float = Form(...), paperback_pri
 
     return RedirectResponse(url="/author-dashboard", status_code=303)
 
+def _parse_filter_date(raw_val: str):
+    txt = (raw_val or "").strip()
+    if not txt:
+        return None
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y"):
+        try:
+            return datetime.strptime(txt, fmt).date()
+        except ValueError:
+            continue
+    return None
+
 
 @router.get("/author-reports", response_class=HTMLResponse)
-def author_reports(request: Request, period: str = "all"):
+def author_reports(
+    request: Request,
+    period: str = "all",
+    start_date: str = "",
+    end_date: str = "",
+):
     get_navbar, FOOTER, _ = _shared_ui()
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
@@ -705,20 +721,50 @@ def author_reports(request: Request, period: str = "all"):
 
         all_purchases = session.exec(select(Purchase).where(Purchase.author_id == author.id)).all()
         now = datetime.utcnow()
+        today_d = now.date()
+        week_start_d = today_d - timedelta(days=7)
+        month_start_d = today_d - timedelta(days=30)
+
+        custom_from = _parse_filter_date(start_date)
+        custom_to = _parse_filter_date(end_date)
+        use_custom = bool(custom_from or custom_to)
+
+        clean_period = (period or "all").strip().lower()
+        if clean_period not in ("today", "week", "month", "year", "all", "custom"):
+            clean_period = "all"
+
         purchases = []
         for p in all_purchases:
-            if str(getattr(p, "status", "")).lower() not in ["paid", "completed", "success"]:
+            if str(getattr(p, "status", "") or "").strip().lower() not in ["paid", "completed", "success"]:
                 continue
+
             created = getattr(p, "created_at", None)
-            if period == "today" and created and created.date() != now.date():
-                continue
-            elif period == "week" and created and (now - created).days > 7:
-                continue
-            elif period == "month" and created and (now - created).days > 30:
-                continue
+            created_d = created.date() if isinstance(created, datetime) else None
+
+            if use_custom or clean_period == "custom":
+                if not created_d:
+                    continue
+                if custom_from and created_d < custom_from:
+                    continue
+                if custom_to and created_d > custom_to:
+                    continue
+            elif clean_period == "today":
+                if not created_d or created_d != today_d:
+                    continue
+            elif clean_period == "week":
+                if not created_d or created_d < week_start_d:
+                    continue
+            elif clean_period == "month":
+                if not created_d or created_d < month_start_d:
+                    continue
+            elif clean_period == "year":
+                if not created_d or created_d.year != today_d.year:
+                    continue
+
             purchases.append(p)
 
         total_sales = len(purchases)
+        total_gross = 0.0
         total_earnings = 0.0
         rows = ""
 
@@ -732,60 +778,125 @@ def author_reports(request: Request, period: str = "all"):
                 )
             ref_comm = float(getattr(p, "referral_commission", 0) or 0)
             royalty = max(0.0, amt - ref_comm) * 0.5
+            total_gross += amt
             total_earnings += royalty
             dt = p.created_at.strftime("%Y-%m-%d %H:%M") if getattr(p, "created_at", None) else "-"
 
             rows += (
                 f"<tr>"
                 f"<td style='padding:9px; border-bottom:1px solid #eee;'>{dt}</td>"
-                f"<td style='padding:9px; border-bottom:1px solid #eee;'>{p.book_title}</td>"
-                f"<td style='padding:9px; border-bottom:1px solid #eee;'>{p.format_bought}</td>"
-                f"<td style='padding:9px; border-bottom:1px solid #eee; font-weight:bold; color:#2ecc71;'>{royalty:,.0f} TZS</td>"
-                f"<td style='padding:9px; border-bottom:1px solid #eee;'>{p.status}</td>"
+                f"<td style='padding:9px; border-bottom:1px solid #eee;'>{str(getattr(p, 'book_title', '') or '').replace('<', '&lt;')}</td>"
+                f"<td style='padding:9px; border-bottom:1px solid #eee;'>{str(getattr(p, 'format_bought', '') or '').replace('<', '&lt;')}</td>"
+                f"<td style='padding:9px; border-bottom:1px solid #eee; font-weight:600;'>TZS {amt:,.0f}</td>"
+                f"<td style='padding:9px; border-bottom:1px solid #eee; font-weight:bold; color:#16a34a;'>TZS {royalty:,.0f}</td>"
+                f"<td style='padding:9px; border-bottom:1px solid #eee;'>{str(getattr(p, 'status', '') or '').replace('<', '&lt;')}</td>"
                 f"</tr>"
             )
 
+        if use_custom or clean_period == "custom":
+            from_lbl = custom_from.strftime("%Y-%m-%d") if custom_from else "Mwanzo"
+            to_lbl = custom_to.strftime("%Y-%m-%d") if custom_to else "Sasa"
+            active_label = f"Tarehe Husika ({from_lbl} → {to_lbl})"
+        else:
+            active_label = {
+                "today": f"Leo ({today_d.strftime('%Y-%m-%d')})",
+                "week": "Wiki Hii (Siku 7)",
+                "month": "Mwezi Huu (Siku 30)",
+                "year": f"Mwaka Huu ({today_d.year})",
+                "all": "Wakati Wote (All Time)",
+            }.get(clean_period, "Wakati Wote")
+
+        def _tab_style(key: str) -> str:
+            is_act = (not use_custom and clean_period == key)
+            bg = "#16a34a" if is_act else "#64748b"
+            return f"background:{bg}; color:white; padding:8px 14px; text-decoration:none; border-radius:6px; font-size:13px; font-weight:700;"
+
+        from_iso = custom_from.strftime("%Y-%m-%d") if custom_from else ""
+        to_iso = custom_to.strftime("%Y-%m-%d") if custom_to else ""
+
         return HTMLResponse(
             content=f"""
-            <html><body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
+            <html>
+            <head>
+                <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                <title>Ripoti za Mauzo — Gophigo</title>
+                <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+            </head>
+            <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#0f172a;">
                 {get_navbar(request)}
-                <div style="padding:35px 15px; max-width:1000px; margin:auto;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; flex-wrap:wrap; gap:10px;">
-                        <h1 style="color:#2c3e50; margin:0;">My Sales &amp; Royalty Reports</h1>
-                        <a href="/author-dashboard" style="background:#2c3e50; color:white; padding:10px 18px; text-decoration:none; border-radius:6px; font-weight:bold;">Back to Dashboard</a>
+                <div style="padding:32px 15px; max-width:1040px; margin:auto;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; flex-wrap:wrap; gap:10px;">
+                        <div>
+                            <h1 style="color:#0f172a; margin:0; font-size:24px;">📊 Ripoti za Mauzo &amp; Mapato</h1>
+                            <small style="color:#64748b;">Kipindi kinachoonekana: <strong>{active_label}</strong></small>
+                        </div>
+                        <a href="/author-dashboard" style="background:#0f172a; color:white; padding:10px 18px; text-decoration:none; border-radius:8px; font-weight:bold; font-size:13px;">← Rudi Dashboard</a>
                     </div>
 
-                    <div style="margin-bottom:20px; display:flex; gap:10px; flex-wrap:wrap;">
-                        <a href="/author-reports?period=today" style="background:{'#3498db' if period == 'today' else '#95a5a6'}; color:white; padding:8px 16px; text-decoration:none; border-radius:5px;">Today</a>
-                        <a href="/author-reports?period=week" style="background:{'#3498db' if period == 'week' else '#95a5a6'}; color:white; padding:8px 16px; text-decoration:none; border-radius:5px;">This Week</a>
-                        <a href="/author-reports?period=month" style="background:{'#3498db' if period == 'month' else '#95a5a6'}; color:white; padding:8px 16px; text-decoration:none; border-radius:5px;">This Month</a>
-                        <a href="/author-reports?period=all" style="background:{'#3498db' if period == 'all' else '#95a5a6'}; color:white; padding:8px 16px; text-decoration:none; border-radius:5px;">All Time</a>
+                    <div style="margin-bottom:14px; display:flex; gap:8px; flex-wrap:wrap;">
+                        <a href="/author-reports?period=today" style="{_tab_style('today')}">Siku (Leo)</a>
+                        <a href="/author-reports?period=week" style="{_tab_style('week')}">Wiki</a>
+                        <a href="/author-reports?period=month" style="{_tab_style('month')}">Mwezi</a>
+                        <a href="/author-reports?period=year" style="{_tab_style('year')}">Mwaka</a>
+                        <a href="/author-reports?period=all" style="{_tab_style('all')}">Zote (All Time)</a>
                     </div>
 
-                    <div style="background:white; padding:20px; border-radius:8px; box-shadow:0 4px 8px rgba(0,0,0,0.06); margin-bottom:20px;">
-                        <h3 style="margin-top:0; color:#2c3e50;">Summary</h3>
-                        <p style="font-size:16px;"><strong>Total Items Sold:</strong> {total_sales}</p>
-                        <p style="font-size:16px; color:#2ecc71;"><strong>Net Creator Payout (50%):</strong> {total_earnings:,.0f} TZS</p>
+                    <form method="GET" action="/author-reports" style="background:white; padding:14px 16px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.05); margin-bottom:20px; display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
+                        <input type="hidden" name="period" value="custom">
+                        <div>
+                            <label style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Kuanzia Tarehe:</label>
+                            <input type="date" name="start_date" value="{from_iso}" style="padding:8px 10px; border:1px solid #cbd5e1; border-radius:7px; font-size:13px;">
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Hadi Tarehe:</label>
+                            <input type="date" name="end_date" value="{to_iso}" style="padding:8px 10px; border:1px solid #cbd5e1; border-radius:7px; font-size:13px;">
+                        </div>
+                        <button type="submit" style="background:#2563eb; color:white; border:none; padding:9px 16px; border-radius:7px; font-weight:700; cursor:pointer; font-size:13px;">
+                            🔎 Onyesha Ripoti ya Tarehe
+                        </button>
+                        <a href="/author-reports?period=all" style="background:#e2e8f0; color:#0f172a; padding:9px 14px; border-radius:7px; text-decoration:none; font-weight:700; font-size:13px;">
+                            Reset
+                        </a>
+                    </form>
+
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:12px; margin-bottom:20px;">
+                        <div style="background:white; padding:18px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.05); border-left:4px solid #0f172a;">
+                            <div style="font-size:11.5px; color:#64748b; font-weight:700;">IDADA YA MAUZO</div>
+                            <div style="font-size:22px; font-weight:900; margin-top:4px;">{total_sales}</div>
+                        </div>
+                        <div style="background:white; padding:18px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.05); border-left:4px solid #2563eb;">
+                            <div style="font-size:11.5px; color:#1e40af; font-weight:700;">JUMLA YA MAUZO (GROSS)</div>
+                            <div style="font-size:22px; font-weight:900; color:#1e40af; margin-top:4px;">TZS {total_gross:,.0f}</div>
+                        </div>
+                        <div style="background:white; padding:18px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.05); border-left:4px solid #16a34a;">
+                            <div style="font-size:11.5px; color:#166534; font-weight:700;">MGAO WAKO (ROYALTY)</div>
+                            <div style="font-size:22px; font-weight:900; color:#16a34a; margin-top:4px;">TZS {total_earnings:,.0f}</div>
+                        </div>
                     </div>
 
-                    <div style="background:white; padding:15px; border-radius:8px; overflow-x:auto;">
+                    <div style="background:white; padding:16px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
                         <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
-                            <tr style="background:#34495e; color:white;">
-                                <th style="padding:10px;">Date</th>
-                                <th style="padding:10px;">Item</th>
-                                <th style="padding:10px;">Category</th>
-                                <th style="padding:10px;">Your Royalty</th>
-                                <th style="padding:10px;">Status</th>
-                            </tr>
-                            {rows or "<tr><td colspan='5' style='padding:15px; color:#777;'>No paid sales recorded for this period yet.</td></tr>"}
+                            <thead>
+                                <tr style="background:#0f172a; color:white;">
+                                    <th style="padding:10px;">Tarehe &amp; Saa</th>
+                                    <th style="padding:10px;">Bidhaa / Huduma</th>
+                                    <th style="padding:10px;">Aina</th>
+                                    <th style="padding:10px;">Kiasi</th>
+                                    <th style="padding:10px;">Mapato Yako</th>
+                                    <th style="padding:10px;">Hali</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {rows or "<tr><td colspan='6' style='padding:18px; text-align:center; color:#64748b;'>Hakuna mauzo yaliyolipwa katika kipindi au tarehe uliyochagua.</td></tr>"}
+                            </tbody>
                         </table>
                     </div>
                 </div>
                 {FOOTER}
-            </body></html>
+            </body>
+            </html>
             """
         )
-
 
 @router.get("/manage-tracks/{product_id}", response_class=HTMLResponse)
 def manage_tracks_page(request: Request, product_id: int):
