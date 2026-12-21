@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO   
 import json    
-import os                   
+import os                    
 import random                              
 from typing import Optional                 
 import uuid          
@@ -1035,7 +1035,33 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
             <div style="font-size:22px; font-weight:700; color:#16a34a; margin:10px 0 18px;">{price_label}</div>
             <a href="{buy_url}" style="display:block; width:100%; box-sizing:border-box; background:#2ecc71; color:white; padding:14px; border-radius:9px; text-decoration:none; font-weight:700; font-size:16px;">
                 Buy Now — {price_label}
+                full_item_url = f"{str(request.base_url).rstrip('/')}/item/{product.product_code}"
+                checkout_url = f"{str(request.base_url).rstrip('/')}/checkout-product/{product.id}"
             </a>
+            <div style="margin-top:16px; padding-top:14px; border-top:1px solid #e2e8f0; text-align:left; font-size:12.5px;">
+                <div style="font-weight:700; color:#334155; margin-bottom:5px;">🔗 Share / Item Link:</div>
+                <div style="display:flex; gap:6px; align-items:center;">
+                    <input id="itemShareLink" type="text" readonly value="{full_item_url}"
+                           style="flex:1; padding:8px 10px; border:1px solid #cbd5e1; border-radius:7px; background:#f8fafc; font-size:12px; color:#0f172a;">
+                    <button type="button" onclick="copyItemLink()"
+                            style="background:#0f172a; color:#facc15; border:none; padding:8px 12px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12px;">
+                        Copy
+                    </button>
+                </div>
+                <div style="margin-top:8px; font-size:11.5px; color:#64748b;">
+                    Direct Checkout: <a href="/checkout-product/{product.id}" style="color:#2563eb; word-break:break-all;">{checkout_url}</a>
+                </div>
+            </div>
+            <script>
+            function copyItemLink() {{
+                const inp = document.getElementById("itemShareLink");
+                inp.select();
+                inp.setSelectionRange(0, 99999);
+                navigator.clipboard.writeText(inp.value).then(() => {{
+                    alert("Link imenakiliwa: " + inp.value);
+                }});
+            }}
+            </script>
         </div>
     </div>
     {footer_html}
