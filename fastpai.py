@@ -5,7 +5,7 @@ from io import BytesIO
 import json    
 import os                    
 import random                               
-from typing import Optional                 
+from typing import Optional                  
 import uuid           
 import cloudinary 
 import cloudinary.uploader
@@ -336,7 +336,7 @@ def get_navbar(request: Request) -> str:
             if author:
                 partner_slug = author.author_reg_no or str(author.id)
 
-        links += f'<a href="/author/dashboard" style="color: #3498db; font-weight: bold; {link_style}">Dashboard</a>'
+        links += f'<a href="/author-dashboard" style="color: #3498db; font-weight: bold; {link_style}">Dashboard</a>'
         links += f"""
         <select onchange="if(this.value) window.location.href=this.value;" style="background:#16a34a; color:#ffffff; border:1px solid #4ade80; border-radius:6px; padding:5px 10px; font-weight:bold; font-size:12.5px; cursor:pointer;">
             <option value="">📤 Upload ▾</option>
