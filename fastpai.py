@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO   
 import json    
 import os                    
-import random                              
+import random                               
 from typing import Optional                 
 import uuid          
 import cloudinary 
@@ -1006,7 +1006,8 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
         price_label = f"TZS {price_val:,.0f}"
         desc_text = f"Bei: {price_label} — {author_text}"
         buy_url = f"/checkout-product/{product.id}"
-
+        full_item_url = f"{str(request.base_url).rstrip('/')}/item/{product.product_code}"
+        checkout_url = f"{str(request.base_url).rstrip('/')}/checkout-product/{product.id}"
         html = f"""<!DOCTYPE html>
 <html>
 <head>
@@ -1035,8 +1036,6 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
             <div style="font-size:22px; font-weight:700; color:#16a34a; margin:10px 0 18px;">{price_label}</div>
             <a href="{buy_url}" style="display:block; width:100%; box-sizing:border-box; background:#2ecc71; color:white; padding:14px; border-radius:9px; text-decoration:none; font-weight:700; font-size:16px;">
                 Buy Now — {price_label}
-                full_item_url = f"{str(request.base_url).rstrip('/')}/item/{product.product_code}"
-                checkout_url = f"{str(request.base_url).rstrip('/')}/checkout-product/{product.id}"
             </a>
             <div style="margin-top:16px; padding-top:14px; border-top:1px solid #e2e8f0; text-align:left; font-size:12.5px;">
                 <div style="font-weight:700; color:#334155; margin-bottom:5px;">🔗 Share / Item Link:</div>
