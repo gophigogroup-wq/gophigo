@@ -5,7 +5,7 @@ from io import BytesIO
 import json    
 import os                   
 import random                              
-from typing import Optional              
+from typing import Optional               
 import uuid          
 import cloudinary 
 import cloudinary.uploader
@@ -278,6 +278,13 @@ with engine.begin() as conn:
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS ticket_code VARCHAR;",
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS payment_plan VARCHAR DEFAULT 'full';",
         "ALTER TABLE shopitem ADD COLUMN IF NOT EXISTS sku VARCHAR;",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS car_make VARCHAR;",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS car_model VARCHAR;",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS car_year INTEGER;",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS car_condition VARCHAR DEFAULT 'Used';",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS transmission VARCHAR DEFAULT 'Automatic';",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS fuel_type VARCHAR DEFAULT 'Petrol';",
+        "ALTER TABLE product ADD COLUMN IF NOT EXISTS mileage_km INTEGER DEFAULT 0;",
         "ALTER TABLE shopitem ADD COLUMN IF NOT EXISTS unit VARCHAR DEFAULT 'Pcs';",
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS product_id INTEGER;",
     ]
@@ -333,6 +340,7 @@ def get_navbar(request: Request) -> str:
         links += f"""
         <select onchange="if(this.value) window.location.href=this.value;" style="background:#16a34a; color:#ffffff; border:1px solid #4ade80; border-radius:6px; padding:5px 10px; font-weight:bold; font-size:12.5px; cursor:pointer;">
             <option value="">📤 Upload ▾</option>
+            <option value="/author/showroom">🚗 Showroom / Gari (Car)</option>
             <option value="/author/upload-book">📚 Kitabu (Book)</option>
             <option value="/author/stays">🏨 Hotel &amp; Apartment</option>
             <option value="/author/restaurants">🍽️ Restaurant &amp; Delivery</option>
@@ -360,6 +368,7 @@ def get_navbar(request: Request) -> str:
         links += f"""
         <select onchange="if(this.value) window.location.href=this.value;" style="background:#1a252f; color:#f1c40f; border:1px solid #f1c40f; border-radius:6px; padding:4px 8px; font-weight:bold; font-size:12.5px; cursor:pointer;">
             <option value="">🏢 Approve Services ▾</option>
+            <option value="/admin/showroom">🚗 Cars &amp; Showroom</option>
             <option value="/admin/books">📚 Books (Vitabu)</option>
             <option value="/admin/stays">🏨 Hotels &amp; Apartments</option>
             <option value="/admin/restaurants">🍽️ Restaurants</option>
@@ -4090,6 +4099,536 @@ def author_manage_restaurants(request: Request):
     </body>
     </html>
     """
+@app.get("/author/showroom", response_class=HTMLResponse)
+def author_manage_showroom(request: Request, msg: str = "", err: str = ""):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/showroom", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login?next=/author/showroom", status_code=303)
+
+        cars = session.exec(
+            select(Product)
+            .where(Product.author_id == author.id, Product.category == "Car")
+            .order_by(Product.id.desc())
+        ).all()
+
+        rows = ""
+        for c in cars:
+            meta = session.execute(
+                text("SELECT car_make, car_model, car_year, car_condition, transmission, fuel_type, mileage_km FROM product WHERE id = :pid"),
+                {"pid": c.id},
+            ).first()
+            make = (meta[0] if meta else "") or ""
+            model = (meta[1] if meta else "") or ""
+            yr = meta[2] if (meta and meta[2]) else "-"
+            cond = (meta[3] if meta else "Used") or "Used"
+            trans = (meta[4] if meta else "Automatic") or "Automatic"
+            fuel = (meta[5] if meta else "Petrol") or "Petrol"
+            km = int((meta[6] if meta else 0) or 0)
+
+            pics = json.loads(c.gallery_images or "[]") or ([c.cover_image] if c.cover_image else [])
+            st_color = "#16a34a" if c.status == "Approved" else ("#dc2626" if c.status == "Rejected" else "#d97706")
+            rows += f"""
+            <tr style="border-bottom:1px solid #e2e8f0;">
+                <td style="padding:10px;">
+                    <strong>{str(c.title).replace("<", "&lt;")}</strong><br>
+                    <small style="color:#64748b;">{make} {model} ({yr}) • {cond} • {trans} • {fuel} • {km:,} km • 📸 {len(pics)}</small>
+                </td>
+                <td style="padding:10px;">{c.region or '-'} ({c.district or '-'})</td>
+                <td style="padding:10px; font-weight:800; color:#16a34a;">TZS {float(c.price or 0):,.0f}</td>
+                <td style="padding:10px;">
+                    <span style="color:{st_color}; font-weight:800;">{c.status}</span><br>
+                    <a href="/showroom/{c.id}" target="_blank" style="font-size:12px; color:#2563eb; text-decoration:none; font-weight:700;">👁️ Angalia Gari</a>
+                </td>
+            </tr>
+            """
+
+        saved_phone = str(author.payout_account or author.phone_number or "").replace('"', "&quot;")
+        saved_name = str(author.payout_account_name or author.fullname or "").replace('"', "&quot;")
+
+    region_options = "".join(
+        f'<option value="{reg}" {"selected" if reg == "Dar es Salaam" else ""}>{reg}</option>'
+        for reg in sorted(TZ_REGIONS_DISTRICTS.keys())
+    )
+    default_districts = "".join(
+        f'<option value="{d}">{d}</option>'
+        for d in TZ_REGIONS_DISTRICTS.get("Dar es Salaam", [])
+    )
+    regions_json = json.dumps(TZ_REGIONS_DISTRICTS)
+
+    banner = ""
+    if msg:
+        banner = f'<div style="background:#dcfce7; color:#166534; padding:12px 16px; border-radius:10px; margin-bottom:16px; font-weight:700;">✅ {str(msg).replace("<", "&lt;")}</div>'
+    elif err:
+        banner = f'<div style="background:#fee2e2; color:#991b1b; padding:12px 16px; border-radius:10px; margin-bottom:16px; font-weight:700;">⚠️ {str(err).replace("<", "&lt;")}</div>'
+
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Showroom &amp; Magari — Gophigo</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body style="font-family:'Poppins', Arial, sans-serif; background:#f4f6f9; margin:0; color:#1e293b;">
+    {get_navbar(request)}
+    <div style="max-width:980px; margin:28px auto; padding:0 15px;">
+        {banner}
+        <div style="background:white; padding:24px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-bottom:24px;">
+            <h2 style="margin:0 0 6px; color:#0f172a;">🚗 Sajili Gari / Showroom Yako</h2>
+            <p style="margin:0 0 16px; color:#64748b; font-size:13px;">Weka taarifa kamili za gari, bei, na picha zisizopungua 3 (Nje, Ndani, Injini/Nyuma).</p>
+
+            <form action="/author/showroom/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:10px;">
+                <input type="text" name="title" placeholder="Kichwa cha Tangazo (mfano: Toyota Harrier 2018)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+                <input type="text" name="car_make" placeholder="Kampuni / Make (mfano: Toyota)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+                <input type="text" name="car_model" placeholder="Model (mfano: Harrier / Alphard)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+                <input type="number" name="car_year" placeholder="Mwaka (mfano: 2018)" min="1985" max="2027" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+
+                <select name="car_condition" style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
+                    <option value="Used">Used (Limetumika)</option>
+                    <option value="New">New / Brand New (Jipya)</option>
+                    <option value="Foreign Used">Foreign Used (Toka Nje)</option>
+                </select>
+                <select name="transmission" style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
+                    <option value="Automatic">Automatic</option>
+                    <option value="Manual">Manual</option>
+                </select>
+                <select name="fuel_type" style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
+                    <option value="Petrol">Petrol</option>
+                    <option value="Diesel">Diesel</option>
+                    <option value="Hybrid">Hybrid</option>
+                    <option value="Electric">Electric</option>
+                </select>
+                <input type="number" name="mileage_km" placeholder="Kilomita (Km, mfano: 45000)" min="0" value="0" style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+
+                <select name="region" id="carRegSel" onchange="updateCarDists()" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
+                    {region_options}
+                </select>
+                <select name="district" id="carDistSel" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
+                    {default_districts}
+                </select>
+                <input type="number" name="price" placeholder="Bei ya Gari TZS (mfano: 28000000)" min="50000" step="1000" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+
+                <div style="grid-column:1 / -1;">
+                    <label style="display:block; font-size:12.5px; font-weight:700; margin-bottom:4px;">Maelezo ya Gari (Hali, Vibali, Usajili, n.k.)</label>
+                    <textarea name="description" rows="2" placeholder="Elezea hali ya gari, vibali, usajili, au masharti ya malipo..." style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; box-sizing:border-box;"></textarea>
+                </div>
+
+                <div style="grid-column:1 / -1; background:#f8fafc; padding:12px; border-radius:8px; border:1px solid #e2e8f0;">
+                    <strong style="font-size:13px; color:#0f172a; display:block; margin-bottom:8px;">💳 Taarifa za Kupokea Malipo / Booking:</strong>
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:10px;">
+                        <select name="payout_method" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
+                            <option value="Lipa Namba - M-Pesa">Lipa Namba - M-Pesa</option>
+                            <option value="Lipa Namba - Mixx by Yas">Lipa Namba - Mixx by Yas</option>
+                            <option value="Lipa Namba - Airtel Money">Lipa Namba - Airtel Money</option>
+                            <option value="Lipa Namba - Benki (TANQR)">Lipa Namba - Benki (TANQR)</option>
+                            <option value="Simu - M-Pesa">Simu - M-Pesa</option>
+                            <option value="Benki - CRDB">Benki - CRDB</option>
+                            <option value="Benki - NMB">Benki - NMB</option>
+                        </select>
+                        <input type="text" name="payout_account" value="{saved_phone}" placeholder="Lipa Namba / Simu / Akaunti" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+                        <input type="text" name="payout_account_name" value="{saved_name}" placeholder="Jina la Mpokeaji" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+                    </div>
+                </div>
+
+                <div style="grid-column:1 / -1; background:#eff6ff; padding:14px; border-radius:8px; border:1.5px dashed #2563eb;">
+                    <label style="display:block; font-size:13px; font-weight:700; color:#1e3a8a; margin-bottom:6px;">
+                        📸 Picha za Gari (Chagua Picha Angalau 3):
+                    </label>
+                    <input type="file" name="photos" accept="image/*" multiple required style="width:100%; padding:8px; background:white; border:1px solid #cbd5e1; border-radius:7px; box-sizing:border-box;">
+                </div>
+
+                <button type="submit" style="grid-column:1 / -1; background:#16a34a; color:white; border:none; padding:13px; border-radius:8px; font-weight:800; font-size:15px; cursor:pointer;">
+                    🚀 Wasilisha Gari Kwenye Showroom
+                </button>
+            </form>
+        </div>
+
+        <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); overflow-x:auto;">
+            <h3 style="margin:0 0 12px; color:#0f172a;">🚙 Magari Yako Kwenye Showroom</h3>
+            <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
+                <thead>
+                    <tr style="background:#f8fafc; border-bottom:2px solid #e2e8f0;">
+                        <th style="padding:10px;">Gari &amp; Sifa</th>
+                        <th style="padding:10px;">Mahali</th>
+                        <th style="padding:10px;">Bei</th>
+                        <th style="padding:10px;">Hali</th>
+                    </tr>
+                </thead>
+                <tbody>{rows or '<tr><td colspan="4" style="padding:18px; text-align:center; color:#64748b;">Bado hujasajili gari lolote.</td></tr>'}</tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+    const CAR_TZ_DATA = {regions_json};
+    function updateCarDists() {{
+        const reg = document.getElementById('carRegSel').value;
+        const distSel = document.getElementById('carDistSel');
+        distSel.innerHTML = '';
+        (CAR_TZ_DATA[reg] || []).forEach(d => {{
+            const opt = document.createElement('option');
+            opt.value = d;
+            opt.textContent = d;
+            distSel.appendChild(opt);
+        }});
+    }}
+    </script>
+    {FOOTER}
+</body>
+</html>"""
+
+
+@app.post("/author/showroom/add")
+async def author_add_car(
+    request: Request,
+    title: str = Form(...),
+    car_make: str = Form(...),
+    car_model: str = Form(...),
+    car_year: int = Form(...),
+    car_condition: str = Form("Used"),
+    transmission: str = Form("Automatic"),
+    fuel_type: str = Form("Petrol"),
+    mileage_km: int = Form(0),
+    region: str = Form(...),
+    district: str = Form(""),
+    price: float = Form(...),
+    description: str = Form(""),
+    payout_method: str = Form(...),
+    payout_account: str = Form(...),
+    payout_account_name: str = Form(...),
+    photos: list[UploadFile] = File(...),
+):
+    from urllib.parse import quote
+
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/showroom", status_code=303)
+
+    valid_photos = [p for p in photos if p and p.filename]
+    if len(valid_photos) < 3:
+        return RedirectResponse(
+            url=f"/author/showroom?err={quote('Tafadhali pakia picha zisizopungua 3 za gari.')}",
+            status_code=303,
+        )
+
+    uploaded_urls: list[str] = []
+    for photo in valid_photos[:8]:
+        up = cloudinary.uploader.upload(photo.file, folder="gophigo_showroom", resource_type="image")
+        if up.get("secure_url"):
+            uploaded_urls.append(up["secure_url"])
+
+    if len(uploaded_urls) < 3:
+        return RedirectResponse(
+            url=f"/author/showroom?err={quote('Imeshindwa kupakia angalau picha 3 za gari. Jaribu tena.')}",
+            status_code=303,
+        )
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login?next=/author/showroom", status_code=303)
+
+        car = Product(
+            author_id=author.id,
+            title=title.strip(),
+            ussd_short_name=title.strip()[:14],
+            category="Car",
+            price=float(price),
+            description=(description or "").strip() or None,
+            cover_image=uploaded_urls[0],
+            gallery_images=json.dumps(uploaded_urls),
+            region=region.strip(),
+            region_code=region.strip()[:3].upper(),
+            district=district.strip().title(),
+            payout_method=payout_method.strip(),
+            payout_account=payout_account.strip(),
+            payout_account_name=payout_account_name.strip().title(),
+            product_code=f"CAR-{uuid.uuid4().hex[:6].upper()}",
+            status="Pending Review",
+        )
+        session.add(car)
+        session.commit()
+        session.refresh(car)
+
+        session.execute(
+            text(
+                "UPDATE product SET car_make = :mk, car_model = :md, car_year = :yr, "
+                "car_condition = :cd, transmission = :tr, fuel_type = :fl, mileage_km = :km WHERE id = :pid"
+            ),
+            {
+                "mk": car_make.strip(),
+                "md": car_model.strip(),
+                "yr": int(car_year),
+                "cd": car_condition.strip(),
+                "tr": transmission.strip(),
+                "fl": fuel_type.strip(),
+                "km": max(0, int(mileage_km or 0)),
+                "pid": car.id,
+            },
+        )
+        session.commit()
+
+    return RedirectResponse(
+        url=f"/author/showroom?msg={quote('Gari limewasilishwa kwenye Showroom na linasubiri uhakiki wa Admin.')}",
+        status_code=303,
+    )
+
+
+@app.get("/showroom/{product_id}", response_class=HTMLResponse)
+def view_showroom_car_page(request: Request, product_id: int):
+    with Session(engine) as session:
+        car = session.get(Product, product_id)
+        if not car or car.category != "Car":
+            return HTMLResponse(
+                f"{get_navbar(request)}<h2 style='text-align:center; padding:50px;'>Gari halikupatikana.</h2>{FOOTER}",
+                status_code=404,
+            )
+
+        meta = session.execute(
+            text("SELECT car_make, car_model, car_year, car_condition, transmission, fuel_type, mileage_km, contact_phone FROM product WHERE id = :pid"),
+            {"pid": car.id},
+        ).first()
+        make = (meta[0] if meta else "") or "-"
+        model = (meta[1] if meta else "") or "-"
+        yr = meta[2] if (meta and meta[2]) else "-"
+        cond = (meta[3] if meta else "Used") or "Used"
+        trans = (meta[4] if meta else "Automatic") or "Automatic"
+        fuel = (meta[5] if meta else "Petrol") or "Petrol"
+        km = int((meta[6] if meta else 0) or 0)
+        c_phone = (meta[7] if (meta and meta[7]) else car.payout_account) or ""
+
+        pics = json.loads(car.gallery_images or "[]") or ([car.cover_image] if car.cover_image else [])
+        gallery_html = "".join(
+            f'<img src="{u}" style="width:100%; height:210px; object-fit:cover; border-radius:10px;">'
+            for u in pics
+        )
+        desc_txt = (car.description or "").strip().replace("<", "&lt;").replace(">", "&gt;")
+        wa_digits = _normalize_tz_phone(c_phone)
+
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{car.title} — Gophigo Showroom</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body style="font-family:'Poppins', Arial, sans-serif; background:#f4f6f9; margin:0; color:#1e293b;">
+    {get_navbar(request)}
+    <div style="max-width:920px; margin:25px auto; padding:0 15px;">
+        <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div>
+                    <span style="background:#0f172a; color:#facc15; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:800;">🚗 GOPHIGO SHOWROOM</span>
+                    <h1 style="margin:8px 0 4px; font-size:24px;">{str(car.title).replace("<", "&lt;")}</h1>
+                    <p style="margin:0; color:#64748b; font-size:13.5px;">📍 {car.district or ''}, {car.region or ''} • <strong style="color:#16a34a; font-size:16px;">TZS {float(car.price or 0):,.0f}</strong></p>
+                </div>
+                <div style="display:flex; gap:8px;">
+                    <a href="tel:{c_phone}" style="background:#0f172a; color:white; padding:9px 14px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:700;">📞 Piga Muuzaji</a>
+                    <a href="https://wa.me/{wa_digits}?text=Habari%2C%20ninavutiwa%20na%20gari%20{car.title}" target="_blank" style="background:#25D366; color:white; padding:9px 14px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:700;">💬 WhatsApp</a>
+                </div>
+            </div>
+
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px; margin-top:14px;">
+                {gallery_html}
+            </div>
+
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:10px; background:#f8fafc; padding:14px; border-radius:10px; margin-top:16px; border:1px solid #e2e8f0; font-size:13px;">
+                <div><small style="color:#64748b; display:block;">Make / Model</small><strong>{make} {model}</strong></div>
+                <div><small style="color:#64748b; display:block;">Mwaka</small><strong>{yr}</strong></div>
+                <div><small style="color:#64748b; display:block;">Hali</small><strong>{cond}</strong></div>
+                <div><small style="color:#64748b; display:block;">Gearbox</small><strong>{trans}</strong></div>
+                <div><small style="color:#64748b; display:block;">Mafuta</small><strong>{fuel}</strong></div>
+                <div><small style="color:#64748b; display:block;">Kilomita</small><strong>{km:,} km</strong></div>
+            </div>
+
+            <p style="margin:14px 0 0; font-size:13.5px; color:#334155; line-height:1.6;">{desc_txt or 'Wasiliana na muuzaji kwa ukaguzi wa gari na makubaliano ya malipo.'}</p>
+        </div>
+
+        <form action="/showroom/{car.id}/book" method="POST" style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06);">
+            <h3 style="margin-top:0;">📝 Weka Booking / Ombi la Ununuzi wa Gari</h3>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; margin-bottom:14px;">
+                <input type="text" name="customer_name" placeholder="Jina Lako Kamili" required style="padding:11px; border:1px solid #cbd5e1; border-radius:8px;">
+                <input type="tel" name="phone_number" placeholder="Namba ya Simu (07...)" required style="padding:11px; border:1px solid #cbd5e1; border-radius:8px;">
+                <input type="date" name="viewing_date" required style="padding:11px; border:1px solid #cbd5e1; border-radius:8px;">
+            </div>
+            <button type="submit" style="width:100%; background:#16a34a; color:white; border:none; padding:13px; border-radius:8px; font-weight:800; font-size:15px; cursor:pointer;">
+                ✅ Wasilisha Booking / Ombi la Gari
+            </button>
+        </form>
+    </div>
+    {FOOTER}
+</body>
+</html>"""
+
+
+@app.post("/showroom/{product_id}/book")
+async def submit_showroom_booking(
+    request: Request,
+    product_id: int,
+    customer_name: str = Form(...),
+    phone_number: str = Form(...),
+    viewing_date: str = Form(""),
+):
+    with Session(engine) as session:
+        car = session.get(Product, product_id)
+        if not car or car.category != "Car":
+            return RedirectResponse("/", status_code=303)
+
+        cust_email = get_signed_cookie(request, "customer_email")
+        cust = session.exec(select(Customer).where(Customer.email == cust_email)).first() if cust_email else None
+        if not cust:
+            cust = session.exec(select(Customer)).first()
+        if not cust:
+            cust = Customer(
+                fullname=customer_name.strip(),
+                email=f"guest_{uuid.uuid4().hex[:6]}@gophigo.co.tz",
+                password="guest_checkout_only",
+            )
+            session.add(cust)
+            session.commit()
+            session.refresh(cust)
+
+        ref = f"CAR-{uuid.uuid4().hex[:6].upper()}"
+        p = Purchase(
+            customer_id=cust.id,
+            author_id=car.author_id,
+            book_title=f"{car.title} (Ukaguzi/Booking: {viewing_date or 'Haraka'})",
+            format_bought="Car",
+            phone_number=phone_number.strip(),
+            region=car.region,
+            reference=ref,
+            status="pending",
+            amount_paid=0.0,
+            total_price=float(car.price or 0),
+            balance_due=float(car.price or 0),
+            check_in_date=viewing_date or None,
+        )
+        session.add(p)
+        session.commit()
+
+    return HTMLResponse(
+        f"{get_navbar(request)}<div style='max-width:540px; margin:40px auto; background:white; padding:26px; border-radius:14px; text-align:center; box-shadow:0 3px 12px rgba(0,0,0,0.08);'>"
+        f"<h2 style='color:#16a34a;'>🚗 Booking Yako Imepokelewa!</h2>"
+        f"<p>Kumbukumbu: <strong>{ref}</strong> • Gari: <strong>{car.title}</strong></p>"
+        f"<p style='color:#64748b; font-size:13.5px;'>Muuzaji atawasiliana nawe kupitia <strong>{phone_number}</strong> kwa ajili ya ukaguzi wa gari.</p>"
+        f"<a href='/' style='display:inline-block; margin-top:12px; background:#0f172a; color:white; padding:10px 20px; border-radius:8px; text-decoration:none; font-weight:700;'>Rudi Sokoni</a></div>{FOOTER}"
+    )
+
+
+@app.get("/admin/showroom", response_class=HTMLResponse)
+def admin_manage_showroom(request: Request, msg: str = "", err: str = ""):
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+
+    with Session(engine) as session:
+        cars = session.exec(
+            select(Product).where(Product.category == "Car").order_by(Product.id.desc())
+        ).all()
+
+        rows = ""
+        for c in cars:
+            pics = json.loads(c.gallery_images or "[]") or ([c.cover_image] if c.cover_image else [])
+            thumbs = "".join(
+                f'<a href="{u}" target="_blank"><img src="{u}" style="width:50px; height:42px; object-fit:cover; border-radius:5px; border:1px solid #cbd5e1;"></a>'
+                for u in pics[:4]
+            )
+            st_val = getattr(c, "status", None) or "Pending Review"
+            st_color = "#16a34a" if st_val == "Approved" else ("#dc2626" if st_val == "Rejected" else "#d97706")
+            rows += f"""
+            <tr style="border-bottom:1px solid #eee;">
+                <td style="padding:10px;">
+                    <strong>{str(c.title).replace("<", "&lt;")}</strong><br>
+                    <small style="color:#64748b;">💳 {c.payout_method or '-'}: {c.payout_account or '-'}</small>
+                    <div style="display:flex; gap:5px; margin-top:5px; flex-wrap:wrap;">{thumbs}</div>
+                </td>
+                <td style="padding:10px;">{c.region or '-'} ({c.district or '-'})</td>
+                <td style="padding:10px; font-weight:800;">TZS {float(c.price or 0):,.0f}</td>
+                <td style="padding:10px;">
+                    <div style="color:{st_color}; font-weight:800; margin-bottom:6px;">{st_val}</div>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <form method="post" action="/admin/showroom/approve/{c.id}" style="margin:0;">
+                            <button type="submit" style="background:#16a34a; color:#fff; border:none; padding:6px 11px; border-radius:5px; cursor:pointer; font-size:12px; font-weight:700;">✓ Approve</button>
+                        </form>
+                        <form method="post" action="/admin/showroom/reject/{c.id}" style="margin:0;">
+                            <button type="submit" style="background:#dc2626; color:#fff; border:none; padding:6px 11px; border-radius:5px; cursor:pointer; font-size:12px; font-weight:700;">✕ Reject</button>
+                        </form>
+                    </div>
+                </td>
+            </tr>
+            """
+
+    banner = ""
+    if msg:
+        banner = f'<div style="background:#dcfce7; color:#166534; padding:10px 14px; border-radius:8px; margin-bottom:14px; font-weight:700;">✅ {str(msg).replace("<", "&lt;")}</div>'
+    elif err:
+        banner = f'<div style="background:#fee2e2; color:#991b1b; padding:10px 14px; border-radius:8px; margin-bottom:14px; font-weight:700;">⚠️ {str(err).replace("<", "&lt;")}</div>'
+
+    return HTMLResponse(f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin — Showroom &amp; Magari</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body style="font-family:'Poppins', Arial, sans-serif; background:#f4f6f9; margin:0; color:#0f172a;">
+    {get_navbar(request)}
+    <div style="max-width:1020px; margin:28px auto; padding:0 15px;">
+        <div style="background:#fff; padding:22px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,.06); overflow-x:auto;">
+            <h2 style="margin:0 0 14px;">🚗 Simamia &amp; Approve Magari (Showroom)</h2>
+            {banner}
+            <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
+                <thead>
+                    <tr style="background:#f8fafc; border-bottom:2px solid #e2e8f0;">
+                        <th style="padding:10px;">Gari &amp; Picha</th>
+                        <th style="padding:10px;">Mahali</th>
+                        <th style="padding:10px;">Bei</th>
+                        <th style="padding:10px;">Hali &amp; Hatua</th>
+                    </tr>
+                </thead>
+                <tbody>{rows or '<tr><td colspan="4" style="padding:18px; text-align:center; color:#64748b;">Hakuna gari lililowasilishwa bado.</td></tr>'}</tbody>
+            </table>
+        </div>
+    </div>
+    {FOOTER}
+</body>
+</html>""")
+
+
+@app.post("/admin/showroom/approve/{product_id}")
+def admin_approve_car(request: Request, product_id: int):
+    from urllib.parse import quote
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+    with Session(engine) as session:
+        c = session.get(Product, product_id)
+        if c and c.category == "Car":
+            c.status = "Approved"
+            session.add(c)
+            session.commit()
+            return RedirectResponse(url=f"/admin/showroom?msg={quote(f'Gari \"{c.title}\" limeidhinishwa!')}", status_code=303)
+    return RedirectResponse(url="/admin/showroom", status_code=303)
+
+
+@app.post("/admin/showroom/reject/{product_id}")
+def admin_reject_car(request: Request, product_id: int):
+    from urllib.parse import quote
+    if not get_signed_cookie(request, "admin_session"):
+        return RedirectResponse(url="/admin-login", status_code=303)
+    with Session(engine) as session:
+        c = session.get(Product, product_id)
+        if c and c.category == "Car":
+            c.status = "Rejected"
+            session.add(c)
+            session.commit()
+            return RedirectResponse(url=f"/admin/showroom?err={quote(f'Gari \"{c.title}\" limekataliwa.')}", status_code=303)
+    return RedirectResponse(url="/admin/showroom", status_code=303)
 
 @app.post("/author/restaurants/dispatch/{purchase_id}")
 def dispatch_restaurant_rider(
