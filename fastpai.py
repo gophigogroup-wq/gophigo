@@ -1725,12 +1725,14 @@ def author_lipapolepole_page(request: Request, submitted: int = 0):
                 <td style="padding:10px;"><small>{ev_cohorts or 'Hakuna msimu'}</small></td>
                 <td style="padding:10px;">{status_badge}</td>
                 <td style="padding:10px;">Wateja: {len(ev_plans)}<br><strong style="color:#16a34a;">TZS {partner_earnings:,.0f}</strong><br><small style="color:#64748b;">(95% Mgao Wako)</small></td>
-                
+             </tr>
+             """
+
     return f"""
     <html>
     <head>
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Matukio Makubwa (LipaPolepole) — GOPHIGO Partner</title>
+        <title>Matukio Makubwa (LipaPolepole) - GOPHIGO Partner</title>
     </head>
     <body style="font-family:Poppins, Arial, sans-serif; background:#f1f5f9; margin:0; color:#0f172a;">
         {get_navbar(request)}
