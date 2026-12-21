@@ -3,9 +3,8 @@ from urllib.parse import quote
 import cloudinary.uploader
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
+from fastapi.templating import Jinja2Templates 
 from sqlmodel import Session, select
-
 from database import engine
 from models import Author, Customer, Product, ProductTrack, Purchase
 from security import get_signed_cookie, hash_password, set_signed_cookie
@@ -218,7 +217,6 @@ def process_registration(
     set_signed_cookie(response, "author_email", clean_email)
     return response
 
-
 @router.get("/author-dashboard", response_class=HTMLResponse)
 def author_dashboard(request: Request, cat_filter: str = "All", msg: str = "", err: str = ""):
     get_navbar, FOOTER, _ = _shared_ui()
@@ -257,30 +255,6 @@ def author_dashboard(request: Request, cat_filter: str = "All", msg: str = "", e
                     .order_by(Product.id.desc())
                 ).all()
             )
-
-            # Hakikisha kitabu cha zamani cha mwandishi (mfano The Untouchable Life) kipo kwenye orodha
-            old_book_title = str(getattr(author, "book_title", None) or "").strip()
-            old_book_code = str(getattr(author, "book_id", None) or "").strip()
-            existing_titles = {str(getattr(x, "title", None) or "").strip().lower() for x in all_products}
-            existing_codes = {str(getattr(x, "product_code", None) or "").strip().lower() for x in all_products}
-
-            if old_book_title and old_book_title.lower() not in existing_titles and (
-                not old_book_code or old_book_code.lower() not in existing_codes
-            ):
-                restored_book = Product(
-                    author_id=author.id,
-                    title=old_book_title,
-                    category="Book",
-                    price=float(getattr(author, "ebook_price", None) or getattr(author, "paperback_price", None) or 0),
-                    cover_image=getattr(author, "cover_image", None),
-                    file_url=getattr(author, "pdf_file", None),
-                    product_code=old_book_code or f"GOP-2026-{author.id:04d}",
-                    status=getattr(author, "book_status", None) or "Approved",
-                )
-                session.add(restored_book)
-                session.commit()
-                session.refresh(restored_book)
-                all_products.insert(0, restored_book)
 
             total_all = len(all_products)
             approved_cnt = sum(
@@ -403,12 +377,12 @@ def author_dashboard(request: Request, cat_filter: str = "All", msg: str = "", e
                     </td>
                     <td style="padding:10px; white-space:nowrap;">
                         <div style="display:inline-flex; gap:6px; align-items:center; flex-wrap:nowrap;">
-                            <a href="{buy_path}" target="_blank" style="background:#16a34a; color:white; padding:5px 10px; border-radius:6px; text-decoration:none; font-size:12px; font-weight:700; white-space:nowrap;">💳 Buy Link</a>
+                            <a href="{buy_path}" target="_blank" style="background:#16a34a; color:white; padding:5px 10px; border-radius:6px; text-decoration:none; font-size:12px; font-weight:700; white-space:nowrap;">Buy Link</a>
                             <button type="button" onclick="copyAuthorDashLink('{full_buy_url}')" style="background:#e2e8f0; color:#0f172a; border:none; padding:5px 9px; border-radius:6px; font-size:11.5px; font-weight:700; cursor:pointer; white-space:nowrap;">Copy</button>
                         </div>
                     </td>
                     <td style="padding:10px; white-space:nowrap;">
-                        <a href="{view_manage_path}" style="background:#0f172a; color:#facc15; padding:5px 11px; border-radius:6px; text-decoration:none; font-size:12px; font-weight:700; white-space:nowrap; display:inline-block;">👁️ View</a>
+                        <a href="{view_manage_path}" style="background:#0f172a; color:#facc15; padding:5px 11px; border-radius:6px; text-decoration:none; font-size:12px; font-weight:700; white-space:nowrap; display:inline-block;">View</a>
                     </td>
                 </tr>
                 """
@@ -446,7 +420,7 @@ def author_dashboard(request: Request, cat_filter: str = "All", msg: str = "", e
                 </div>
 
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
-                    <h3 style="margin:0; color:#0f172a;">📋 Orodha ya Bidhaa &amp; Huduma Zako ({len(filtered_products)})</h3>
+                    <h3 style="margin:0; color:#0f172a;">Orodha ya Bidhaa &amp; Huduma Zako ({len(filtered_products)})</h3>
                     <form method="GET" action="/author-dashboard" style="margin:0;">
                         <select name="cat_filter" onchange="this.form.submit()" style="padding:7px 11px; border:1px solid #cbd5e1; border-radius:7px; background:white; font-size:12.5px; font-weight:600;">
                             {"".join(cat_options)}
@@ -567,11 +541,11 @@ def author_manage_listing_view(request: Request, product_id: int, msg: str = "")
         <div style="background:white; padding:24px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06);">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
                 <div>
-                    <h2 style="margin:0;">✏️ Hariri au Futa: {title_val}</h2>
+                    <h2 style="margin:0;">Hariri au Futa: {title_val}</h2>
                     <small style="color:#64748b;">Code: {p_code or "-"} • Hali ya sasa: <strong>{status_val}</strong></small>
                 </div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                    <a href="{customer_view_url}" target="_blank" style="background:#0f172a; color:#facc15; padding:8px 13px; border-radius:8px; text-decoration:none; font-size:12.5px; font-weight:700;">👁️ Ukurasa wa Mteja</a>
+                    <a href="{customer_view_url}" target="_blank" style="background:#0f172a; color:#facc15; padding:8px 13px; border-radius:8px; text-decoration:none; font-size:12.5px; font-weight:700;">Ukurasa wa Mteja</a>
                     <a href="/author-dashboard" style="background:#e2e8f0; color:#0f172a; padding:8px 13px; border-radius:8px; text-decoration:none; font-size:12.5px; font-weight:700;">← Rudi Dashboard</a>
                 </div>
             </div>
@@ -605,18 +579,18 @@ def author_manage_listing_view(request: Request, product_id: int, msg: str = "")
                 </div>
 
                 <button type="submit" style="background:#16a34a; color:white; border:none; padding:12px; border-radius:8px; font-weight:800; font-size:14.5px; cursor:pointer;">
-                    💾 Hifadhi Mabadiliko (Edit)
+                    Hifadhi Mabadiliko (Edit)
                 </button>
             </form>
 
             <div style="background:#fef2f2; border:1px solid #fecaca; padding:16px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
                 <div>
-                    <strong style="color:#991b1b; font-size:14px;">🗑️ Futa Bidhaa / Huduma Hii Kabisa</strong>
+                    <strong style="color:#991b1b; font-size:14px;">Futa Bidhaa / Huduma Hii Kabisa</strong>
                     <div style="font-size:12px; color:#7f1d1d;">Kitendo hiki kitaondoa rekodi hii kwenye orodha yako ya Author Dashboard.</div>
                 </div>
                 <form method="POST" action="/author-dashboard/delete/{prod.id}" onsubmit="return confirm('Una uhakika unataka kufuta kabisa bidhaa/huduma hii?');" style="margin:0;">
                     <button type="submit" style="background:#dc2626; color:white; border:none; padding:10px 16px; border-radius:8px; font-weight:800; font-size:13px; cursor:pointer;">
-                        🗑️ Futa Kabisa
+                        Futa Kabisa
                     </button>
                 </form>
             </div>
