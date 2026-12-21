@@ -2,7 +2,7 @@ from datetime import datetime
 import cloudinary.uploader
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse 
-from fastapi.templating import Jinja2Templates  
+from fastapi.templating import Jinja2Templates   
 from sqlmodel import Session, select
  
 from database import engine 
@@ -279,48 +279,6 @@ def author_dashboard(request: Request, cat_filter: str = "All"):
                 session.commit()
                 session.refresh(restored_book)
                 all_products.insert(0, restored_book)
-
-            # Hakikisha kitabu cha zamani cha mwandishi (mfano The Untouchable Life) kipo kwenye orodha
-            old_book_title = str(getattr(author, "book_title", None) or "").strip()
-            old_book_code = str(getattr(author, "book_id", None) or "").strip()
-            existing_titles = {str(getattr(x, "title", None) or "").strip().lower() for x in all_products}
-            existing_codes = {str(getattr(x, "product_code", None) or "").strip().lower() for x in all_products}
-
-            if old_book_title and old_book_title.lower() not in existing_titles and (
-                not old_book_code or old_book_code.lower() not in existing_codes
-            ):
-                restored_book = Product(
-                    author_id=author.id,
-                    title=old_book_title,
-                    category="Book",
-                    price=float(getattr(author, "ebook_price", None) or getattr(author, "paperback_price", None) or 0),
-                    cover_image=getattr(author, "cover_image", None),
-                    file_url=getattr(author, "pdf_file", None),
-                    product_code=old_book_code or f"GOP-2026-{author.id:04d}",
-                    status=getattr(author, "book_status", None) or "Approved",
-                )
-                session.add(restored_book)
-                session.commit()
-                session.refresh(restored_book)
-                all_products.insert(0, restored_book)
-            total_all = len(all_products)
-            approved_cnt = sum(
-                1 for x in all_products if str(getattr(x, "status", "") or "").strip().lower() == "approved"
-            )
-            pending_cnt = sum(
-                1
-                for x in all_products
-                if "pending" in str(getattr(x, "status", "") or "").strip().lower()
-                or str(getattr(x, "status", "") or "").strip().lower() == "draft"
-            )
-
-            filtered_products = all_products
-            if cat_filter and cat_filter != "All":
-                filtered_products = [
-                    x
-                    for x in all_products
-                    if (getattr(x, "category", None) or "").strip().lower() == cat_filter.strip().lower()
-                ]
 
             membership_st = str(getattr(author, "membership_status", "") or "").strip()
             if membership_st == "Pending":
