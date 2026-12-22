@@ -24,7 +24,7 @@ def _normalize_tz_phone(raw_phone: str) -> str:
     return digits
 
 
-def _send_snippe_payout(
+def _send_snippe_disbursement(
     snippe_key: str,
     recipient_phone: str,
     recipient_name: str,
@@ -34,6 +34,7 @@ def _send_snippe_payout(
 ) -> tuple[bool, str]:
     payload = {
         "amount": int(round(amount)),
+        "currency": "TZS",
         "channel": "mobile",
         "recipient_phone": recipient_phone,
         "recipient_name": recipient_name or "Gophigo Partner",
@@ -50,13 +51,15 @@ def _send_snippe_payout(
             },
             timeout=20.0,
         )
+        print(f"[SNIPPE PAYOUT] status={resp.status_code} body={resp.text[:300]}")
         if resp.status_code in (200, 201):
             data = resp.json() if resp.text else {}
             d_obj = data.get("data") if isinstance(data.get("data"), dict) else data
-            tx_ref = str(d_obj.get("reference") or d_obj.get("id") or "PAYOUT_OK")
+            tx_ref = str(d_obj.get("reference") or d_obj.get("id") or "DISBURSED_OK")
             return True, tx_ref
         return False, f"HTTP_{resp.status_code}:{resp.text[:140]}"
     except Exception as exc:
+        print(f"[SNIPPE PAYOUT ERR] {exc}")
         return False, f"ERR:{exc}"
 
 
@@ -72,6 +75,7 @@ async def snippe_payments_webhook(request: Request):
         payload.get("status")
         or data.get("status")
         or payload.get("event")
+        or payload.get("type")
         or ""
     ).strip().lower()
 
@@ -79,9 +83,10 @@ async def snippe_payments_webhook(request: Request):
     purchase_ref = str(
         metadata.get("purchase_reference")
         or metadata.get("reference")
-        or data.get("reference")
         or ""
     ).strip()
+    ext_ref = str(data.get("external_reference") or "").strip()
+    snippe_ref = str(data.get("reference") or "").strip()
 
     if not any(k in raw_status for k in ("paid", "completed", "success", "succeeded")):
         return JSONResponse({"ok": True, "ignored_status": raw_status})
@@ -90,15 +95,28 @@ async def snippe_payments_webhook(request: Request):
 
     with Session(engine) as session:
         purchase = None
-        if purchase_ref:
-            purchase = session.exec(
-                select(Purchase).where(Purchase.reference == purchase_ref)
-            ).first()
+        for candidate in (purchase_ref, ext_ref, snippe_ref):
+            if candidate:
+                purchase = session.exec(
+                    select(Purchase).where(Purchase.reference == candidate)
+                ).first()
+                if purchase:
+                    break
 
         if not purchase:
-            return JSONResponse({"ok": False, "error": "Purchase not found", "ref": purchase_ref}, status_code=404)
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "error": "Purchase not found",
+                    "purchase_ref": purchase_ref,
+                    "ext_ref": ext_ref,
+                },
+                status_code=404,
+            )
 
-        if str(purchase.status or "").lower() == "paid" and str(getattr(purchase, "payout_status", "") or "").startswith("sent"):
+        already_paid = str(purchase.status or "").lower() == "paid"
+        already_sent = str(getattr(purchase, "payout_status", "") or "").startswith("sent")
+        if already_paid and already_sent:
             return JSONResponse({"ok": True, "message": "Already settled", "ref": purchase.reference})
 
         paid_amt = float(purchase.amount_paid or 0.0)
@@ -115,6 +133,7 @@ async def snippe_payments_webhook(request: Request):
         if prod_id:
             product = session.get(Product, prod_id)
 
+        # Namba ya mpokeaji wa mgao (ikiwa haijawekwa kwenye Author/Product, weka namba ya jaribio hapa)
         payout_account = (
             (getattr(product, "payout_account", None) if product else None)
             or (getattr(author, "payout_account", None) if author else None)
@@ -132,7 +151,7 @@ async def snippe_payments_webhook(request: Request):
         norm_dest = _normalize_tz_phone(payout_account)
 
         if snippe_key and partner_share > 0 and norm_dest and len(norm_dest) == 12:
-            ok, out_ref = _send_snippe_payout(
+            ok, out_ref = _send_snippe_disbursement(
                 snippe_key=snippe_key,
                 recipient_phone=norm_dest,
                 recipient_name=payout_name,
@@ -146,7 +165,7 @@ async def snippe_payments_webhook(request: Request):
             else:
                 purchase.payout_status = f"failed:{out_ref[:60]}"
         else:
-            purchase.payout_status = "manual_or_missing_account"
+            purchase.payout_status = "missing_recipient_account"
 
         session.add(purchase)
         session.commit()
@@ -157,5 +176,7 @@ async def snippe_payments_webhook(request: Request):
             "amount_paid": paid_amt,
             "partner_share": partner_share,
             "gophigo_fee": gophigo_fee,
+            "recipient_used": norm_dest or "NONE",
             "payout_status": purchase.payout_status,
         })
+    
