@@ -55,7 +55,7 @@ def _format_purchase_dt(p):
 
 @router.get("/author-portal", response_class=HTMLResponse)
 def author_portal(request: Request):
-    get_navbar, FOOTER, _ = _shared_ui()
+    get_navbar, FOOTER, _ = _shared_ui() 
     return (
         '<html><head><meta name="viewport" content="width=device-width, initial-scale=1.0">'
         '<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;700&display=swap" rel="stylesheet">'
@@ -174,6 +174,25 @@ def process_registration(
     tin_doc: UploadFile = File(None),
     agree_terms: str = Form(None),
 ):
+clean_payout_method = (payout_method or "Mobile Money").strip()
+clean_payout_account = (payout_account or phone_number or "").strip()
+clean_payout_name = (payout_account_name or fullname or "").strip()
+
+author = Author(
+    fullname=fullname.strip(),
+    email=email.strip().lower(),
+    phone_number=phone_number.strip(),
+    password_hash=hashed_password,
+    nida_number=(nida_number or "").strip() or None,
+    tin_number=(tin_number or "").strip() or None,
+    payout_method=clean_payout_method,
+    payout_account=clean_payout_account or None,
+    payout_account_name=clean_payout_name or None,
+)
+session.add(author)
+session.commit()
+session.refresh(author)
+
     get_navbar, FOOTER, _ = _shared_ui()
     if not agree_terms:
         return HTMLResponse(
