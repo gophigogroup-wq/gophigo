@@ -134,10 +134,10 @@ def register_page(request: Request):
     const l = document.getElementById("payout_account_label");
     const i = document.getElementById("payout_account");
     if (!m || !l || !i) return;
-    function syncPayout() {
-        if (m.value === "Lipa Namba") {
-            l.textContent = "Lipa Namba (Merchant / Till Number) *";
-            i.placeholder = "Weka Lipa Namba yako";
+function syncPayout() {
+    if (m.value === "Lipa Namba") {
+        l.textContent = "Lipa Namba (Merchant / Till Number) *";
+        i.placeholder = "Weka Lipa Namba yako";
         } else if (m.value === "Bank Account") {
             l.textContent = "Bank Account Number *";
             i.placeholder = "Weka namba ya akaunti ya benki";
