@@ -26,17 +26,32 @@ def _normalize_tz_phone(raw_phone: str) -> str:
 
 def _send_snippe_disbursement(
     snippe_key: str,
-    recipient_phone: str,
+    payout_method: str,
+    payout_account: str,
     recipient_name: str,
     amount: float,
     narration: str,
     idempotency_key: str,
 ) -> tuple[bool, str]:
+    method_clean = (payout_method or "Mobile Money").strip().lower()
+    norm_phone = _normalize_tz_phone(payout_account)
+
+    if "lipa" in method_clean or "till" in method_clean:
+        channel = "lipa_namba"
+        destination = (payout_account or "").strip()
+    elif "bank" in method_clean or "benki" in method_clean:
+        channel = "bank"
+        destination = (payout_account or "").strip()
+    else:
+        channel = "mobile"
+        destination = norm_phone if len(norm_phone) == 12 else (payout_account or "").strip()
+
     payload = {
         "amount": int(round(amount)),
         "currency": "TZS",
-        "channel": "mobile",
-        "recipient_phone": recipient_phone,
+        "channel": channel,
+        "recipient_phone": norm_phone if channel == "mobile" else destination,
+        "recipient_account": destination,
         "recipient_name": recipient_name or "Gophigo Partner",
         "narration": narration[:60],
         "idempotency_key": idempotency_key,
@@ -51,7 +66,10 @@ def _send_snippe_disbursement(
             },
             timeout=20.0,
         )
-        print(f"[SNIPPE PAYOUT] status={resp.status_code} body={resp.text[:300]}")
+        print(
+            f"[SNIPPE PAYOUT] method={payout_method} channel={channel} "
+            f"dest={destination} amt={int(round(amount))} status={resp.status_code} body={resp.text[:300]}"
+        )
         if resp.status_code in (200, 201):
             data = resp.json() if resp.text else {}
             d_obj = data.get("data") if isinstance(data.get("data"), dict) else data
@@ -133,7 +151,12 @@ async def snippe_payments_webhook(request: Request):
         if prod_id:
             product = session.get(Product, prod_id)
 
-        # Namba ya mpokeaji wa mgao (ikiwa haijawekwa kwenye Author/Product, weka namba ya jaribio hapa)
+        payout_method = (
+            (getattr(product, "payout_method", None) if product else None)
+            or (getattr(author, "payout_method", None) if author else None)
+            or "Mobile Money"
+        ).strip()
+
         payout_account = (
             (getattr(product, "payout_account", None) if product else None)
             or (getattr(author, "payout_account", None) if author else None)
@@ -148,12 +171,11 @@ async def snippe_payments_webhook(request: Request):
             or "Partner"
         ).strip()
 
-        norm_dest = _normalize_tz_phone(payout_account)
-
-        if snippe_key and partner_share > 0 and norm_dest and len(norm_dest) == 12:
+        if snippe_key and partner_share > 0 and payout_account:
             ok, out_ref = _send_snippe_disbursement(
                 snippe_key=snippe_key,
-                recipient_phone=norm_dest,
+                payout_method=payout_method,
+                payout_account=payout_account,
                 recipient_name=payout_name,
                 amount=partner_share,
                 narration=f"Gophigo Payout {purchase.reference}",
@@ -176,7 +198,7 @@ async def snippe_payments_webhook(request: Request):
             "amount_paid": paid_amt,
             "partner_share": partner_share,
             "gophigo_fee": gophigo_fee,
-            "recipient_used": norm_dest or "NONE",
+            "payout_method": payout_method,
+            "recipient_used": payout_account or "NONE",
             "payout_status": purchase.payout_status,
         })
-    
