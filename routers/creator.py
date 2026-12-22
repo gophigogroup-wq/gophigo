@@ -5,7 +5,7 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, select
-
+ from fastapi import Form
 from database import engine
 from models import Author, Customer, Product, ProductTrack, Purchase
 from security import get_signed_cookie, hash_password, set_signed_cookie
@@ -1277,3 +1277,27 @@ def submit_digital_work(
         session.commit()
 
     return RedirectResponse(url="/author-dashboard", status_code=303)
+
+@router.post("/author-dashboard/payout")
+def update_author_payout(
+    request: Request,
+    payout_method: str = Form("M-Pesa"),
+    payout_account: str = Form(...),
+    payout_account_name: str = Form(...),
+):
+    author_id = request.session.get("author_id")
+    if not author_id:
+        return RedirectResponse("/author-login", status_code=303)
+
+    with Session(engine) as session:
+        author = session.get(Author, author_id)
+        if not author:
+            return RedirectResponse("/author-login", status_code=303)
+
+        author.payout_method = (payout_method or "M-Pesa").strip()
+        author.payout_account = (payout_account or "").strip()
+        author.payout_account_name = (payout_account_name or "").strip()
+        session.add(author)
+        session.commit()
+
+    return RedirectResponse("/author-dashboard?payout_saved=1", status_code=303)
