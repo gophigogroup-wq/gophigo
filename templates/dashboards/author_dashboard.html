@@ -11,6 +11,51 @@
 
     <div class="card" style="max-width: 760px; margin: 0 auto; text-align: center;">
         <!-- KYC & Creator Profile Box -->
+        <!-- Akaunti ya Kupokelea Mgao (Payout Account) -->
+<div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:16px; margin:18px 0; text-align:left;">
+    <h4 style="margin:0 0 8px 0; color:#0f172a;">Akaunti ya Kupokelea Mgao (Payouts)</h4>
+    <p style="margin:0 0 12px 0; font-size:13px; color:#475569;">
+        Weka njia ya malipo, namba ya simu / Lipa Namba / akaunti, na jina la mpokeaji ili mgao utumwe papo hapo.
+    </p>
+
+    {% if request.query_params.get('payout_saved') == '1' %}
+    <div style="background:#dcfce7; color:#166534; padding:8px 12px; border-radius:6px; font-size:13px; margin-bottom:10px; font-weight:600;">
+        Taarifa za akaunti ya kupokelea mgao zimehifadhiwa!
+    </div>
+    {% endif %}
+
+    <form action="/author-dashboard/payout" method="post" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)) auto; gap:10px; align-items:end;">
+        <div>
+            <label style="display:block; font-size:12px; font-weight:600; margin-bottom:4px; color:#334155;">Njia ya Malipo</label>
+            <select name="payout_method" style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; font-size:13px;">
+                <option value="M-Pesa" {% if author.payout_method == 'M-Pesa' %}selected{% endif %}>M-Pesa</option>
+                <option value="Mixx by Yas" {% if author.payout_method == 'Mixx by Yas' %}selected{% endif %}>Mixx by Yas</option>
+                <option value="Airtel Money" {% if author.payout_method == 'Airtel Money' %}selected{% endif %}>Airtel Money</option>
+                <option value="HaloPesa" {% if author.payout_method == 'HaloPesa' %}selected{% endif %}>HaloPesa</option>
+                <option value="Lipa Namba" {% if author.payout_method == 'Lipa Namba' %}selected{% endif %}>Lipa Namba</option>
+                <option value="Benki" {% if author.payout_method == 'Benki' %}selected{% endif %}>Akaunti ya Benki</option>
+            </select>
+        </div>
+
+        <div>
+            <label style="display:block; font-size:12px; font-weight:600; margin-bottom:4px; color:#334155;">Namba / Lipa Namba / Akaunti</label>
+            <input type="text" name="payout_account" value="{{ author.payout_account or '' }}" placeholder="Mfano: 0712345678" required
+                   style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; font-size:13px;">
+        </div>
+
+        <div>
+            <label style="display:block; font-size:12px; font-weight:600; margin-bottom:4px; color:#334155;">Jina la Mpokeaji</label>
+            <input type="text" name="payout_account_name" value="{{ author.payout_account_name or author.fullname or '' }}" placeholder="Jina kamili" required
+                   style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; font-size:13px;">
+        </div>
+
+        <div>
+            <button type="submit" style="background:#0f172a; color:#facc15; border:none; padding:9px 16px; border-radius:6px; font-weight:700; font-size:13px; cursor:pointer;">
+                Hifadhi
+            </button>
+        </div>
+    </form>
+</div>
         <div style="background:#f8f9fa; border:1px solid #dce1e7; padding:16px; border-radius:8px; margin-bottom:20px; text-align:left;">
             <p style="margin:4px 0;">
                 <strong>Author Reg No:</strong>
