@@ -1,5 +1,5 @@
 from datetime import date, datetime, timedelta
-from urllib.parse import quote
+from urllib.parse import quote 
 import cloudinary.uploader
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -112,6 +112,44 @@ def register_page(request: Request):
                         </div>
                         <div>
                             <label style="font-size:12.5px; font-weight:bold;">Mobile Money / Phone Number (e.g. 0712...) *</label>
+                        <div>
+    <label style="font-size:12.5px; font-weight:bold;">Payout Destination Type (Njia ya Mgao) *</label>
+    <select id="payout_method" name="payout_method" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px; background:white;">
+        <option value="Mobile Money">Mobile Money (Simu — M-Pesa / Mixx / Airtel)</option>
+        <option value="Lipa Namba">Lipa Namba (Merchant / Till Number)</option>
+        <option value="Bank Account">Bank Account (Akaunti ya Benki)</option>
+    </select>
+</div>
+<div>
+    <label id="payout_account_label" style="font-size:12.5px; font-weight:bold;">Payout Number / Lipa Namba / Account Number *</label>
+    <input type="text" id="payout_account" name="payout_account" required placeholder="Mfano: 0712345678, Lipa Namba, au Namba ya Akaunti" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
+</div>
+<div>
+    <label style="font-size:12.5px; font-weight:bold;">Account / Lipa Namba Holder Name *</label>
+    <input type="text" id="payout_account_name" name="payout_account_name" required placeholder="Jina la mmiliki wa Lipa Namba / Akaunti / Simu" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
+</div>
+<script>
+(function () {
+    const m = document.getElementById("payout_method");
+    const l = document.getElementById("payout_account_label");
+    const i = document.getElementById("payout_account");
+    if (!m || !l || !i) return;
+    function syncPayout() {
+        if (m.value === "Lipa Namba") {
+            l.textContent = "Lipa Namba (Merchant / Till Number) *";
+            i.placeholder = "Weka Lipa Namba yako";
+        } else if (m.value === "Bank Account") {
+            l.textContent = "Bank Account Number *";
+            i.placeholder = "Weka namba ya akaunti ya benki";
+        } else {
+            l.textContent = "Mobile Money Number for Payouts *";
+            i.placeholder = "Mfano: 0712345678";
+        }
+    }
+    m.addEventListener("change", syncPayout);
+    syncPayout();
+})();
+</script>
                             <input type="tel" name="phone_number" required placeholder="0712345678" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
                         </div>
                         <div>
@@ -168,31 +206,15 @@ def process_registration(
     email: str = Form(...),
     phone_number: str = Form(...),
     password: str = Form(...),
+    payout_method: str = Form("Mobile Money"),
+    payout_account: str = Form(None),
+    payout_account_name: str = Form(None),
     nida_number: str = Form(...),
     tin_number: str = Form(None),
     nida_doc: UploadFile = File(...),
     tin_doc: UploadFile = File(None),
     agree_terms: str = Form(None),
 ):
-clean_payout_method = (payout_method or "Mobile Money").strip()
-clean_payout_account = (payout_account or phone_number or "").strip()
-clean_payout_name = (payout_account_name or fullname or "").strip()
-
-author = Author(
-    fullname=fullname.strip(),
-    email=email.strip().lower(),
-    phone_number=phone_number.strip(),
-    password_hash=hashed_password,
-    nida_number=(nida_number or "").strip() or None,
-    tin_number=(tin_number or "").strip() or None,
-    payout_method=clean_payout_method,
-    payout_account=clean_payout_account or None,
-    payout_account_name=clean_payout_name or None,
-)
-session.add(author)
-session.commit()
-session.refresh(author)
-
     get_navbar, FOOTER, _ = _shared_ui()
     if not agree_terms:
         return HTMLResponse(
@@ -226,12 +248,17 @@ session.refresh(author)
         total_authors = len(session.exec(select(Author)).all())
         reg_no_display = f"GOP-AUTH-{current_year}-{total_authors + 1:04d}"
 
+        clean_payout_method = (payout_method or "Mobile Money").strip()
+        clean_payout_account = (payout_account or phone_number or "").strip()
+        clean_payout_name = (payout_account_name or fullname or "").strip().title()
+
         author = Author(
             fullname=fullname.strip(),
             email=clean_email,
             phone_number=phone_number.strip(),
-            payout_account=phone_number.strip(),
-            payout_account_name=fullname.strip().title(),
+            payout_method=clean_payout_method,
+            payout_account=clean_payout_account,
+            payout_account_name=clean_payout_name,
             password=hash_password(password),
             author_reg_no=reg_no_display,
             nida_number=nida_number.strip(),
@@ -270,7 +297,6 @@ session.refresh(author)
     response = HTMLResponse(content=success_html)
     set_signed_cookie(response, "author_email", clean_email)
     return response
-
 
 @router.get("/author-dashboard", response_class=HTMLResponse)
 def author_dashboard(request: Request, cat_filter: str = "All", msg: str = "", err: str = ""):
@@ -1300,23 +1326,23 @@ def submit_digital_work(
 @router.post("/author-dashboard/payout")
 def update_author_payout(
     request: Request,
-    payout_method: str = Form("M-Pesa"),
+    payout_method: str = Form("Mobile Money"),
     payout_account: str = Form(...),
     payout_account_name: str = Form(...),
 ):
-    author_id = request.session.get("author_id")
-    if not author_id:
-        return RedirectResponse("/author-login", status_code=303)
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
 
     with Session(engine) as session:
-        author = session.get(Author, author_id)
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
         if not author:
-            return RedirectResponse("/author-login", status_code=303)
+            return RedirectResponse(url="/login", status_code=303)
 
-        author.payout_method = (payout_method or "M-Pesa").strip()
+        author.payout_method = (payout_method or "Mobile Money").strip()
         author.payout_account = (payout_account or "").strip()
         author.payout_account_name = (payout_account_name or "").strip()
         session.add(author)
         session.commit()
 
-    return RedirectResponse("/author-dashboard?payout_saved=1", status_code=303)
+    return RedirectResponse(url="/author-dashboard?msg=Taarifa+za+malipo+zimehifadhiwa!", status_code=303)
