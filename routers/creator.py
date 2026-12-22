@@ -4,7 +4,7 @@ import cloudinary.uploader
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlmodel import Session, select 
+from sqlmodel import Session, select  
 
 from database import engine
 from models import Author, Customer, Product, ProductTrack, Purchase
@@ -152,6 +152,22 @@ function syncPayout() {
 </script>
                             <input type="tel" name="phone_number" required placeholder="0712345678" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
                         </div>
+                        <div>
+    <label style="font-size:12.5px; font-weight:bold;">Payout Destination Type (Njia ya Mgao) *</label>
+    <select name="payout_method" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px; background:white;">
+        <option value="Mobile Money">Mobile Money (Simu — M-Pesa / Mixx / Airtel)</option>
+        <option value="Lipa Namba">Lipa Namba (Merchant / Till Number)</option>
+        <option value="Bank Account">Bank Account (Akaunti ya Benki)</option>
+    </select>
+</div>
+<div>
+    <label style="font-size:12.5px; font-weight:bold;">Payout Number / Lipa Namba / Account Number *</label>
+    <input type="text" name="payout_account" required placeholder="Mfano: 0712345678, Lipa Namba, au Namba ya Akaunti" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
+</div>
+<div>
+    <label style="font-size:12.5px; font-weight:bold;">Account / Lipa Namba Holder Name *</label>
+    <input type="text" name="payout_account_name" required placeholder="Jina la mmiliki wa Lipa Namba / Akaunti / Simu" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
+</div>
                         <div>
                             <label style="font-size:12.5px; font-weight:bold;">Create Password *</label>
                             <input type="password" name="password" required minlength="6" placeholder="Minimum 6 characters" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
