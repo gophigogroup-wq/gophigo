@@ -1,10 +1,10 @@
 from datetime import date, datetime, timedelta
-from urllib.parse import quote 
+from urllib.parse import quote
 import cloudinary.uploader
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlmodel import Session, select  
+from sqlmodel import Session, select
 
 from database import engine
 from models import Author, Customer, Product, ProductTrack, Purchase
@@ -55,7 +55,7 @@ def _format_purchase_dt(p):
 
 @router.get("/author-portal", response_class=HTMLResponse)
 def author_portal(request: Request):
-    get_navbar, FOOTER, _ = _shared_ui() 
+    get_navbar, FOOTER, _ = _shared_ui()
     return (
         '<html><head><meta name="viewport" content="width=device-width, initial-scale=1.0">'
         '<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;700&display=swap" rel="stylesheet">'
@@ -69,7 +69,7 @@ def author_portal(request: Request):
         f'{FOOTER}</body></html>'
     )
 
-from fastapi import Form
+
 @router.get("/register", response_class=HTMLResponse)
 def register_page(request: Request):
     get_navbar, FOOTER, _ = _shared_ui()
@@ -112,58 +112,24 @@ def register_page(request: Request):
                         </div>
                         <div>
                             <label style="font-size:12.5px; font-weight:bold;">Mobile Money / Phone Number (e.g. 0712...) *</label>
+                            <input type="tel" name="phone_number" required placeholder="0712345678" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
+                        </div>
                         <div>
-    <label style="font-size:12.5px; font-weight:bold;">Payout Destination Type (Njia ya Mgao) *</label>
-    <select id="payout_method" name="payout_method" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px; background:white;">
-        <option value="Mobile Money">Mobile Money (Simu — M-Pesa / Mixx / Airtel)</option>
-        <option value="Lipa Namba">Lipa Namba (Merchant / Till Number)</option>
-        <option value="Bank Account">Bank Account (Akaunti ya Benki)</option>
-    </select>
-</div>
-<div>
-    <label id="payout_account_label" style="font-size:12.5px; font-weight:bold;">Payout Number / Lipa Namba / Account Number *</label>
-    <input type="text" id="payout_account" name="payout_account" required placeholder="Mfano: 0712345678, Lipa Namba, au Namba ya Akaunti" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
-</div>
-<div>
-    <label style="font-size:12.5px; font-weight:bold;">Account / Lipa Namba Holder Name *</label>
-    <input type="text" id="payout_account_name" name="payout_account_name" required placeholder="Jina la mmiliki wa Lipa Namba / Akaunti / Simu" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
-</div>
-<div>
-    <label style="font-size:12.5px; font-weight:bold;">Payout Destination Type (Njia ya Mgao) *</label>
-    <select name="payout_method" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px; background:white;">
-        <option value="Mobile Money">Mobile Money (Simu — M-Pesa / Mixx / Airtel)</option>
-        <option value="Lipa Namba">Lipa Namba (Merchant / Till Number)</option>
-        <option value="Bank Account">Bank Account (Akaunti ya Benki)</option>
-    </select>
-</div>
-<div>
-    <label style="font-size:12.5px; font-weight:bold;">Mobile Money / Phone Number (e.g. 0712...) *</label>
-    <input type="tel" name="phone_number" required placeholder="0712345678" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
-</div>
-<div>
-    <label style="font-size:12.5px; font-weight:bold;">Payout Destination Type (Njia ya Mgao) *</label>
-    <select name="payout_method" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px; background:white;">
-        <option value="Mobile Money">Mobile Money (Simu — M-Pesa / Mixx / Airtel)</option>
-        <option value="Lipa Namba">Lipa Namba (Merchant / Till Number)</option>
-        <option value="Bank Account">Bank Account (Akaunti ya Benki)</option>
-    </select>
-</div>
-<div>
-    <label style="font-size:12.5px; font-weight:bold;">Payout Number / Lipa Namba / Account Number *</label>
-    <input type="text" name="payout_account" required placeholder="Mfano: 0712345678, Lipa Namba, au Namba ya Akaunti" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
-</div>
-<div>
-    <label style="font-size:12.5px; font-weight:bold;">Account / Lipa Namba Holder Name *</label>
-    <input type="text" name="payout_account_name" required placeholder="Jina la mmiliki wa Lipa Namba / Akaunti / Simu" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
-</div>
-<div>
-    <label style="font-size:12.5px; font-weight:bold;">Payout Number / Lipa Namba / Account Number *</label>
-    <input type="text" name="payout_account" required placeholder="Mfano: 0712345678, Lipa Namba, au Namba ya Akaunti" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
-</div>
-<div>
-    <label style="font-size:12.5px; font-weight:bold;">Account / Lipa Namba Holder Name *</label>
-    <input type="text" name="payout_account_name" required placeholder="Jina la mmiliki wa Lipa Namba / Akaunti / Simu" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
-</div>
+                            <label style="font-size:12.5px; font-weight:bold;">Payout Destination Type (Njia ya Mgao) *</label>
+                            <select name="payout_method" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px; background:white;">
+                                <option value="Mobile Money">Mobile Money (Simu — M-Pesa / Mixx / Airtel)</option>
+                                <option value="Lipa Namba">Lipa Namba (Merchant / Till Number)</option>
+                                <option value="Bank Account">Bank Account (Akaunti ya Benki)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="font-size:12.5px; font-weight:bold;">Payout Number / Lipa Namba / Account Number *</label>
+                            <input type="text" name="payout_account" required placeholder="Mfano: 0712345678, Lipa Namba, au Namba ya Akaunti" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
+                        </div>
+                        <div>
+                            <label style="font-size:12.5px; font-weight:bold;">Account / Lipa Namba Holder Name *</label>
+                            <input type="text" name="payout_account_name" required placeholder="Jina la mmiliki wa Lipa Namba / Akaunti / Simu" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
+                        </div>
                         <div>
                             <label style="font-size:12.5px; font-weight:bold;">Create Password *</label>
                             <input type="password" name="password" required minlength="6" placeholder="Minimum 6 characters" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
@@ -309,6 +275,7 @@ def process_registration(
     response = HTMLResponse(content=success_html)
     set_signed_cookie(response, "author_email", clean_email)
     return response
+
 
 @router.get("/author-dashboard", response_class=HTMLResponse)
 def author_dashboard(request: Request, cat_filter: str = "All", msg: str = "", err: str = ""):
@@ -959,402 +926,3 @@ def author_reports(
 
                         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:12px; margin-bottom:20px;">
                             <div style="background:white; padding:18px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.05); border-left:4px solid #0f172a;">
-                                <div style="font-size:11.5px; color:#64748b; font-weight:700;">IDADA YA MAUZO</div>
-                                <div style="font-size:22px; font-weight:900; margin-top:4px;">{total_sales}</div>
-                            </div>
-                            <div style="background:white; padding:18px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.05); border-left:4px solid #2563eb;">
-                                <div style="font-size:11.5px; color:#1e40af; font-weight:700;">JUMLA YA MAUZO (GROSS)</div>
-                                <div style="font-size:22px; font-weight:900; color:#1e40af; margin-top:4px;">TZS {total_gross:,.0f}</div>
-                            </div>
-                            <div style="background:white; padding:18px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.05); border-left:4px solid #16a34a;">
-                                <div style="font-size:11.5px; color:#166534; font-weight:700;">MGAO WAKO (ROYALTY)</div>
-                                <div style="font-size:22px; font-weight:900; color:#16a34a; margin-top:4px;">TZS {total_earnings:,.0f}</div>
-                            </div>
-                        </div>
-
-                        <div style="background:white; padding:16px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
-                            <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
-                                <thead>
-                                    <tr style="background:#0f172a; color:white;">
-                                        <th style="padding:10px;">Tarehe &amp; Saa</th>
-                                        <th style="padding:10px;">Bidhaa / Huduma</th>
-                                        <th style="padding:10px;">Aina</th>
-                                        <th style="padding:10px;">Kiasi</th>
-                                        <th style="padding:10px;">Mapato Yako</th>
-                                        <th style="padding:10px;">Hali</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {rows or "<tr><td colspan='6' style='padding:18px; text-align:center; color:#64748b;'>Hakuna mauzo yaliyolipwa katika kipindi au tarehe uliyochagua.</td></tr>"}
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                    {FOOTER}
-                </body>
-                </html>
-                """
-            )
-    except Exception as exc:
-        err_safe = str(exc).replace("<", "&lt;").replace(">", "&gt;")
-        return HTMLResponse(
-            content=f"{get_navbar(request)}<div style='max-width:720px; margin:30px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'><h3>Hitilafu Kwenye Ripoti</h3><pre>{err_safe}</pre></div>{FOOTER}",
-            status_code=500,
-        )
-
-
-@router.get("/manage-tracks/{product_id}", response_class=HTMLResponse)
-def manage_tracks_page(request: Request, product_id: int):
-    get_navbar, FOOTER, _ = _shared_ui()
-    author_email = get_signed_cookie(request, "author_email")
-    if not author_email:
-        return RedirectResponse(url="/login", status_code=303)
-
-    with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == author_email)).first()
-        p = session.get(Product, product_id)
-        if not p or not author or p.author_id != author.id:
-            return HTMLResponse(content="<h1>Unauthorized</h1>", status_code=403)
-
-        tracks = session.exec(
-            select(ProductTrack).where(ProductTrack.product_id == p.id).order_by(ProductTrack.track_number)
-        ).all()
-        rows = "".join(
-            f"<tr><td style='padding:9px;'>{t.track_number}</td><td style='padding:9px;'>{t.track_title}</td><td style='padding:9px;'>{t.duration or '-'}</td></tr>"
-            for t in tracks
-        )
-        if not rows:
-            rows = "<tr><td colspan='3' style='padding:12px; color:#777;'>No extra tracks or episodes uploaded yet.</td></tr>"
-
-        return f"""
-        <html><body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
-            {get_navbar(request)}
-            <div style="padding:40px 15px; max-width:650px; margin:auto;">
-                <div style="background:white; padding:25px; border-radius:10px; box-shadow:0 4px 12px rgba(0,0,0,0.08);">
-                    <h2 style="margin-top:0; color:#2c3e50;">💿 Album Tracks / Episodes — {p.title}</h2>
-                    <form action="/manage-tracks/{p.id}" method="POST" enctype="multipart/form-data" style="background:#f8f9fa; padding:15px; border-radius:8px; margin-bottom:20px;">
-                        <input type="number" name="track_number" min="1" required placeholder="Track / Episode Number (e.g. 2)" style="width:100%; padding:10px; margin-bottom:10px; box-sizing:border-box;">
-                        <input type="text" name="track_title" required placeholder="Track / Episode Title" style="width:100%; padding:10px; margin-bottom:10px; box-sizing:border-box;">
-                        <input type="text" name="duration" placeholder="Duration (e.g. 04:12)" style="width:100%; padding:10px; margin-bottom:10px; box-sizing:border-box;">
-                        <input type="file" name="track_file" accept="audio/*,video/*" required style="width:100%; padding:6px 0 12px;">
-                        <button type="submit" style="background:#3498db; color:white; border:none; padding:11px; width:100%; border-radius:6px; font-weight:bold; cursor:pointer;">+ Upload Track / Episode</button>
-                    </form>
-                    <table border="1" style="width:100%; border-collapse:collapse; text-align:left;">
-                        <tr style="background:#2c3e50; color:white;"><th style="padding:9px;">#</th><th style="padding:9px;">Title</th><th style="padding:9px;">Duration</th></tr>
-                        {rows}
-                    </table>
-                    <br>
-                    <a href="/author-dashboard" style="color:#3498db; font-weight:bold; text-decoration:none;">← Back to Dashboard</a>
-                </div>
-            </div>
-            {FOOTER}
-        </body></html>
-        """
-
-
-@router.post("/manage-tracks/{product_id}")
-def add_product_track(
-    request: Request,
-    product_id: int,
-    track_number: int = Form(...),
-    track_title: str = Form(...),
-    duration: str = Form(None),
-    track_file: UploadFile = File(...),
-):
-    author_email = get_signed_cookie(request, "author_email")
-    if not author_email:
-        return RedirectResponse(url="/login", status_code=303)
-
-    with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == author_email)).first()
-        p = session.get(Product, product_id)
-        if not p or not author or p.author_id != author.id:
-            return HTMLResponse(content="<h1>Unauthorized</h1>", status_code=403)
-
-        uploaded_url = cloudinary.uploader.upload(
-            track_file.file, folder="gophigo_media", resource_type="video"
-        ).get("secure_url")
-        session.add(
-            ProductTrack(
-                product_id=p.id,
-                track_number=track_number,
-                track_title=track_title,
-                duration=duration,
-                file_url=uploaded_url,
-            )
-        )
-        session.commit()
-
-    return RedirectResponse(url=f"/manage-tracks/{product_id}", status_code=303)
-
-
-@router.get("/read/{purchase_id}", response_class=HTMLResponse)
-def read_book(request: Request, purchase_id: int):
-    customer_email = get_signed_cookie(request, "customer_email")
-    if not customer_email:
-        return RedirectResponse(url="/customer-login?next=/my-library", status_code=303)
-
-    with Session(engine) as session:
-        c = session.exec(select(Customer).where(Customer.email == customer_email)).first()
-        p = session.get(Purchase, purchase_id)
-        if not p or not c or p.customer_id != c.id or p.status != "paid":
-            return HTMLResponse(
-                content="<h1 style='text-align:center; padding:50px;'>Unauthorized or unpaid document access.</h1>",
-                status_code=403,
-            )
-
-        return (
-            f"<html><body style='margin:0; height:100vh; display:flex; flex-direction:column;'>"
-            f"<div style='background:#2c3e50; color:white; padding:12px 20px; display:flex; justify-content:space-between; align-items:center;'>"
-            f"<h3 style='margin:0; font-size:16px;'>Gophigo Reader — {p.book_title}</h3>"
-            f"<a href='/my-library' style='color:#f1c40f; text-decoration:none; font-weight:bold;'>← My Library</a></div>"
-            f"<iframe src='https://docs.google.com/viewer?url={p.pdf_file}&embedded=true' style='flex:1; border:none; width:100%; height:100vh;'></iframe>"
-            f"</body></html>"
-        )
-
-
-@router.get("/play-media/{purchase_id}", response_class=HTMLResponse)
-def play_media(request: Request, purchase_id: int):
-    get_navbar, FOOTER, _ = _shared_ui()
-    customer_email = get_signed_cookie(request, "customer_email")
-    if not customer_email:
-        return RedirectResponse(url="/customer-login?next=/my-library", status_code=303)
-
-    with Session(engine) as session:
-        c = session.exec(select(Customer).where(Customer.email == customer_email)).first()
-        p = session.get(Purchase, purchase_id)
-        if not p or not c or p.customer_id != c.id or p.status != "paid":
-            return HTMLResponse(
-                content="<h1 style='text-align:center; padding:50px;'>Unauthorized or unpaid media access.</h1>",
-                status_code=403,
-            )
-
-        product = session.exec(
-            select(Product).where(Product.title == p.book_title, Product.author_id == p.author_id)
-        ).first()
-        cover = product.cover_image if (product and product.cover_image) else ""
-        artist_info = product.cast_or_artist if (product and product.cast_or_artist) else "Gophigo Exclusive"
-
-        media_url = p.pdf_file or ""
-        if "res.cloudinary.com" in media_url and "/upload/" in media_url:
-            media_url = media_url.replace("/upload/", "/upload/f_auto,q_auto/", 1)
-
-        is_audio = any(ext in media_url.lower() for ext in [".mp3", ".wav", ".m4a", ".ogg"])
-        watermark_text = f"{c.email} • ID:{(p.reference or '')[:8].upper()}"
-        vip_badge = (
-            f"<span style='background:#f1c40f; color:#1a252f; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;'>🏆 {p.supporter_tier}</span>"
-            if p.supporter_tier and p.supporter_tier != "Standard"
-            else ""
-        )
-
-        if is_audio:
-            player_html = f"""
-            <div style="max-width:420px; margin:20px auto; background:#111827; padding:25px; border-radius:14px; border:1px solid #374151;">
-                <img src="{cover}" style="width:220px; height:220px; object-fit:contain; background:#1f2937; border-radius:10px; box-shadow:0 8px 25px rgba(0,0,0,0.6); margin-bottom:15px;">
-                <h3 style="margin:5px 0; color:white;">{p.book_title}</h3>
-                <p style="color:#9ca3af; font-size:13px; margin:0 0 15px;">{artist_info}</p>
-                {vip_badge}
-                <audio id="mediaPlayer" controls autoplay controlsList="nodownload" oncontextmenu="return false;" style="width:100%; margin-top:15px;">
-                    <source src="{media_url}">
-                </audio>
-                <p style="font-size:11px; color:#6b7280; margin-top:12px;">Licensed stream: {watermark_text}</p>
-            </div>
-            """
-        else:
-            player_html = f"""
-            <div id="cinemaStage" oncontextmenu="return false;" style="position:relative; max-width:900px; margin:20px auto; background:black; border-radius:12px; overflow:hidden; box-shadow:0 10px 30px rgba(0,0,0,0.7);">
-                <video id="mediaPlayer" controls autoplay playsinline controlsList="nodownload noplaybackrate" disablePictureInPicture oncontextmenu="return false;" style="width:100%; max-height:75vh; display:block;">
-                    <source src="{media_url}">
-                </video>
-                <div id="piracyWatermark" style="position:absolute; top:12%; left:8%; color:rgba(255,255,255,0.28); font-size:13px; font-weight:bold; pointer-events:none; user-select:none; text-shadow:1px 1px 2px black; transition:all 1.5s ease;">
-                    {watermark_text}
-                </div>
-            </div>
-            <div style="margin-top:10px;">
-                {vip_badge}
-                <button onclick="setSpeed(1)" style="background:#374151; color:white; border:none; padding:6px 12px; border-radius:5px; cursor:pointer; margin:0 3px;">1x</button>
-                <button onclick="setSpeed(1.25)" style="background:#374151; color:white; border:none; padding:6px 12px; border-radius:5px; cursor:pointer; margin:0 3px;">1.25x</button>
-                <button onclick="setSpeed(1.5)" style="background:#374151; color:white; border:none; padding:6px 12px; border-radius:5px; cursor:pointer; margin:0 3px;">1.5x</button>
-            </div>
-            <script>
-                function setSpeed(rate) {{
-                    document.getElementById('mediaPlayer').playbackRate = rate;
-                }}
-                setInterval(function() {{
-                    var wm = document.getElementById('piracyWatermark');
-                    if (wm) {{
-                        wm.style.top = (10 + Math.floor(Math.random() * 70)) + '%';
-                        wm.style.left = (5 + Math.floor(Math.random() * 65)) + '%';
-                    }}
-                }}, 6000);
-            </script>
-            """
-
-        extra_tracks = []
-        if product:
-            extra_tracks = session.exec(
-                select(ProductTrack).where(ProductTrack.product_id == product.id).order_by(ProductTrack.track_number)
-            ).all()
-
-        playlist_html = ""
-        if extra_tracks:
-            safe_main = p.book_title.replace("'", "\\'")
-            items = f"<button onclick=\"switchMedia('{media_url}', '{safe_main}')\" style='display:block; width:100%; text-align:left; padding:10px; margin-bottom:6px; background:#1f2937; color:#f1c40f; border:1px solid #374151; border-radius:6px; cursor:pointer; font-weight:bold;'>1. {p.book_title} (Main)</button>"
-            for idx, tr in enumerate(extra_tracks, start=2):
-                tr_url = (
-                    tr.file_url.replace("/upload/", "/upload/f_auto,q_auto/", 1)
-                    if "res.cloudinary.com" in tr.file_url
-                    else tr.file_url
-                )
-                safe_tr = tr.track_title.replace("'", "\\'")
-                dur_tag = f" ({tr.duration})" if tr.duration else ""
-                items += f"<button onclick=\"switchMedia('{tr_url}', '{safe_tr}')\" style='display:block; width:100%; text-align:left; padding:10px; margin-bottom:6px; background:#111827; color:white; border:1px solid #374151; border-radius:6px; cursor:pointer;'>{idx}. {tr.track_title}{dur_tag}</button>"
-            playlist_html = f"""
-            <div style="max-width:600px; margin:20px auto; text-align:left; background:#0f172a; padding:15px; border-radius:10px; border:1px solid #1e293b;">
-                <h4 style="margin:0 0 10px 0; color:#f1c40f;">💿 Full Tracklist / Episodes</h4>
-                {items}
-            </div>
-            <script>
-                function switchMedia(newUrl, title) {{
-                    var player = document.getElementById('mediaPlayer');
-                    if (player) {{
-                        player.src = newUrl;
-                        player.play();
-                    }}
-                }}
-            </script>
-            """
-
-        return f"""
-        <html><body style="font-family:Poppins, Arial, sans-serif; background:#0b0f19; color:white; margin:0;" oncontextmenu="return false;">
-            {get_navbar(request)}
-            <div style="padding:30px 15px; text-align:center;">
-                <h2 style="color:#f1c40f; margin-bottom:5px;">🎬 Gophigo Premiere Vault</h2>
-                <p style="color:#9ca3af; margin-top:0; font-size:14px;">{p.book_title} • {artist_info}</p>
-                {player_html}
-                {playlist_html}
-                <div style="margin-top:25px;">
-                    <a href="/my-library" style="background:#3498db; color:white; padding:12px 25px; text-decoration:none; border-radius:6px; font-weight:bold;">← Back to My Library</a>
-                </div>
-            </div>
-            {FOOTER}
-        </body></html>
-        """
-
-
-@router.get("/logout")
-def logout():
-    res = RedirectResponse(url="/", status_code=303)
-    res.delete_cookie("author_email")
-    return res
-
-
-@router.get("/author/publish-digital", response_class=HTMLResponse)
-def publish_digital_page(request: Request):
-    get_navbar, FOOTER, _ = _shared_ui()
-    author_email = get_signed_cookie(request, "author_email")
-    if not author_email:
-        return RedirectResponse(url="/login?next=/author/publish-digital", status_code=303)
-
-    return HTMLResponse(
-        content=f"""
-        <!DOCTYPE html>
-        <html>
-        <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Publish Digital Work — Gophigo</title></head>
-        <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
-            {get_navbar(request)}
-            <div style="max-width:560px; margin:30px auto; padding:0 15px;">
-                <div style="background:white; padding:26px; border-radius:14px; box-shadow:0 3px 12px rgba(0,0,0,0.07);">
-                    <h2 style="margin-top:0;">📚 Publish Book, Media, Manual or Newspaper</h2>
-                    <form action="/author/publish-digital" method="POST" enctype="multipart/form-data" style="display:grid; gap:12px;">
-                        <select name="category" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
-                            <option value="Book">Book (eBook / Paperback)</option>
-                            <option value="Media">Media (Music / Movie / Series)</option>
-                            <option value="Manual">Academic Manual / Notes</option>
-                            <option value="Newspaper">Newspaper / Magazine</option>
-                            <option value="Law">Law &amp; Policy Document</option>
-                            <option value="Ticket">Event Ticket</option>
-                        </select>
-                        <input type="text" name="title" placeholder="Title of Work" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
-                        <input type="number" name="price" placeholder="Price in TZS (e.g. 10000)" min="500" required style="padding:10px; border:1px solid #ccc; border-radius:8px;">
-                        <input type="text" name="cast_or_artist" placeholder="Author / Artist / Publisher Name (Optional)" style="padding:10px; border:1px solid #ccc; border-radius:8px;">
-                        <div><label style="font-size:12px; font-weight:bold;">Cover Image *</label><input type="file" name="cover" accept="image/*" required style="width:100%; margin-top:4px;"></div>
-                        <div><label style="font-size:12px; font-weight:bold;">Content File (PDF / MP3 / MP4) *</label><input type="file" name="content_file" required style="width:100%; margin-top:4px;"></div>
-                        <button type="submit" style="background:#27ae60; color:white; border:none; padding:12px; border-radius:8px; font-weight:bold; font-size:15px; cursor:pointer;">🚀 Publish Now</button>
-                    </form>
-                </div>
-            </div>
-            {FOOTER}
-        </body>
-        </html>
-        """
-    )
-
-
-@router.post("/author/publish-digital")
-def submit_digital_work(
-    request: Request,
-    category: str = Form(...),
-    title: str = Form(...),
-    price: float = Form(...),
-    cast_or_artist: str = Form(None),
-    cover: UploadFile = File(...),
-    content_file: UploadFile = File(...),
-):
-    author_email = get_signed_cookie(request, "author_email")
-    if not author_email:
-        return RedirectResponse(url="/login", status_code=303)
-
-    cover_url = cloudinary.uploader.upload(cover.file, folder="gophigo_covers", resource_type="auto").get("secure_url")
-    res_type = "video" if category == "Media" else "raw"
-    file_url = cloudinary.uploader.upload(content_file.file, folder="gophigo_files", resource_type=res_type).get("secure_url")
-
-    with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == author_email)).first()
-        if not author:
-            return RedirectResponse(url="/login", status_code=303)
-
-        total_products = len(session.exec(select(Product)).all())
-        code = f"GOP-{datetime.now().year}-{total_products + 1:04d}"
-        status = "Approved" if author.kyc_status == "Verified" else "Pending KYC"
-
-        session.add(
-            Product(
-                author_id=author.id,
-                title=title.strip(),
-                category=category,
-                cast_or_artist=cast_or_artist.strip() if cast_or_artist else author.fullname,
-                price=float(price),
-                cover_image=cover_url,
-                file_url=file_url,
-                product_code=code,
-                status=status,
-            )
-        )
-        session.commit()
-
-    return RedirectResponse(url="/author-dashboard", status_code=303)
-
-@router.post("/author-dashboard/payout")
-def update_author_payout(
-    request: Request,
-    payout_method: str = Form("Mobile Money"),
-    payout_account: str = Form(...),
-    payout_account_name: str = Form(...),
-):
-    author_email = get_signed_cookie(request, "author_email")
-    if not author_email:
-        return RedirectResponse(url="/login", status_code=303)
-
-    with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == author_email)).first()
-        if not author:
-            return RedirectResponse(url="/login", status_code=303)
-
-        author.payout_method = (payout_method or "Mobile Money").strip()
-        author.payout_account = (payout_account or "").strip()
-        author.payout_account_name = (payout_account_name or "").strip()
-        session.add(author)
-        session.commit()
-
-    return RedirectResponse(url="/author-dashboard?msg=Taarifa+za+malipo+zimehifadhiwa!", status_code=303)
