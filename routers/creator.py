@@ -4,8 +4,8 @@ import cloudinary.uploader
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlmodel import Session, select
- from fastapi import Form
+from sqlmodel import Session, select 
+
 from database import engine
 from models import Author, Customer, Product, ProductTrack, Purchase
 from security import get_signed_cookie, hash_password, set_signed_cookie
@@ -69,7 +69,7 @@ def author_portal(request: Request):
         f'{FOOTER}</body></html>'
     )
 
-
+from fastapi import Form
 @router.get("/register", response_class=HTMLResponse)
 def register_page(request: Request):
     get_navbar, FOOTER, _ = _shared_ui()
