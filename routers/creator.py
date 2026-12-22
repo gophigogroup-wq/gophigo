@@ -137,38 +137,24 @@ def register_page(request: Request):
     </select>
 </div>
 <div>
-    <label style="font-size:12.5px; font-weight:bold;">Payout Number / Lipa Namba / Account Number *</label>
-    <input type="text" name="payout_account" required placeholder="Mfano: 0712345678, Lipa Namba, au Namba ya Akaunti" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
+    <label style="font-size:12.5px; font-weight:bold;">Mobile Money / Phone Number (e.g. 0712...) *</label>
+    <input type="tel" name="phone_number" required placeholder="0712345678" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
 </div>
 <div>
-    <label style="font-size:12.5px; font-weight:bold;">Account / Lipa Namba Holder Name *</label>
-    <input type="text" name="payout_account_name" required placeholder="Jina la mmiliki wa Lipa Namba / Akaunti / Simu" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
-</div>
-function syncPayout() {
-    if (m.value === "Lipa Namba") {
-        l.textContent = "Lipa Namba (Merchant / Till Number) *";
-        i.placeholder = "Weka Lipa Namba yako";
-        } else if (m.value === "Bank Account") {
-            l.textContent = "Bank Account Number *";
-            i.placeholder = "Weka namba ya akaunti ya benki";
-        } else {
-            l.textContent = "Mobile Money Number for Payouts *";
-            i.placeholder = "Mfano: 0712345678";
-        }
-    }
-    m.addEventListener("change", syncPayout);
-    syncPayout();
-})();
-</script>
-                            <input type="tel" name="phone_number" required placeholder="0712345678" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
-                        </div>
-                        <div>
     <label style="font-size:12.5px; font-weight:bold;">Payout Destination Type (Njia ya Mgao) *</label>
     <select name="payout_method" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px; background:white;">
         <option value="Mobile Money">Mobile Money (Simu — M-Pesa / Mixx / Airtel)</option>
         <option value="Lipa Namba">Lipa Namba (Merchant / Till Number)</option>
         <option value="Bank Account">Bank Account (Akaunti ya Benki)</option>
     </select>
+</div>
+<div>
+    <label style="font-size:12.5px; font-weight:bold;">Payout Number / Lipa Namba / Account Number *</label>
+    <input type="text" name="payout_account" required placeholder="Mfano: 0712345678, Lipa Namba, au Namba ya Akaunti" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
+</div>
+<div>
+    <label style="font-size:12.5px; font-weight:bold;">Account / Lipa Namba Holder Name *</label>
+    <input type="text" name="payout_account_name" required placeholder="Jina la mmiliki wa Lipa Namba / Akaunti / Simu" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; margin-top:4px;">
 </div>
 <div>
     <label style="font-size:12.5px; font-weight:bold;">Payout Number / Lipa Namba / Account Number *</label>
