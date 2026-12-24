@@ -10,7 +10,7 @@ from models import Author, Customer, Product, Purchase
 from security import get_signed_cookie
 
 router = APIRouter()
- 
+
 SNIPPE_BASE_URL = "https://api.snippe.sh/v1"
 MIN_SNIPPE_PAYOUT = 5000.0
 
@@ -211,7 +211,7 @@ def pay_product_checkout(
         ref = f"GPH-{uuid.uuid4().hex[:8].upper()}"
         delivery_pin = f"{uuid.uuid4().int % 9000 + 1000}"
 
-        purchase = Purchase(
+        purchase_kwargs = dict(
             customer_id=customer.id,
             author_id=product.author_id,
             product_id=product.id,
@@ -227,10 +227,15 @@ def pay_product_checkout(
             partner_share=partner_share,
             pdf_file=product.file_url,
         )
+        if hasattr(Purchase, "delivery_pin"):
+            purchase_kwargs["delivery_pin"] = delivery_pin
+        if hasattr(Purchase, "delivery_verified"):
+            purchase_kwargs["delivery_verified"] = False
+
+        purchase = Purchase(**purchase_kwargs)
         session.add(purchase)
         session.commit()
-        if hasattr(Purchase, "delivery_pin"):
-           purchase_kwargs["delivery_pin"] = delivery_pin
+
         snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
         if not snippe_key:
             return HTMLResponse(
@@ -460,6 +465,8 @@ async def snippe_payments_webhook(request: Request):
             "recipient_used": payout_account or "NONE",
             "payout_status": purchase.payout_status,
         })
+
+
 @router.post("/verify-delivery-pin")
 def verify_delivery_pin(
     request: Request,
@@ -503,7 +510,8 @@ def verify_delivery_pin(
         if hasattr(purchase, "delivery_verified"):
             purchase.delivery_verified = True
         if hasattr(purchase, "status") and str(purchase.status or "").lower() == "paid":
-            purchase.delivery_status = "delivered" if hasattr(purchase, "delivery_status") else purchase.status
+            if hasattr(purchase, "delivery_status"):
+                purchase.delivery_status = "delivered"
 
         session.add(purchase)
         session.commit()
@@ -516,19 +524,6 @@ def verify_delivery_pin(
             <p style="font-size:13.5px; color:#334155;">Sasa unaweza kumkabidhi boda/msafirishaji nauli yake moja kwa moja.</p>
             <a href="/author-dashboard" style="display:inline-block; margin-top:14px; background:#0f172a; color:white; padding:11px 22px; border-radius:8px; text-decoration:none; font-weight:700;">Rudi Dashboard</a>
         </div>
-        <form action="/verify-delivery-pin" method="POST" style="display:flex; gap:10px; flex-wrap:wrap; align-items:end;">
-    <div>
-        <label style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Order Reference</label>
-        <input type="text" name="reference" placeholder="mf. GPH-5426AD48" required style="padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px;">
-    </div>
-    <div>
-        <label style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Delivery PIN (kutoka kwa Mteja)</label>
-        <input type="text" name="pin" maxlength="6" placeholder="mf. 4829" required style="padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px; font-family:monospace;">
-    </div>
-    <button type="submit" style="background:#16a34a; color:white; border:none; padding:11px 18px; border-radius:8px; font-weight:700; cursor:pointer;">
-        ✓ Thibitisha PIN
-    </button>
-</form>
         """,
         status_code=200,
     )
