@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO    
 import json    
 import os                     
-import random                                  
+import random                                   
 from typing import Optional                   
 import uuid             
 import cloudinary 
@@ -8087,13 +8087,6 @@ async def submit_stay_booking(request: Request, product_id: int):
             for r in rooms:
                 raw = form.get(f"room_{r.id}")
                 qty = int(raw) if (raw and str(raw).isdigit()) else 0
-                
-                if qty > 0:
-                    if first_room_id is None:
-                        first_room_id = r.id
-                    total += qty * float(r.rate_per_night) * nights
-                    total_rooms_booked += qty
-                    picked_lines.append(f"{r.room_type} x{qty}")
                 if qty > 0:
                     already_taken = get_unavailable_units_for_range(session, stay.id, check_in, check_out, room_id=r.id)
                     rem_rooms = max(0, int(r.total_rooms or 1) - already_taken)
