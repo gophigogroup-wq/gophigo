@@ -108,7 +108,8 @@ def payouts_wallet_page(request: Request, msg: str = None, err: str = None):
             if not user:
                 return RedirectResponse(url="/login", status_code=303)
             is_author = True
-            role_title = "Creator & Partner Royalty Wallet (50% Share)"
+            role_title = "Creator & Partner Royalty Wallet"
+            role_badge = "50% AUTHOR ROYALTY SHARE"
             back_url = "/author-dashboard"
             default_phone = user.phone_number or ""
             summary = _author_wallet_summary(session, user)
@@ -116,33 +117,48 @@ def payouts_wallet_page(request: Request, msg: str = None, err: str = None):
             user = session.exec(select(Customer).where(Customer.email == customer_email)).first()
             if not user:
                 return RedirectResponse(url="/customer-login", status_code=303)
-            role_title = "Affiliate Commission Wallet (5% Referral Share)"
+            role_title = "Affiliate Commission Wallet"
+            role_badge = "5% REFERRAL SHARE"
             back_url = "/my-library"
             default_phone = ""
             summary = _customer_wallet_summary(session, user)
 
         banner = ""
         if msg:
-            banner = f"<div style='background:#d4edda; color:#155724; padding:12px 16px; border-radius:8px; margin-bottom:18px; font-weight:600;'>✅ {msg}</div>"
+            banner = f"""
+            <div style="background:#ecfdf5; border:1px solid #6ee7b7; color:#065f46; padding:14px 18px; border-radius:12px; margin-bottom:20px; font-weight:600; display:flex; align-items:center; gap:8px;">
+                <span>✅</span><span>{str(msg).replace('<', '&lt;')}</span>
+            </div>
+            """
         elif err:
-            banner = f"<div style='background:#fdecea; color:#c0392b; padding:12px 16px; border-radius:8px; margin-bottom:18px; font-weight:600;'>⚠️ {err}</div>"
+            banner = f"""
+            <div style="background:#fef2f2; border:1px solid #fca5a5; color:#991b1b; padding:14px 18px; border-radius:12px; margin-bottom:20px; font-weight:600; display:flex; align-items:center; gap:8px;">
+                <span>⚠️</span><span>{str(err).replace('<', '&lt;')}</span>
+            </div>
+            """
 
         rows = ""
         for idx, r in enumerate(summary["requests"], start=1):
             dt = r.created_at.strftime("%d %b %Y, %H:%M") if r.created_at else "-"
-            badge_bg = "#d4edda; color:#155724;" if r.status == "Paid" else ("#fdecea; color:#c0392b;" if r.status == "Rejected" else "#fff3cd; color:#856404;")
+            if r.status == "Paid":
+                badge_style = "background:#dcfce7; color:#166534; border:1px solid #86efac;"
+            elif r.status == "Rejected":
+                badge_style = "background:#fee2e2; color:#991b1b; border:1px solid #fca5a5;"
+            else:
+                badge_style = "background:#fef3c7; color:#92400e; border:1px solid #fcd34d;"
+
             rows += f"""
-            <tr>
-                <td style="padding:10px; border-bottom:1px solid #eee;">{idx}</td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">{dt}</td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">{r.network} ({r.phone_number})</td>
-                <td style="padding:10px; border-bottom:1px solid #eee; font-weight:bold;">{r.amount:,.0f} TZS</td>
-                <td style="padding:10px; border-bottom:1px solid #eee;"><span style="background:{badge_bg} padding:3px 10px; border-radius:20px; font-size:12px; font-weight:bold;">{r.status}</span></td>
-                <td style="padding:10px; border-bottom:1px solid #eee; font-size:12px; color:#555;">{r.tx_reference or r.admin_note or '—'}</td>
+            <tr style="border-bottom:1px solid #f1f5f9;">
+                <td style="padding:12px 14px; color:#64748b; font-weight:600;">#{idx}</td>
+                <td style="padding:12px 14px; color:#334155;">{dt}</td>
+                <td style="padding:12px 14px;"><strong>{str(r.network or '').replace('<', '&lt;')}</strong><br><span style="font-size:12px; color:#64748b; font-family:monospace;">{str(r.phone_number or '').replace('<', '&lt;')}</span></td>
+                <td style="padding:12px 14px; font-weight:800; color:#0f172a;">TZS {r.amount:,.0f}</td>
+                <td style="padding:12px 14px;"><span style="{badge_style} padding:4px 11px; border-radius:999px; font-size:11.5px; font-weight:700;">{r.status}</span></td>
+                <td style="padding:12px 14px; font-size:12px; color:#475569; font-family:monospace;">{str(r.tx_reference or r.admin_note or '—').replace('<', '&lt;')}</td>
             </tr>
             """
         if not rows:
-            rows = "<tr><td colspan='6' style='padding:18px; text-align:center; color:#7f8c8d;'>No withdrawal requests submitted yet.</td></tr>"
+            rows = "<tr><td colspan='6' style='padding:24px; text-align:center; color:#94a3b8; font-size:13.5px;'>Bado hakuna maombi ya kutoa pesa yaliyowasilishwa.</td></tr>"
 
         auto_payout_blocks = ""
         if is_author:
@@ -153,94 +169,166 @@ def payouts_wallet_page(request: Request, msg: str = None, err: str = None):
 
             sent_table_rows = "".join(
                 f"""
-                <tr style="border-bottom:1px solid #e2e8f0;">
-                    <td style="padding:9px; font-family:monospace; font-size:12.5px;">{p.reference}</td>
-                    <td style="padding:9px;">{str(p.book_title or '').replace('<', '&lt;')}</td>
-                    <td style="padding:9px; font-weight:800; color:#16a34a;">TZS {float(p.partner_share or 0):,.0f}</td>
-                    <td style="padding:9px; font-size:12px; color:#334155;">{str(getattr(p, 'payout_status', '') or 'sent').replace('<', '&lt;')}</td>
+                <tr style="border-bottom:1px solid #f1f5f9;">
+                    <td style="padding:11px 14px; font-family:monospace; font-size:12.5px; color:#0f172a; font-weight:700;">{str(p.reference or '').replace('<', '&lt;')}</td>
+                    <td style="padding:11px 14px; color:#1e293b; font-weight:600;">{str(p.book_title or '').replace('<', '&lt;')}</td>
+                    <td style="padding:11px 14px; font-weight:800; color:#16a34a;">TZS {float(p.partner_share or 0):,.0f}</td>
+                    <td style="padding:11px 14px;"><span style="background:#dcfce7; color:#166534; border:1px solid #86efac; padding:3px 10px; border-radius:999px; font-size:11.5px; font-weight:700; font-family:monospace;">{str(getattr(p, 'payout_status', '') or 'sent').replace('<', '&lt;')}</span></td>
                 </tr>
                 """
                 for p in sent_rows
-            ) or "<tr><td colspan='4' style='padding:14px; text-align:center; color:#64748b;'>Bado hakuna payout iliyotumwa.</td></tr>"
+            ) or "<tr><td colspan='4' style='padding:20px; text-align:center; color:#94a3b8; font-size:13.5px;'>Bado hakuna malipo ya kiotomatiki yaliyotumwa.</td></tr>"
+
+            queue_note = (
+                "🎉 Tayari imefikia kiwango cha chini cha TZS 5,000 na itatumwa kiotomatiki kwenye muamala unaofuata!"
+                if remaining_to_5000 == 0
+                else f"Imebaki <strong>TZS {remaining_to_5000:,.0f}</strong> kufikia TZS 5,000 ili itumwe kiotomatiki kupitia Snippe."
+            )
 
             auto_payout_blocks = f"""
-            <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-bottom:22px; border-left:5px solid #f59e0b;">
-                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div style="background:white; padding:22px 24px; border-radius:16px; box-shadow:0 8px 24px rgba(15,23,42,0.06); margin-bottom:22px; border:1px solid #e2e8f0;">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:14px;">
                     <div>
-                        <span style="background:#fef3c7; color:#92400e; padding:3px 10px; border-radius:999px; font-size:11.5px; font-weight:800;">⏳ SALIO LINALOSUBIRI PAYOUT (MIN TZS 5,000)</span>
-                        <h3 style="margin:8px 0 4px; font-size:22px; color:#0f172a;">TZS {queued_total:,.0f}</h3>
-                        <p style="margin:0; font-size:13px; color:#475569;">
-                            {"Tayari imefikia kiwango cha kutumwa kiotomatiki!" if remaining_to_5000 == 0 else f"Imebaki <strong>TZS {remaining_to_5000:,.0f}</strong> kufikia TZS 5,000 ili itumwe kiotomatiki kwenye akaunti yako."}
+                        <span style="background:#fef3c7; color:#92400e; border:1px solid #fcd34d; padding:4px 12px; border-radius:999px; font-size:11px; font-weight:800; letter-spacing:0.4px;">
+                            ⏳ AUTO-PAYOUT QUEUE • MIN TZS 5,000
+                        </span>
+                        <div style="font-size:26px; font-weight:900; color:#0f172a; margin:10px 0 4px;">
+                            TZS {queued_total:,.0f}
+                        </div>
+                        <p style="margin:0; font-size:13px; color:#475569; line-height:1.5;">
+                            {queue_note}
                         </p>
                     </div>
-                    <div style="min-width:190px; text-align:right; font-size:12.5px; font-weight:700; color:#0f172a;">
-                        {progress_pct:.0f}% ya TZS 5,000
+                    <div style="background:#f8fafc; border:1px solid #e2e8f0; padding:10px 14px; border-radius:12px; text-align:right; min-width:150px;">
+                        <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase;">Kiwango cha Kutuma</div>
+                        <div style="font-size:18px; font-weight:900; color:#0f172a; margin-top:2px;">{progress_pct:.0f}%</div>
+                        <div style="font-size:11.5px; color:#16a34a; font-weight:700;">ya TZS 5,000</div>
                     </div>
                 </div>
-                <div style="background:#e2e8f0; height:10px; border-radius:999px; overflow:hidden; margin-top:12px;">
-                    <div style="background:#16a34a; width:{progress_pct:.1f}%; height:100%;"></div>
+                <div style="background:#e2e8f0; height:11px; border-radius:999px; overflow:hidden; margin-top:16px;">
+                    <div style="background:linear-gradient(90deg, #f59e0b, #16a34a); width:{progress_pct:.1f}%; height:100%; border-radius:999px; transition:width 0.3s ease;"></div>
                 </div>
             </div>
 
-            <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-bottom:22px; overflow-x:auto;">
-                <h3 style="margin:0 0 12px; color:#0f172a;">✅ Historia ya Malipo Yaliyotumwa (Sent Payouts)</h3>
-                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
-                    <thead>
-                        <tr style="background:#f8fafc; border-bottom:2px solid #e2e8f0;">
-                            <th style="padding:9px;">Ref</th>
-                            <th style="padding:9px;">Bidhaa / Kitabu</th>
-                            <th style="padding:9px;">Mgao Wako</th>
-                            <th style="padding:9px;">Hali ya Payout</th>
-                        </tr>
-                    </thead>
-                    <tbody>{sent_table_rows}</tbody>
-                </table>
+            <div style="background:white; border-radius:16px; box-shadow:0 8px 24px rgba(15,23,42,0.06); margin-bottom:22px; border:1px solid #e2e8f0; overflow:hidden;">
+                <div style="padding:18px 22px; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                    <div>
+                        <h3 style="margin:0; color:#0f172a; font-size:16px;">✅ Historia ya Malipo Yaliyotumwa (Sent Payouts)</h3>
+                        <small style="color:#64748b;">Miamala ya mgao iliyokamilika na kutumwa kupitia Snippe</small>
+                    </div>
+                    <span style="background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0; padding:4px 11px; border-radius:999px; font-size:11.5px; font-weight:800;">{len(sent_rows)} Settled</span>
+                </div>
+                <div style="overflow-x:auto;">
+                    <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
+                        <thead>
+                            <tr style="background:#0f172a; color:#f8fafc; font-size:12px; text-transform:uppercase; letter-spacing:0.4px;">
+                                <th style="padding:12px 14px;">Reference</th>
+                                <th style="padding:12px 14px;">Bidhaa / Kitabu</th>
+                                <th style="padding:12px 14px;">Mgao Wako</th>
+                                <th style="padding:12px 14px;">Hali ya Payout</th>
+                            </tr>
+                        </thead>
+                        <tbody>{sent_table_rows}</tbody>
+                    </table>
+                </div>
             </div>
             """
 
+        user_name_safe = str(user.fullname or "").replace("<", "&lt;")
+        user_email_safe = str(user.email or "").replace("<", "&lt;")
+        default_phone_safe = str(default_phone or "").replace('"', "&quot;")
+
         return HTMLResponse(
             content=f"""
-            <html><head><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
-            <body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
+            <!DOCTYPE html>
+            <html>
+            <head>
+                <meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                <title>{role_title} — Gophigo</title>
+                <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+                <style>
+                    .wallet-card {{
+                        background: white;
+                        padding: 20px;
+                        border-radius: 16px;
+                        border: 1px solid #e2e8f0;
+                        box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
+                        transition: transform 0.2s ease, box-shadow 0.2s ease;
+                    }}
+                    .wallet-card:hover {{
+                        transform: translateY(-3px);
+                        box-shadow: 0 12px 26px rgba(15, 23, 42, 0.09);
+                    }}
+                    .wallet-input {{
+                        width: 100%;
+                        padding: 11px 12px;
+                        border: 1px solid #cbd5e1;
+                        border-radius: 9px;
+                        font-size: 14px;
+                        font-family: inherit;
+                        box-sizing: border-box;
+                        background: #f8fafc;
+                        color: #0f172a;
+                    }}
+                    .wallet-input:focus {{
+                        outline: none;
+                        border-color: #16a34a;
+                        background: #ffffff;
+                    }}
+                </style>
+            </head>
+            <body style="font-family:'Poppins', Arial, sans-serif; background:#f1f5f9; margin:0; color:#0f172a;">
                 {get_navbar(request)}
-                <div style="max-width:960px; margin:30px auto; padding:0 15px;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:18px;">
+                <div style="max-width:1020px; margin:28px auto; padding:0 16px;">
+
+                    <div style="background:linear-gradient(135deg, #0f172a 0%, #1e293b 65%, #334155 100%); color:white; padding:24px 26px; border-radius:18px; box-shadow:0 12px 28px rgba(15,23,42,0.16); margin-bottom:22px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px;">
                         <div>
-                            <h1 style="margin:0; color:#2c3e50; font-size:24px;">💸 {role_title}</h1>
-                            <p style="margin:4px 0 0; color:#7f8c8d; font-size:13.5px;">Account: <strong>{user.fullname}</strong> ({user.email})</p>
+                            <span style="background:rgba(250,204,21,0.16); color:#facc15; border:1px solid rgba(250,204,21,0.4); padding:4px 12px; border-radius:999px; font-size:11px; font-weight:800; letter-spacing:0.6px;">
+                                💎 {role_badge}
+                            </span>
+                            <h1 style="margin:10px 0 4px; font-size:clamp(21px, 3.2vw, 27px); font-weight:800; color:#ffffff;">
+                                {role_title}
+                            </h1>
+                            <p style="margin:0; color:#cbd5e1; font-size:13px;">
+                                Akaunti: <strong style="color:#ffffff;">{user_name_safe}</strong> • {user_email_safe}
+                            </p>
                         </div>
-                        <a href="{back_url}" style="background:#2c3e50; color:white; padding:10px 16px; border-radius:6px; text-decoration:none; font-weight:bold; font-size:13.5px;">← Back</a>
+                        <a href="{back_url}" style="background:rgba(255,255,255,0.12); color:#ffffff; border:1px solid rgba(255,255,255,0.22); padding:10px 18px; border-radius:10px; text-decoration:none; font-weight:700; font-size:13px;">
+                            ← Rudi Dashboard
+                        </a>
                     </div>
 
                     {banner}
 
-                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:14px; margin-bottom:22px;">
-                        <div style="background:white; padding:18px; border-radius:10px; border-left:5px solid #3498db; box-shadow:0 3px 10px rgba(0,0,0,0.05);">
-                            <small style="color:#7f8c8d; font-weight:600;">Total Lifetime Earnings</small>
-                            <h2 style="margin:6px 0 0; color:#2c3e50;">{summary['total_earned']:,.0f} TZS</h2>
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(215px, 1fr)); gap:14px; margin-bottom:22px;">
+                        <div class="wallet-card" style="border-top:4px solid #2563eb;">
+                            <div style="font-size:11.5px; font-weight:700; color:#64748b; text-transform:uppercase;">Total Lifetime Earnings</div>
+                            <div style="font-size:22px; font-weight:900; color:#0f172a; margin-top:8px;">TZS {summary['total_earned']:,.0f}</div>
                         </div>
-                        <div style="background:white; padding:18px; border-radius:10px; border-left:5px solid #2ecc71; box-shadow:0 3px 10px rgba(0,0,0,0.05);">
-                            <small style="color:#7f8c8d; font-weight:600;">Available to Withdraw</small>
-                            <h2 style="margin:6px 0 0; color:#2ecc71;">{summary['available']:,.0f} TZS</h2>
+                        <div class="wallet-card" style="border-top:4px solid #16a34a;">
+                            <div style="font-size:11.5px; font-weight:700; color:#15803d; text-transform:uppercase;">Available to Withdraw</div>
+                            <div style="font-size:22px; font-weight:900; color:#16a34a; margin-top:8px;">TZS {summary['available']:,.0f}</div>
                         </div>
-                        <div style="background:white; padding:18px; border-radius:10px; border-left:5px solid #f39c12; box-shadow:0 3px 10px rgba(0,0,0,0.05);">
-                            <small style="color:#7f8c8d; font-weight:600;">Pending Settlement</small>
-                            <h2 style="margin:6px 0 0; color:#f39c12;">{summary['pending']:,.0f} TZS</h2>
+                        <div class="wallet-card" style="border-top:4px solid #f59e0b;">
+                            <div style="font-size:11.5px; font-weight:700; color:#b45309; text-transform:uppercase;">Pending Settlement</div>
+                            <div style="font-size:22px; font-weight:900; color:#d97706; margin-top:8px;">TZS {summary['pending']:,.0f}</div>
                         </div>
-                        <div style="background:white; padding:18px; border-radius:10px; border-left:5px solid #8e44ad; box-shadow:0 3px 10px rgba(0,0,0,0.05);">
-                            <small style="color:#7f8c8d; font-weight:600;">Total Paid Out</small>
-                            <h2 style="margin:6px 0 0; color:#8e44ad;">{summary['paid_out']:,.0f} TZS</h2>
+                        <div class="wallet-card" style="border-top:4px solid #7c3aed;">
+                            <div style="font-size:11.5px; font-weight:700; color:#6d28d9; text-transform:uppercase;">Total Paid Out</div>
+                            <div style="font-size:22px; font-weight:900; color:#7c3aed; margin-top:8px;">TZS {summary['paid_out']:,.0f}</div>
                         </div>
                     </div>
 
                     {auto_payout_blocks}
 
-                    <div style="background:white; padding:22px; border-radius:12px; box-shadow:0 4px 12px rgba(0,0,0,0.06); margin-bottom:24px;">
-                        <h3 style="margin:0 0 12px; color:#2c3e50;">Request Mobile Money Payout</h3>
-                        <form action="/payouts/request" method="POST" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px; align-items:end;">
+                    <div style="background:white; padding:24px; border-radius:16px; box-shadow:0 8px 24px rgba(15,23,42,0.06); margin-bottom:24px; border:1px solid #e2e8f0;">
+                        <h3 style="margin:0 0 4px; color:#0f172a; font-size:16.5px;">📲 Request Mobile Money Payout</h3>
+                        <p style="margin:0 0 16px; color:#64748b; font-size:12.5px;">Kiwango cha chini cha kutoa salio ni <strong>TZS {MIN_PAYOUT_TZS:,.0f}</strong>.</p>
+                        <form action="/payouts/request" method="POST" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:12px; align-items:end;">
                             <div>
-                                <label style="font-size:12.5px; font-weight:bold;">Mobile Network:</label>
-                                <select name="network" required style="width:100%; padding:10px; margin-top:5px; box-sizing:border-box;">
+                                <label style="display:block; font-size:12px; font-weight:700; color:#334155; margin-bottom:5px;">Mobile Network</label>
+                                <select name="network" required class="wallet-input">
                                     <option value="M-Pesa">Vodacom M-Pesa</option>
                                     <option value="Mixx by Yas">Mixx by Yas (Tigo Pesa)</option>
                                     <option value="Airtel Money">Airtel Money</option>
@@ -248,34 +336,45 @@ def payouts_wallet_page(request: Request, msg: str = None, err: str = None):
                                 </select>
                             </div>
                             <div>
-                                <label style="font-size:12.5px; font-weight:bold;">Mobile Money Number:</label>
-                                <input type="tel" name="phone_number" value="{default_phone}" placeholder="e.g. 0754123456" required style="width:100%; padding:10px; margin-top:5px; box-sizing:border-box;">
+                                <label style="display:block; font-size:12px; font-weight:700; color:#334155; margin-bottom:5px;">Mobile Money Number</label>
+                                <input type="tel" name="phone_number" value="{default_phone_safe}" placeholder="e.g. 0754123456" required class="wallet-input">
                             </div>
                             <div>
-                                <label style="font-size:12.5px; font-weight:bold;">Amount (Min {MIN_PAYOUT_TZS:,.0f} TZS):</label>
-                                <input type="number" name="amount" min="{int(MIN_PAYOUT_TZS)}" max="{int(summary['available'])}" step="100" value="{int(summary['available']) if summary['available'] >= MIN_PAYOUT_TZS else ''}" required style="width:100%; padding:10px; margin-top:5px; box-sizing:border-box;">
+                                <label style="display:block; font-size:12px; font-weight:700; color:#334155; margin-bottom:5px;">Amount (Min {MIN_PAYOUT_TZS:,.0f} TZS)</label>
+                                <input type="number" name="amount" min="{int(MIN_PAYOUT_TZS)}" max="{int(summary['available'])}" step="100" value="{int(summary['available']) if summary['available'] >= MIN_PAYOUT_TZS else ''}" required class="wallet-input">
                             </div>
-                            <button type="submit" style="background:#2ecc71; color:white; border:none; padding:11px 16px; border-radius:6px; font-weight:bold; cursor:pointer;">Withdraw Now</button>
+                            <button type="submit" style="background:linear-gradient(135deg, #16a34a, #15803d); color:white; border:none; padding:12px 18px; border-radius:9px; font-weight:800; font-size:14px; cursor:pointer; box-shadow:0 4px 12px rgba(22,163,74,0.25);">
+                                Withdraw Now
+                            </button>
                         </form>
                     </div>
 
-                    <div style="background:white; padding:22px; border-radius:12px; box-shadow:0 4px 12px rgba(0,0,0,0.06); overflow-x:auto;">
-                        <h3 style="margin:0 0 12px; color:#2c3e50;">Withdrawal History</h3>
-                        <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
-                            <tr style="background:#2c3e50; color:white;">
-                                <th style="padding:10px;">S/N</th>
-                                <th style="padding:10px;">Date</th>
-                                <th style="padding:10px;">Destination</th>
-                                <th style="padding:10px;">Amount</th>
-                                <th style="padding:10px;">Status</th>
-                                <th style="padding:10px;">Receipt / Note</th>
-                            </tr>
-                            {rows}
-                        </table>
+                    <div style="background:white; border-radius:16px; box-shadow:0 8px 24px rgba(15,23,42,0.06); border:1px solid #e2e8f0; overflow:hidden;">
+                        <div style="padding:18px 22px; border-bottom:1px solid #e2e8f0;">
+                            <h3 style="margin:0; color:#0f172a; font-size:16px;">🧾 Withdrawal History</h3>
+                            <small style="color:#64748b;">Orodha ya maombi yote ya kutoa pesa na hali zake</small>
+                        </div>
+                        <div style="overflow-x:auto;">
+                            <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
+                                <thead>
+                                    <tr style="background:#0f172a; color:#f8fafc; font-size:12px; text-transform:uppercase; letter-spacing:0.4px;">
+                                        <th style="padding:12px 14px;">S/N</th>
+                                        <th style="padding:12px 14px;">Date</th>
+                                        <th style="padding:12px 14px;">Destination</th>
+                                        <th style="padding:12px 14px;">Amount</th>
+                                        <th style="padding:12px 14px;">Status</th>
+                                        <th style="padding:12px 14px;">Receipt / Note</th>
+                                    </tr>
+                                </thead>
+                                <tbody>{rows}</tbody>
+                            </table>
+                        </div>
                     </div>
+
                 </div>
                 {FOOTER}
-            </body></html>
+            </body>
+            </html>
             """
         )
 
@@ -347,58 +446,68 @@ def admin_payouts_desk(request: Request):
             if r.status == "Pending":
                 action_cell = f"""
                 <form action="/admin/payouts/{r.id}/settle" method="POST" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-                    <input type="text" name="tx_reference" placeholder="M-Pesa / Tigo Ref" required style="padding:5px 8px; border:1px solid #ccc; border-radius:4px; font-size:12px; width:135px;">
-                    <button type="submit" name="decision" value="Paid" style="background:#2ecc71; color:white; border:none; padding:6px 10px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px;">✓ Mark Paid</button>
-                    <button type="submit" name="decision" value="Rejected" formnovalidate style="background:#e74c3c; color:white; border:none; padding:6px 10px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12px;">Reject</button>
+                    <input type="text" name="tx_reference" placeholder="M-Pesa / Tigo Ref" required style="padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; width:135px;">
+                    <button type="submit" name="decision" value="Paid" style="background:#16a34a; color:white; border:none; padding:6px 11px; border-radius:6px; font-weight:700; cursor:pointer; font-size:12px;">✓ Mark Paid</button>
+                    <button type="submit" name="decision" value="Rejected" formnovalidate style="background:#dc2626; color:white; border:none; padding:6px 11px; border-radius:6px; font-weight:700; cursor:pointer; font-size:12px;">Reject</button>
                 </form>
                 """
             else:
-                color = "#155724" if r.status == "Paid" else "#c0392b"
-                action_cell = f"<strong style='color:{color};'>{r.status}</strong> <small style='color:#666;'>({r.tx_reference or r.admin_note or ''})</small>"
+                color = "#166534" if r.status == "Paid" else "#991b1b"
+                action_cell = f"<strong style='color:{color};'>{r.status}</strong> <small style='color:#64748b;'>({r.tx_reference or r.admin_note or ''})</small>"
 
             rows += f"""
-            <tr>
-                <td style="padding:10px; border-bottom:1px solid #eee;">{idx}</td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">{dt}</td>
-                <td style="padding:10px; border-bottom:1px solid #eee;"><strong>{r.recipient_name}</strong><br><small style="color:#666;">{role_tag}</small></td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">{r.network}<br><strong>{r.phone_number}</strong></td>
-                <td style="padding:10px; border-bottom:1px solid #eee; font-weight:bold; color:#2c3e50;">{r.amount:,.0f} TZS</td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">{action_cell}</td>
+            <tr style="border-bottom:1px solid #f1f5f9;">
+                <td style="padding:11px 12px;">{idx}</td>
+                <td style="padding:11px 12px;">{dt}</td>
+                <td style="padding:11px 12px;"><strong>{str(r.recipient_name or '').replace('<', '&lt;')}</strong><br><small style="color:#64748b;">{role_tag}</small></td>
+                <td style="padding:11px 12px;">{str(r.network or '').replace('<', '&lt;')}<br><strong>{str(r.phone_number or '').replace('<', '&lt;')}</strong></td>
+                <td style="padding:11px 12px; font-weight:800; color:#0f172a;">TZS {r.amount:,.0f}</td>
+                <td style="padding:11px 12px;">{action_cell}</td>
             </tr>
             """
         if not rows:
-            rows = "<tr><td colspan='6' style='padding:20px; text-align:center; color:#7f8c8d;'>No payout requests yet.</td></tr>"
+            rows = "<tr><td colspan='6' style='padding:20px; text-align:center; color:#94a3b8;'>No payout requests yet.</td></tr>"
 
         return HTMLResponse(
             content=f"""
-            <html><head><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
-            <body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
+            <!DOCTYPE html>
+            <html>
+            <head>
+                <meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                <title>Executive Payout Settlement Desk — Gophigo</title>
+                <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">
+            </head>
+            <body style="font-family:'Poppins', Arial, sans-serif; background:#f1f5f9; margin:0; color:#0f172a;">
                 {get_navbar(request)}
-                <div style="max-width:1100px; margin:30px auto; padding:0 15px;">
+                <div style="max-width:1100px; margin:28px auto; padding:0 16px;">
                     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:20px;">
                         <div>
-                            <h1 style="margin:0; color:#2c3e50;">🏦 Executive Payout Settlement Desk</h1>
-                            <p style="margin:4px 0 0; color:#7f8c8d;">Pending Liability: <strong>{pending_total:,.0f} TZS</strong> • Settled Total: <strong>{paid_total:,.0f} TZS</strong></p>
+                            <h1 style="margin:0; color:#0f172a; font-size:24px;">🏦 Executive Payout Settlement Desk</h1>
+                            <p style="margin:4px 0 0; color:#64748b;">Pending Liability: <strong>TZS {pending_total:,.0f}</strong> • Settled Total: <strong>TZS {paid_total:,.0f}</strong></p>
                         </div>
-                        <a href="/admin" style="background:#2c3e50; color:white; padding:10px 18px; border-radius:6px; text-decoration:none; font-weight:bold;">← Back to Admin Center</a>
+                        <a href="/admin" style="background:#0f172a; color:white; padding:10px 18px; border-radius:8px; text-decoration:none; font-weight:700;">← Back to Admin Center</a>
                     </div>
 
-                    <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 4px 12px rgba(0,0,0,0.06); overflow-x:auto;">
+                    <div style="background:white; border-radius:16px; box-shadow:0 8px 24px rgba(15,23,42,0.06); border:1px solid #e2e8f0; overflow-x:auto;">
                         <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
-                            <tr style="background:#2c3e50; color:white;">
-                                <th style="padding:10px;">S/N</th>
-                                <th style="padding:10px;">Requested</th>
-                                <th style="padding:10px;">Partner / Affiliate</th>
-                                <th style="padding:10px;">Mobile Money</th>
-                                <th style="padding:10px;">Amount</th>
-                                <th style="padding:10px;">Settlement Action</th>
-                            </tr>
-                            {rows}
+                            <thead>
+                                <tr style="background:#0f172a; color:#f8fafc; font-size:12px; text-transform:uppercase;">
+                                    <th style="padding:12px;">S/N</th>
+                                    <th style="padding:12px;">Requested</th>
+                                    <th style="padding:12px;">Partner / Affiliate</th>
+                                    <th style="padding:12px;">Mobile Money</th>
+                                    <th style="padding:12px;">Amount</th>
+                                    <th style="padding:12px;">Settlement Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>{rows}</tbody>
                         </table>
                     </div>
                 </div>
                 {FOOTER}
-            </body></html>
+            </body>
+            </html>
             """
         )
 
