@@ -26,13 +26,72 @@ def _normalize_tz_phone(raw_phone: str) -> str:
     return digits
 
 
-def _calculate_split(amount: float, item_type: str = "") -> tuple[float, float]:
+def _calculate_split(amount: float, item_type: str = "") -> tuple[float, float, float]:
+    """
+    Inarudisha (gophigo_fee, partner_share, media_share) kulingana na sheria za Gophigo:
+    - 50/50: Vitabu (Book), Magazeti (Newspaper), Music
+    - 50/40/10: VIP Ticket (50% partner, 40% Gophigo, 10% media)
+    - 90/10: Apartments, Halls, Hotels, Lodges, Restaurants
+    - 95/5: Supermarket, Maduka, Showroom/Car, Hardware, Bus Ticket, Tiketi zote za kawaida, Matamasha, Cruise
+    """
     amt = max(0.0, float(amount or 0.0))
-    is_book = (item_type or "").strip().lower() == "book"
-    fee_rate = 0.50 if is_book else 0.10
-    gophigo_fee = round(amt * fee_rate, 2)
+    cat = (item_type or "").strip().lower()
+
+    if any(k in cat for k in ("vip ticket", "vip_ticket", "vip-bid", "vip")):
+        gophigo_fee = round(amt * 0.40, 2)
+        media_share = round(amt * 0.10, 2)
+        partner_share = round(max(0.0, amt - gophigo_fee - media_share), 2)
+        return gophigo_fee, partner_share, media_share
+
+    if any(k in cat for k in ("book", "ebook", "pdf", "newspaper", "magazeti", "music", "audio")):
+        gophigo_fee = round(amt * 0.50, 2)
+        partner_share = round(max(0.0, amt - gophigo_fee), 2)
+        return gophigo_fee, partner_share, 0.0
+
+    if any(
+        k in cat
+        for k in (
+            "apartment",
+            "hall",
+            "hotel",
+            "lodge",
+            "stay",
+            "restaurant",
+            "food",
+        )
+    ):
+        gophigo_fee = round(amt * 0.10, 2)
+        partner_share = round(max(0.0, amt - gophigo_fee), 2)
+        return gophigo_fee, partner_share, 0.0
+
+    if any(
+        k in cat
+        for k in (
+            "supermarket",
+            "shop",
+            "duka",
+            "showroom",
+            "car",
+            "hardware",
+            "bus",
+            "ticket",
+            "fun",
+            "concert",
+            "tamasha",
+            "festival",
+            "cruise",
+            "yacht",
+            "lipapolepole",
+        )
+    ):
+        gophigo_fee = round(amt * 0.05, 2)
+        partner_share = round(max(0.0, amt - gophigo_fee), 2)
+        return gophigo_fee, partner_share, 0.0
+
+    # Default ya tahadhari kwa kategoria mpya
+    gophigo_fee = round(amt * 0.10, 2)
     partner_share = round(max(0.0, amt - gophigo_fee), 2)
-    return gophigo_fee, partner_share
+    return gophigo_fee, partner_share, 0.0
 
 
 def _send_snippe_disbursement(
@@ -148,7 +207,7 @@ def pay_product_checkout(
             amount = base_price
 
         item_category = product.category or "Book"
-        gophigo_fee, partner_share = _calculate_split(amount, item_category)
+        gophigo_fee, partner_share, media_share = _calculate_split(amount, item_category)
         ref = f"GPH-{uuid.uuid4().hex[:8].upper()}"
 
         purchase = Purchase(
@@ -209,7 +268,10 @@ def pay_product_checkout(
                 },
                 timeout=20.0,
             )
-            print(f"[SNIPPE CHECKOUT] ref={ref} phone={norm_phone} amt={int(round(amount))} status={resp.status_code} body={resp.text[:300]}")
+            print(
+                f"[SNIPPE CHECKOUT] ref={ref} cat={item_category} phone={norm_phone} "
+                f"amt={int(round(amount))} status={resp.status_code} body={resp.text[:300]}"
+            )
             if resp.status_code not in (200, 201):
                 return HTMLResponse(
                     f"<div style='max-width:520px; margin:40px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px; font-family:Poppins,sans-serif;'>"
@@ -307,7 +369,7 @@ async def snippe_payments_webhook(request: Request):
             or ""
         )
         paid_amt = float(purchase.amount_paid or 0.0)
-        gophigo_fee, partner_share = _calculate_split(paid_amt, item_type)
+        gophigo_fee, partner_share, media_share = _calculate_split(paid_amt, item_type)
 
         purchase.status = "paid"
         purchase.gophigo_fee = gophigo_fee
@@ -376,7 +438,8 @@ async def snippe_payments_webhook(request: Request):
             purchase.payout_status = "queued_below_min"
             print(
                 f"[SNIPPE PAYOUT QUEUED] ref={purchase.reference} author_id={purchase.author_id} "
-                f"partner_share={partner_share} total_due={total_due_partner} min={MIN_SNIPPE_PAYOUT}"
+                f"cat={item_type} partner_share={partner_share} total_due={total_due_partner} "
+                f"media_share={media_share} min={MIN_SNIPPE_PAYOUT}"
             )
 
         session.add(purchase)
@@ -385,9 +448,11 @@ async def snippe_payments_webhook(request: Request):
         return JSONResponse({
             "ok": True,
             "reference": purchase.reference,
+            "category": item_type,
             "amount_paid": paid_amt,
             "partner_share": partner_share,
             "gophigo_fee": gophigo_fee,
+            "media_share": media_share,
             "total_due_partner": total_due_partner,
             "payout_method": payout_method,
             "recipient_used": payout_account or "NONE",
