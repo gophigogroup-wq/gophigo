@@ -200,6 +200,20 @@
     </div>
 </div>
 {% endblock %}
+{% if lipa_polepole_allowed %}
+<div style="background:#fffbeb; border:1.5px solid #f59e0b; padding:12px 14px; border-radius:10px; margin-bottom:14px;">
+    <label style="display:flex; align-items:center; gap:8px; font-weight:800; color:#78350f; cursor:pointer;">
+        <input type="radio" name="payment_plan" value="full" checked>
+        Lipa Kiasi Chote Sasa (100%)
+    </label>
+    <label style="display:flex; align-items:center; gap:8px; font-weight:800; color:#78350f; cursor:pointer; margin-top:8px;">
+        <input type="radio" name="payment_plan" value="installment">
+        Lipa Pole Pole (Kwa Awamu)
+    </label>
+</div>
+{% else %}
+<input type="hidden" name="payment_plan" value="full">
+{% endif %}
 
 {% block extra_scripts %}
 <script>
