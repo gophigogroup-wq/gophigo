@@ -614,9 +614,9 @@ def checkout_product(request: Request, product_id: int):
         top_vip_amount = float(vip_purchases[0].amount_paid or 0) if vip_purchases else 0
        
         "is_media_tiered": p.category == "Media" and base_price > 0,
-                "lipa_polepole_allowed": is_lipa_polepole_allowed(p.category),
-                "supporters": supporters,
-                "top_vip_amount": top_vip_amount,
+        "lipa_polepole_allowed": is_lipa_polepole_allowed(p.category),
+        "supporters": supporters,
+        "top_vip_amount": top_vip_amount,
 
         return templates.TemplateResponse(
             request=request,
