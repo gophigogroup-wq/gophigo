@@ -6659,7 +6659,91 @@ async def submit_bus_ticket(request: Request, product_id: int):
 # ==============================================================================
 # HALLS, FUN & PARKS, AND UNIFIED AVAILABILITY SYNC (GOPHIGO + WALK-IN BLOCKS)
 # ==============================================================================
+def _parse_iso_date_safe(val: Optional[str]) -> Optional[date]:
+    if not val:
+        return None
+    s = str(val).strip()[:10]
+    try:
+        return datetime.strptime(s, "%Y-%m-%d").date()
+    except ValueError:
+        return None
 
+
+def _dates_overlap(start_a: date, end_a: date, start_b: date, end_b: date) -> bool:
+    return start_a <= end_b and end_a >= start_b
+
+
+def get_unavailable_units_for_range(
+    session: Session,
+    product_id: int,
+    check_in_str: str,
+    check_out_str: str = "",
+    room_id: Optional[int] = None,
+) -> int:
+    """
+    Inarudisha idadi ya vyumba/kumbi zisizopatikana (Gophigo bookings + Walk-in blocks)
+    kwa tarehe au kipindi kilichochaguliwa.
+    """
+    d_start = _parse_iso_date_safe(check_in_str)
+    if not d_start:
+        return 0
+    d_end = _parse_iso_date_safe(check_out_str) or d_start
+    if d_end < d_start:
+        d_end = d_start
+
+    # Kwa vyumba vya kulala (check_in -> check_out), usiku wa mwisho wa kutoka (check_out) si usiku wa kulala
+    # ila kwa Hall (tarehe ya tukio), siku nzima ya d_start hadi d_end inafungwa.
+    is_stay_night_range = bool(check_out_str and _parse_iso_date_safe(check_out_str) and _parse_iso_date_safe(check_out_str) > d_start)
+    effective_end = (d_end - timedelta(days=1)) if is_stay_night_range else d_end
+
+    # 1. Oda / Booking za Gophigo
+    query = select(Purchase).where(
+        Purchase.status.in_(["paid", "pending", "deposit_paid", "partially_paid"])
+    )
+    all_p = session.exec(query).all()
+    gophigo_units = 0
+
+    for p in all_p:
+        p_row = session.execute(
+            text("SELECT product_id, event_date FROM purchase WHERE id = :pid"),
+            {"pid": p.id},
+        ).first()
+        p_prod_id = p_row[0] if p_row else None
+        ev_dt_str = p_row[1] if p_row else None
+
+        if p_prod_id != product_id:
+            continue
+        if room_id is not None and getattr(p, "room_id", None) not in (None, room_id):
+            continue
+
+        p_start = _parse_iso_date_safe(getattr(p, "check_in_date", None) or ev_dt_str)
+        if not p_start:
+            continue
+        p_out = _parse_iso_date_safe(getattr(p, "check_out_date", None))
+        if p_out and p_out > p_start:
+            p_end = p_out - timedelta(days=1)
+        else:
+            p_end = p_start
+
+        if _dates_overlap(d_start, effective_end, p_start, p_end):
+            qty = int(getattr(p, "rooms_booked", None) or 1)
+            gophigo_units += max(1, qty)
+
+    # 2. Tarehe zilizofungwa na Partner nje ya Gophigo (Walk-in / Offline)
+    blocks = session.exec(
+        select(AvailabilityBlock).where(AvailabilityBlock.product_id == product_id)
+    ).all()
+    walkin_units = 0
+
+    for blk in blocks:
+        if room_id is not None and blk.room_id not in (None, room_id):
+            continue
+        b_start = _parse_iso_date_safe(blk.start_date)
+        b_end = _parse_iso_date_safe(blk.end_date) or b_start
+        if b_start and b_end and _dates_overlap(d_start, effective_end, b_start, b_end):
+            walkin_units += int(blk.units_blocked or 1)
+
+    return gophigo_units + walkin_units
 def _get_booked_units_for_date(session: Session, product_id: int, target_date: str, room_id: Optional[int] = None) -> int:
     if not target_date:
         return 0
@@ -6921,35 +7005,53 @@ def author_manage_halls(request: Request):
     </html>
     """
 
-@app.post("/author/availability/block")
-def author_block_availability(
+@app.post("/author/availability/block-room")
+def author_block_specific_room(
     request: Request,
     product_id: int = Form(...),
+    room_id: str = Form(""),
     start_date: str = Form(...),
     end_date: str = Form(...),
     units_blocked: int = Form(1),
-    note: str = Form("Walk-in Booking"),
+    note: str = Form("Nje ya Gophigo / Walk-in"),
+    redirect_to: str = Form("/author/stays"),
 ):
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
         return RedirectResponse(url="/login", status_code=303)
+
+    safe_redirect = redirect_to if (redirect_to or "").startswith("/") else "/author/stays"
+    parsed_room_id = int(room_id) if str(room_id or "").isdigit() else None
+
     with Session(engine) as session:
         author = session.exec(select(Author).where(Author.email == author_email)).first()
         prop = session.get(Product, product_id)
-        if author and prop and prop.author_id == author.id:
-            session.add(
-                AvailabilityBlock(
-                    product_id=prop.id,
-                    start_date=start_date,
-                    end_date=end_date if end_date >= start_date else start_date,
-                    units_blocked=max(1, units_blocked),
-                    source="walk_in",
-                    note=note.strip(),
-                )
-            )
-            session.commit()
-    return RedirectResponse(url="/author/halls", status_code=303)
+        if not author or not prop or prop.author_id != author.id:
+            return HTMLResponse("<h3>Unauthorized</h3>", status_code=403)
 
+        max_allowed = 50
+        if parsed_room_id is not None:
+            rm = session.get(HotelRoom, parsed_room_id)
+            if rm and rm.product_id == prop.id:
+                max_allowed = max(1, int(rm.total_rooms or 1))
+
+        clean_units = max(1, min(max_allowed, int(units_blocked or 1)))
+        clean_end = end_date if (end_date or "") >= (start_date or "") else start_date
+
+        session.add(
+            AvailabilityBlock(
+                product_id=prop.id,
+                room_id=parsed_room_id,
+                start_date=start_date.strip(),
+                end_date=clean_end.strip(),
+                units_blocked=clean_units,
+                source="outside_gophigo",
+                note=(note or "Nje ya Gophigo").strip(),
+            )
+        )
+        session.commit()
+
+    return RedirectResponse(url=safe_redirect, status_code=303)
 
 @app.post("/author/availability/unblock/{block_id}")
 def author_unblock_availability(request: Request, block_id: int):
@@ -7195,7 +7297,7 @@ def view_hall_page(request: Request, product_id: int, check_date: str = ""):
         avail_banner = ""
         is_blocked = False
         if check_date:
-            booked = _get_booked_units_for_date(session, hall.id, check_date)
+            booked = get_unavailable_units_for_range(session, hall.id, check_date, check_date)
             if booked >= 1:
                 is_blocked = True
                 avail_banner = f'<div style="background:#fee2e2; color:#991b1b; padding:12px; border-radius:8px; font-weight:bold; margin-bottom:14px;">🔴 Samahani, tarehe {check_date} ukumbi huu UMESHACHUKULIWA (Gophigo au Walk-in). Chagua tarehe nyingine.</div>'
@@ -7824,7 +7926,7 @@ def view_stay_rooms(
 
         room_cards = ""
         for r in rooms:
-            booked_cnt = _get_booked_units_for_date(session, stay.id, check_in, room_id=r.id) if check_in else 0
+            booked_cnt = get_unavailable_units_for_range(session, stay.id, check_in, check_out, room_id=r.id) if check_in else 0
             rem = max(0, int(r.total_rooms or 1) - booked_cnt)
             avail_badge = (
                 f'<span style="color:#e74c3c; font-weight:bold;">🔴 Vyumba Vimejaa ({check_in})</span>'
