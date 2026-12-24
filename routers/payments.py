@@ -1,5 +1,5 @@
 import os
-import uuid
+import uuid 
 import httpx
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -33,7 +33,6 @@ def _calculate_split(amount: float, item_type: str = "") -> tuple[float, float]:
     partner_share = round(max(0.0, amt - gophigo_fee), 2)
     return gophigo_fee, partner_share
 
-
 def _send_snippe_disbursement(
     snippe_key: str,
     payout_method: str,
@@ -44,28 +43,37 @@ def _send_snippe_disbursement(
     idempotency_key: str,
 ) -> tuple[bool, str]:
     method_clean = (payout_method or "Mobile Money").strip().lower()
-    norm_phone = _normalize_tz_phone(payout_account)
+    raw_acc = "".join(ch for ch in (payout_account or "") if ch.isdigit())
 
-    if "lipa" in method_clean or "till" in method_clean:
-        channel = "lipa_namba"
-        destination = (payout_account or "").strip()
-    elif "bank" in method_clean or "benki" in method_clean:
+    if "bank" in method_clean or "benki" in method_clean:
         channel = "bank"
-        destination = (payout_account or "").strip()
+        payload = {
+            "amount": int(round(amount)),
+            "currency": "TZS",
+            "channel": "bank",
+            "recipient_account": raw_acc or (payout_account or "").strip(),
+            "recipient_name": recipient_name or "Gophigo Partner",
+            "narration": narration[:60],
+            "idempotency_key": idempotency_key,
+        }
     else:
         channel = "mobile"
-        destination = norm_phone if len(norm_phone) == 12 else (payout_account or "").strip()
+        if raw_acc.startswith("0") and len(raw_acc) == 10:
+            mobile_dest = "255" + raw_acc[1:]
+        elif len(raw_acc) == 9:
+            mobile_dest = "255" + raw_acc
+        else:
+            mobile_dest = raw_acc
 
-    payload = {
-        "amount": int(round(amount)),
-        "currency": "TZS",
-        "channel": channel,
-        "recipient_phone": norm_phone if channel == "mobile" else destination,
-        "recipient_account": destination,
-        "recipient_name": recipient_name or "Gophigo Partner",
-        "narration": narration[:60],
-        "idempotency_key": idempotency_key,
-    }
+        payload = {
+            "amount": int(round(amount)),
+            "currency": "TZS",
+            "channel": "mobile",
+            "recipient_phone": mobile_dest,
+            "recipient_name": recipient_name or "Gophigo Partner",
+            "narration": narration[:60],
+            "idempotency_key": idempotency_key,
+        }
     try:
         resp = httpx.post(
             f"{SNIPPE_BASE_URL}/payouts/send",
