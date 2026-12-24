@@ -1,12 +1,13 @@
 import os
 import uuid
 import httpx
-from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Form, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlmodel import Session, select
 
 from database import engine
-from models import Author, Product, Purchase
+from models import Author, Customer, Product, Purchase
+from security import get_signed_cookie
 
 router = APIRouter()
 
@@ -79,6 +80,141 @@ def _send_snippe_disbursement(
     except Exception as exc:
         print(f"[SNIPPE PAYOUT ERR] {exc}")
         return False, f"ERR:{exc}"
+
+
+@router.post("/pay-product/{product_id}")
+def pay_product_checkout(
+    request: Request,
+    product_id: int,
+    phone: str = Form(...),
+    supporter_tier: str = Form("Standard"),
+    custom_vip_amount: str = Form(""),
+    promo_code: str = Form(""),
+):
+    customer_email = get_signed_cookie(request, "customer_email")
+    if not customer_email:
+        return RedirectResponse(url=f"/customer-login?next=/checkout-product/{product_id}", status_code=303)
+
+    norm_phone = _normalize_tz_phone(phone)
+    if not norm_phone or len(norm_phone) != 12:
+        return HTMLResponse(
+            "<script>alert('❌ Namba ya simu si sahihi. Weka kama 0784828248'); window.history.back();</script>",
+            status_code=400,
+        )
+
+    with Session(engine) as session:
+        product = session.get(Product, product_id)
+        if not product:
+            return HTMLResponse("<h3>Bidhaa haikupatikana.</h3>", status_code=404)
+
+        customer = session.exec(select(Customer).where(Customer.email == customer_email)).first()
+        if not customer:
+            return RedirectResponse(url=f"/customer-login?next=/checkout-product/{product_id}", status_code=303)
+
+        base_price = float(product.price or 0)
+        tier = (supporter_tier or "Standard").strip()
+
+        if tier == "VIP Supporter":
+            amount = base_price * 2
+        elif tier == "Executive Producer":
+            amount = base_price * 5
+        elif tier == "Super VIP":
+            try:
+                amount = max(10000.0, float(custom_vip_amount or 10000.0))
+            except ValueError:
+                amount = 10000.0
+        else:
+            amount = base_price
+
+        ref = f"GPH-{uuid.uuid4().hex[:8].upper()}"
+        gophigo_fee = round(amount * 0.10, 2)
+        partner_share = round(max(0.0, amount - gophigo_fee), 2)
+
+        purchase = Purchase(
+            customer_id=customer.id,
+            author_id=product.author_id,
+            product_id=product.id,
+            book_title=product.title,
+            format_bought=product.category or "Book",
+            supporter_tier=tier,
+            phone_number=norm_phone,
+            reference=ref,
+            status="pending",
+            amount_paid=amount,
+            gophigo_fee=gophigo_fee,
+            partner_share=partner_share,
+            pdf_file=product.file_url,
+        )
+        session.add(purchase)
+        session.commit()
+
+        snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
+        if not snippe_key:
+            return HTMLResponse(
+                "<script>alert('❌ SNIPPE_API_KEY haipo kwenye Render!'); window.history.back();</script>",
+                status_code=500,
+            )
+
+        name_parts = (customer.fullname or "Mteja Gophigo").strip().split()
+        first_name = name_parts[0] if name_parts else "Mteja"
+        last_name = name_parts[-1] if len(name_parts) > 1 else "Gophigo"
+
+        payload = {
+            "payment_type": "mobile",
+            "details": {
+                "amount": int(round(amount)),
+                "currency": "TZS",
+            },
+            "phone_number": norm_phone,
+            "customer": {
+                "firstname": first_name,
+                "lastname": last_name,
+                "email": customer.email or "customer@gophigo.co.tz",
+            },
+            "webhook_url": "https://www.gophigo.co.tz/payments/webhook",
+            "metadata": {
+                "purchase_reference": ref,
+            },
+        }
+
+        try:
+            resp = httpx.post(
+                f"{SNIPPE_BASE_URL}/payments",
+                json=payload,
+                headers={
+                    "Authorization": f"Bearer {snippe_key}",
+                    "Content-Type": "application/json",
+                },
+                timeout=20.0,
+            )
+            print(f"[SNIPPE CHECKOUT] ref={ref} phone={norm_phone} amt={int(round(amount))} status={resp.status_code} body={resp.text[:300]}")
+            if resp.status_code not in (200, 201):
+                return HTMLResponse(
+                    f"<div style='max-width:520px; margin:40px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px; font-family:Poppins,sans-serif;'>"
+                    f"<h3>Snippe Error (HTTP {resp.status_code})</h3><p>{resp.text[:300]}</p>"
+                    f"<a href='/checkout-product/{product_id}'>Rudi Checkout</a></div>",
+                    status_code=400,
+                )
+        except Exception as exc:
+            print(f"[SNIPPE CHECKOUT ERR] {exc}")
+            return HTMLResponse(
+                f"<div style='max-width:520px; margin:40px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px; font-family:Poppins,sans-serif;'>"
+                f"<h3>Hitilafu ya Mtandao</h3><p>{exc}</p>"
+                f"<a href='/checkout-product/{product_id}'>Rudi Checkout</a></div>",
+                status_code=500,
+            )
+
+        return HTMLResponse(
+            f"""
+            <div style="max-width:480px; margin:50px auto; background:white; padding:28px; border-radius:14px; text-align:center; font-family:Poppins,Arial,sans-serif; box-shadow:0 6px 20px rgba(0,0,0,0.08);">
+                <h2 style="color:#16a34a; margin-top:0;">📲 Ombi la Malipo Limetumwa!</h2>
+                <p>Tafadhali angalia simu yako (<strong>{norm_phone}</strong>) na weka PIN yako kukamilisha malipo ya <strong>TZS {amount:,.0f}</strong>.</p>
+                <p style="font-size:13px; color:#64748b;">Kumbukumbu: <strong>{ref}</strong></p>
+                <a href="/my-library" style="display:inline-block; margin-top:14px; background:#2c3e50; color:white; padding:12px 24px; border-radius:8px; text-decoration:none; font-weight:700;">Fungua Maktaba Yangu</a>
+            </div>
+            """,
+            status_code=200,
+        )
 
 
 @router.post("/payments/webhook")
