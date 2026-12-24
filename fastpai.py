@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO   
 import json    
-import os                    
+import os                     
 import random                                 
 from typing import Optional                   
 import uuid             
@@ -4925,18 +4925,23 @@ async def author_add_hardware(
     accept_driver_terms: str = Form(""),
     photos: list[UploadFile] = File(...),
 ):
-    ...
+    from urllib.parse import quote
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author/hardware", status_code=303)
+
     if accept_driver_terms != "yes":
         return HTMLResponse(
             "<script>alert('❌ Tafadhali kubali masharti ya Sera ya Zero Custody na Nauli ya Dereva kwanza.'); window.history.back();</script>",
             status_code=400,
         )
+
+    valid_photos = [p for p in photos if p and p.filename]
     if len(valid_photos) < 3:
         return RedirectResponse(
             url=f"/author/hardware?err={quote('Tafadhali pakia picha zisizopungua 3 za duka la hardware.')}",
             status_code=303,
-        )
-
+        )   
     uploaded_urls: list[str] = []
     for photo in valid_photos[:8]:
         up = cloudinary.uploader.upload(photo.file, folder="gophigo_hardware", resource_type="image")
