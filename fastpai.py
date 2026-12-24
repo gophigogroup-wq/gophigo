@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO   
 import json    
 import os                    
-import random                                
+import random                                 
 from typing import Optional                   
 import uuid             
 import cloudinary 
@@ -569,25 +569,15 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
             "cards": cards,
         },
     )
-@app.get("/checkout-product/{product_id}", response_class=HTMLResponse)
 def is_lipa_polepole_allowed(category: str = "") -> bool:
     cat = (category or "").strip().lower()
     blocked_keywords = (
-        "book",
-        "ebook",
-        "pdf",
-        "newspaper",
-        "gazeti",
-        "music",
-        "video",
-        "audio",
-        "media",
-        "film",
-        "movie",
-        "restaurant",
-        "food",
+        "book", "ebook", "pdf", "newspaper", "gazeti",
+        "music", "video", "audio", "media", "film", "movie",
+        "restaurant", "food",
     )
     return not any(k in cat for k in blocked_keywords)
+@app.get("/checkout-product/{product_id}", response_class=HTMLResponse)
 def checkout_product(request: Request, product_id: int):
     customer_email = get_signed_cookie(request, "customer_email")
     if not customer_email:
@@ -4921,8 +4911,6 @@ def author_manage_hardware(request: Request, msg: str = "", err: str = ""):
     {FOOTER}
 </body>
 </html>"""
-
-
 @app.post("/author/hardware/add")
 async def author_add_hardware(
     request: Request,
@@ -4934,20 +4922,15 @@ async def author_add_hardware(
     payout_method: str = Form(...),
     payout_account: str = Form(...),
     payout_account_name: str = Form(...),
+    accept_driver_terms: str = Form(""),
     photos: list[UploadFile] = File(...),
 ):
-    from urllib.parse import quote
-
-    author_email = get_signed_cookie(request, "author_email")
-    if not author_email:
-        return RedirectResponse(url="/login?next=/author/hardware", status_code=303)
-
-    valid_photos = [p for p in photos if p and p.filename]
-    if str(form.get("accept_driver_terms") or "") != "yes":
-      return HTMLResponse(
-        "<script>alert('❌ Tafadhali kubali masharti ya Sera ya Zero Custody na Nauli ya Dereva kwanza.'); window.history.back();</script>",
-        status_code=400,
-    )
+    ...
+    if accept_driver_terms != "yes":
+        return HTMLResponse(
+            "<script>alert('❌ Tafadhali kubali masharti ya Sera ya Zero Custody na Nauli ya Dereva kwanza.'); window.history.back();</script>",
+            status_code=400,
+        )
     if len(valid_photos) < 3:
         return RedirectResponse(
             url=f"/author/hardware?err={quote('Tafadhali pakia picha zisizopungua 3 za duka la hardware.')}",
