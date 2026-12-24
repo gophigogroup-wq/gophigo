@@ -1,5 +1,5 @@
 import os
-import uuid 
+import uuid  
 import httpx
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -25,7 +25,30 @@ def _normalize_tz_phone(raw_phone: str) -> str:
         return "255" + digits
     return digits
 
-
+def is_lipa_polepole_allowed(category: str = "") -> bool:
+    """
+    Inaruhusu Lipa Pole Pole kwa kategoria zote isipokuwa:
+    - Vitabu (book, ebook, pdf, newspaper, gazeti)
+    - Music & Video (music, video, audio, media, film, movie)
+    - Restaurant (restaurant, food)
+    """
+    cat = (category or "").strip().lower()
+    blocked_keywords = (
+        "book",
+        "ebook",
+        "pdf",
+        "newspaper",
+        "gazeti",
+        "music",
+        "video",
+        "audio",
+        "media",
+        "film",
+        "movie",
+        "restaurant",
+        "food",
+    )
+    return not any(k in cat for k in blocked_keywords)
 def _calculate_split(amount: float, item_type: str = "") -> tuple[float, float, float]:
     """
     Inarudisha (gophigo_fee, partner_share, media_share) kulingana na sheria za Gophigo:
