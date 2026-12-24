@@ -1,5 +1,5 @@
 import os
-import uuid  
+import uuid
 import httpx
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -12,6 +12,7 @@ from security import get_signed_cookie
 router = APIRouter()
 
 SNIPPE_BASE_URL = "https://api.snippe.sh/v1"
+MIN_SNIPPE_PAYOUT = 5000.0
 
 
 def _normalize_tz_phone(raw_phone: str) -> str:
@@ -32,6 +33,7 @@ def _calculate_split(amount: float, item_type: str = "") -> tuple[float, float]:
     gophigo_fee = round(amt * fee_rate, 2)
     partner_share = round(max(0.0, amt - gophigo_fee), 2)
     return gophigo_fee, partner_share
+
 
 def _send_snippe_disbursement(
     snippe_key: str,
@@ -100,6 +102,7 @@ def _send_snippe_disbursement(
         print(f"[SNIPPE PAYOUT ERR] {exc}")
         return False, f"ERR:{exc}"
 
+
 @router.post("/pay-product/{product_id}")
 def pay_product_checkout(
     request: Request,
@@ -158,6 +161,7 @@ def pay_product_checkout(
             phone_number=norm_phone,
             reference=ref,
             status="pending",
+            payout_status="pending",
             amount_paid=amount,
             gophigo_fee=gophigo_fee,
             partner_share=partner_share,
@@ -329,23 +333,51 @@ async def snippe_payments_webhook(request: Request):
             or "Partner"
         ).strip()
 
-        if snippe_key and partner_share > 0 and payout_account:
+        unsettled_purchases = session.exec(
+            select(Purchase).where(
+                Purchase.author_id == purchase.author_id,
+                Purchase.status == "paid",
+                Purchase.payout_status.in_(["pending", "queued_below_min", "missing_recipient_account"]),
+            )
+        ).all()
+
+        total_due_partner = round(
+            partner_share
+            + sum(
+                float(up.partner_share or 0.0)
+                for up in unsettled_purchases
+                if up.id != purchase.id
+            ),
+            2,
+        )
+
+        if not payout_account:
+            purchase.payout_status = "missing_recipient_account"
+        elif snippe_key and total_due_partner >= MIN_SNIPPE_PAYOUT:
             ok, out_ref = _send_snippe_disbursement(
                 snippe_key=snippe_key,
                 payout_method=payout_method,
                 payout_account=payout_account,
                 recipient_name=payout_name,
-                amount=partner_share,
+                amount=total_due_partner,
                 narration=f"Gophigo Payout {purchase.reference}",
                 idempotency_key=f"PAYOUT-{purchase.reference}-{uuid.uuid4().hex[:6]}",
             )
             if ok:
+                for up in unsettled_purchases:
+                    up.payout_status = f"sent:{out_ref}"
+                    up.payout_ref = out_ref
+                    session.add(up)
                 purchase.payout_status = f"sent:{out_ref}"
                 purchase.payout_ref = out_ref
             else:
                 purchase.payout_status = f"failed:{out_ref[:60]}"
         else:
-            purchase.payout_status = "missing_recipient_account"
+            purchase.payout_status = "queued_below_min"
+            print(
+                f"[SNIPPE PAYOUT QUEUED] ref={purchase.reference} author_id={purchase.author_id} "
+                f"partner_share={partner_share} total_due={total_due_partner} min={MIN_SNIPPE_PAYOUT}"
+            )
 
         session.add(purchase)
         session.commit()
@@ -356,6 +388,7 @@ async def snippe_payments_webhook(request: Request):
             "amount_paid": paid_amt,
             "partner_share": partner_share,
             "gophigo_fee": gophigo_fee,
+            "total_due_partner": total_due_partner,
             "payout_method": payout_method,
             "recipient_used": payout_account or "NONE",
             "payout_status": purchase.payout_status,
