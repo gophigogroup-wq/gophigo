@@ -5,7 +5,7 @@ from io import BytesIO
 import json    
 import os                    
 import random                                
-from typing import Optional                  
+from typing import Optional                   
 import uuid             
 import cloudinary 
 import cloudinary.uploader
@@ -570,6 +570,24 @@ def store(request: Request, search: str = None, category: str = "Book", region: 
         },
     )
 @app.get("/checkout-product/{product_id}", response_class=HTMLResponse)
+def is_lipa_polepole_allowed(category: str = "") -> bool:
+    cat = (category or "").strip().lower()
+    blocked_keywords = (
+        "book",
+        "ebook",
+        "pdf",
+        "newspaper",
+        "gazeti",
+        "music",
+        "video",
+        "audio",
+        "media",
+        "film",
+        "movie",
+        "restaurant",
+        "food",
+    )
+    return not any(k in cat for k in blocked_keywords)
 def checkout_product(request: Request, product_id: int):
     customer_email = get_signed_cookie(request, "customer_email")
     if not customer_email:
