@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO   
 import json    
 import os                     
-import random                                 
+import random                                  
 from typing import Optional                   
 import uuid             
 import cloudinary 
@@ -3575,7 +3575,34 @@ def author_manage_stays(request: Request):
                 </td>
             </tr>
             """
+room_opts = ""
+        stay_ids = [s.id for s in stays]
+        for s in stays:
+            s_rooms = session.exec(select(HotelRoom).where(HotelRoom.product_id == s.id)).all()
+            for rm in s_rooms:
+                room_opts += f'<option value="{s.id}:{rm.id}">{s.title} — {rm.room_type} (Jumla: {rm.total_rooms})</option>'
 
+        my_blocks = session.exec(
+            select(AvailabilityBlock)
+            .where(AvailabilityBlock.product_id.in_(stay_ids or [0]))
+            .order_by(AvailabilityBlock.start_date.desc())
+        ).all()
+        stay_map = {s.id: s.title for s in stays}
+        block_rows = ""
+        for b in my_blocks[:20]:
+            block_rows += f"""
+            <tr>
+                <td style="padding:8px; border-bottom:1px solid #eee;"><strong>{stay_map.get(b.product_id, '-')}</strong></td>
+                <td style="padding:8px; border-bottom:1px solid #eee;">{b.start_date} hadi {b.end_date}</td>
+                <td style="padding:8px; border-bottom:1px solid #eee;">Vyumba: {b.units_blocked} ({b.note or 'Walk-in'})</td>
+                <td style="padding:8px; border-bottom:1px solid #eee;">
+                    <form action="/author/availability/unblock/{b.id}" method="POST" style="margin:0;">
+                        <input type="hidden" name="redirect_to" value="/author/stays">
+                        <button type="submit" style="background:#e74c3c; color:white; border:none; padding:4px 9px; border-radius:4px; cursor:pointer; font-size:11.5px;">🔓 Fungua</button>
+                    </form>
+                </td>
+            </tr>
+            """
         saved_phone = author.payout_account or author.phone_number or ""
         saved_name = author.payout_account_name or author.fullname or ""
 
@@ -3586,6 +3613,30 @@ def author_manage_stays(request: Request):
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>Sajili Hotel au Apartment Yako — Gophigo</title>
     </head>
+    <div style="background:white; padding:22px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px; border-left:4px solid #e74c3c;">
+                <h3 style="margin:0 0 6px; color:#2c3e50;">🔒 Funga Chumba Kilichochukuliwa Nje ya Gophigo</h3>
+                <p style="color:#7f8c8d; font-size:13px; margin-top:0;">Chagua chumba na tarehe ili wateja wa online waone mara moja kuwa kimejaa.</p>
+                <form action="/author/availability/block-room" method="POST" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px;"
+                      onsubmit="var val=this.room_combo.value.split(':'); this.product_id.value=val[0]||''; this.room_id.value=val[1]||'';">
+                    <input type="hidden" name="product_id" value="">
+                    <input type="hidden" name="room_id" value="">
+                    <input type="hidden" name="redirect_to" value="/author/stays">
+                    <select name="room_combo" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                        {room_opts or '<option value="">Sajili Hotel/Apartment kwanza</option>'}
+                    </select>
+                    <div><label style="font-size:11px;">Kuanzia:</label><input type="date" name="start_date" required style="width:100%; padding:9px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
+                    <div><label style="font-size:11px;">Hadi:</label><input type="date" name="end_date" required style="width:100%; padding:9px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
+                    <div><label style="font-size:11px;">Idadi ya Vyumba:</label><input type="number" name="units_blocked" value="1" min="1" required style="width:100%; padding:9px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
+                    <input type="text" name="note" placeholder="Maelezo (mfano: Mgeni wa mlangoni)" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+                    <button type="submit" style="background:#e74c3c; color:white; border:none; padding:10px; border-radius:6px; font-weight:bold; cursor:pointer;">🔒 Funga Chumba</button>
+                </form>
+                <div style="overflow-x:auto; margin-top:14px;">
+                    <table style="width:100%; border-collapse:collapse; font-size:13px; text-align:left;">
+                        <thead><tr style="background:#f8f9fa;"><th style="padding:8px;">Mali</th><th style="padding:8px;">Tarehe</th><th style="padding:8px;">Maelezo</th><th style="padding:8px;">Hatua</th></tr></thead>
+                        <tbody>{block_rows or '<tr><td colspan="4" style="padding:12px; color:#7f8c8d; text-align:center;">Hakuna chumba kilichofungwa kwa sasa.</td></tr>'}</tbody>
+                    </table>
+                </div>
+            </div>
     <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0;">
         {get_navbar(request)}
         <div style="max-width:960px; margin:30px auto; padding:0 15px;">
@@ -7057,19 +7108,22 @@ def author_block_specific_room(
         session.commit()
 
     return RedirectResponse(url=safe_redirect, status_code=303)
-
 @app.post("/author/availability/unblock/{block_id}")
-def author_unblock_availability(request: Request, block_id: int):
+def author_unblock_availability(
+    request: Request,
+    block_id: int,
+    redirect_to: str = Form("/author/halls"),
+):
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
         return RedirectResponse(url="/login", status_code=303)
+    safe_next = redirect_to if (redirect_to or "").startswith("/") else "/author/halls"
     with Session(engine) as session:
         blk = session.get(AvailabilityBlock, block_id)
         if blk:
             session.delete(blk)
             session.commit()
-    return RedirectResponse(url="/author/halls", status_code=303)
-
+    return RedirectResponse(url=safe_next, status_code=303)
 
 @app.post("/author/halls/add")
 async def author_add_hall(
@@ -7728,6 +7782,14 @@ async def submit_fun_tickets(request: Request, product_id: int):
         for t in tiers:
             raw = form.get(f"tier_{t.id}")
             qty = int(raw) if (raw and str(raw).isdigit()) else 0
+            if qty > 0:
+                    already_taken = get_unavailable_units_for_range(session, stay.id, check_in, check_out, room_id=r.id)
+                    rem_rooms = max(0, int(r.total_rooms or 1) - already_taken)
+                    if qty > rem_rooms:
+                        return HTMLResponse(
+                            f"<script>alert('Samahani, {r.room_type} imebakiza vyumba {rem_rooms} tu kwa tarehe {check_in} hadi {check_out}.'); window.history.back();</script>",
+                            status_code=400,
+                        )
             if qty > 0:
                 total += qty * float(t.price)
                 lines.append(f"{t.tier_name} x{qty}")
