@@ -5833,7 +5833,10 @@ def track_food_order(request: Request, reference: str):
     with Session(engine) as session:
         p = session.exec(select(Purchase).where(Purchase.reference == reference)).first()
         if not p:
-            return HTMLResponse(f"{get_navbar(request)}<h2 style='text-align:center; padding:50px;'>Oda haikupatikana.</h2>{FOOTER}", status_code=404)
+            return HTMLResponse(
+                f"{get_navbar(request)}<h2 style='text-align:center; padding:50px;'>Oda haikupatikana.</h2>{FOOTER}",
+                status_code=404,
+            )
 
         extra = session.execute(
             text(
@@ -5843,8 +5846,8 @@ def track_food_order(request: Request, reference: str):
             {"pid": p.id},
         ).first()
 
-        author = session.get(Author, p.author_id)
-        rest_phone = (author.payout_account if author else "") or (author.phone_number if author else "") or ""
+        author = session.get(Author, p.author_id) if p.author_id else None
+        rest_phone = ((author.payout_account if author else "") or (author.phone_number if author else "") or "")
         rest_wa = _normalize_tz_phone(rest_phone)
 
         f_type = (extra[0] if extra else "Delivery") or "Delivery"
@@ -5866,103 +5869,90 @@ def track_food_order(request: Request, reference: str):
                 if (r_lat and r_lng)
                 else "⏳ Dereva akibonyeza link yake, GPS itaonekana hapa live."
             )
-            rider_card = f"""
-            <div style="background:#eef9f1; border:1px solid #b7e4c7; padding:14px; border-radius:10px; margin:14px 0;">
-                <strong>🏍️ Dereva Wako ({v_type}): {r_name}</strong>
-                <div style="font-size:13px; margin:6px 0;">{gps_line}</div>
-                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
-                    <a href="tel:{r_phone}" style="background:#2c3e50; color:white; padding:7px 12px; border-radius:6px; text-decoration:none; font-size:12.5px; font-weight:bold;">📞 Piga Dereva</a>
-                    <a href="https://wa.me/{r_wa}?text=Habari%20{r_name}%2C%20nafuatilia%20oda%20yangu%20{p.reference}" target="_blank" style="background:#25D366; color:white; padding:7px 12px; border-radius:6px; text-decoration:none; font-size:12.5px; font-weight:bold;">💬 WhatsApp Dereva</a>
-                    <button type="button" onclick="shareRiderGps()" style="background:#1677ff; color:white; border:none; padding:7px 12px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12.5px;">📡 Mimi ni Dereva: Tuma GPS Yangu</button>
-                </div>
-            </div>
-            """
+            rider_card = (
+                '<div style="background:#eef9f1; border:1px solid #b7e4c7; padding:14px; border-radius:10px; margin:14px 0;">'
+                f'<strong>🏍️ Dereva Wako ({v_type}): {r_name}</strong>'
+                f'<div style="font-size:13px; margin:6px 0;">{gps_line}</div>'
+                '<div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">'
+                f'<a href="tel:{r_phone}" style="background:#2c3e50; color:white; padding:7px 12px; border-radius:6px; text-decoration:none; font-size:12.5px; font-weight:bold;">📞 Piga Dereva</a>'
+                f'<a href="https://wa.me/{r_wa}?text=Habari%20{r_name}%2C%20nafuatilia%20oda%20yangu%20{p.reference}" target="_blank" style="background:#25D366; color:white; padding:7px 12px; border-radius:6px; text-decoration:none; font-size:12.5px; font-weight:bold;">💬 WhatsApp Dereva</a>'
+                '<button type="button" onclick="shareRiderGps()" style="background:#1677ff; color:white; border:none; padding:7px 12px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12.5px;">📡 Mimi ni Dereva: Tuma GPS Yangu</button>'
+                '</div></div>'
+            )
 
-     pin_verify_box = ""
-     if d_status == "delivered":
-            pin_verify_box = '<div style="background:#dcfce7; color:#166534; padding:14px; border-radius:10px; margin-top:16px; font-weight:bold;">🎉 Mzigo / chakula kimefika salama! Asante kwa kutumia Gophigo.</div>'
-
-     is_order_paid = str(getattr(p, "status", "") or "").strip().lower() == "paid"
-     if is_order_paid:
-              pin_banner_html = (
+        is_order_paid = str(getattr(p, "status", "") or "").strip().lower() == "paid"
+        if is_order_paid:
+            pin_banner_html = (
                 '<div style="background:#f0f7ff; border:1.5px dashed #1677ff; padding:14px; border-radius:10px; text-align:center; margin:14px 0;">'
                 '<div style="font-size:12px; color:#0050b3; font-weight:bold;">PIN YAKO YA SIRI YA MAPOKEZI (MPE DEREVA AKIFIKA TU):</div>'
                 f'<div style="font-size:28px; font-weight:900; letter-spacing:6px; color:#003a8c; margin-top:4px;">{otp_pin}</div>'
                 '</div>'
             )
-       else:
+        else:
             pin_banner_html = (
                 '<div style="background:#fffbeb; border:1.5px dashed #f59e0b; padding:14px; border-radius:10px; text-align:center; margin:14px 0;">'
                 '<div style="font-size:12.5px; color:#92400e; font-weight:800;">🔒 PIN YA MAPOKEZI INATOKA BAADA YA MALIPO KUTHIBITISHWA</div>'
                 f'<p style="font-size:12.5px; color:#78350f; margin:6px 0 0;">Kamilisha malipo kwenye simu yako (Kumbukumbu: <strong>{p.reference}</strong>) ili PIN yako ya mapokezi ifunguke.</p>'
                 '</div>'
             )
-        else:
-            pin_banner_html = f"""
-            <div style="background:#fffbeb; border:1.5px dashed #f59e0b; padding:14px; border-radius:10px; text-align:center; margin:14px 0;">
-                <div style="font-size:12.5px; color:#92400e; font-weight:800;">🔒 PIN YA MAPOKEZI INATOKA BAADA YA MALIPO KUTHIBITISHWA</div>
-                <p style="font-size:12.5px; color:#78350f; margin:6px 0 0;">
-                    Kamilisha malipo kwenye simu yako (Kumbukumbu: <strong>{p.reference}</strong>) ili PIN yako ya mapokezi ifunguke.
-                </p>
-            </div>
-            """
-    return f"""
-    <!DOCTYPE html>
-    <html>
-    <head>
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Fuatilia Oda #{p.reference} — Gophigo</title>
-    </head>
-    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
-        {get_navbar(request)}
-        <div style="max-width:640px; margin:30px auto; background:white; padding:24px; border-radius:14px; box-shadow:0 3px 14px rgba(0,0,0,0.08);">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                <span style="background:#2c3e50; color:#f1c40f; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;">ODA #{p.reference}</span>
-                <span style="background:#e67e22; color:white; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;">Hali: {d_status.upper()}</span>
-            </div>
 
-            <h2 style="margin:12px 0 4px;">{p.book_title}</h2>
-            <p style="color:#7f8c8d; font-size:13.5px; margin-top:0;">Jumla: <strong>TZS {p.amount_paid:,.0f}</strong> • Mahali: {addr}</p>
+        pin_verify_box = ""
+        if d_status == "delivered":
+            pin_verify_box = '<div style="background:#dcfce7; color:#166534; padding:14px; border-radius:10px; margin-top:16px; font-weight:bold;">🎉 Mzigo / chakula kimefika salama! Asante kwa kutumia Gophigo.</div>'
 
-            <div style="background:#f0f7ff; border:1.5px dashed #1677ff; padding:14px; border-radius:10px; text-align:center; margin:14px 0;">
-                <div style="font-size:12px; color:#0050b3; font-weight:bold;">PIN YAKO YA SIRI YA MAPOKEZI (MPE DEREVA AKIFIKA TU):</div>
-                <div style="font-size:28px; font-weight:900; letter-spacing:6px; color:#003a8c; margin-top:4px;">{otp_pin}</div>
-            </div>
+        return f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <title>Fuatilia Oda #{p.reference} — Gophigo</title>
+        </head>
+        <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
+            {get_navbar(request)}
+            <div style="max-width:640px; margin:30px auto; background:white; padding:24px; border-radius:14px; box-shadow:0 3px 14px rgba(0,0,0,0.08);">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                    <span style="background:#2c3e50; color:#f1c40f; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;">ODA #{p.reference}</span>
+                    <span style="background:#e67e22; color:white; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;">Hali: {d_status.upper()}</span>
+                </div>
 
-            <div style="background:#f8f9fa; padding:12px; border-radius:8px; font-size:13px; margin-bottom:12px;">
-                <strong>Maelezo:</strong> {details}
-            </div>
+                <h2 style="margin:12px 0 4px;">{p.book_title}</h2>
+                <p style="color:#7f8c8d; font-size:13.5px; margin-top:0;">Jumla: <strong>TZS {float(p.amount_paid or 0):,.0f}</strong> • Mahali: {addr}</p>
 
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <a href="tel:{rest_phone}" style="background:#2c3e50; color:white; padding:8px 14px; border-radius:7px; text-decoration:none; font-size:13px; font-weight:bold;">📞 Piga Mgahawa</a>
-                <a href="https://wa.me/{rest_wa}?text=Habari%2C%20nafuatilia%20oda%20yangu%20%23{p.reference}" target="_blank" style="background:#25D366; color:white; padding:8px 14px; border-radius:7px; text-decoration:none; font-size:13px; font-weight:bold;">💬 WhatsApp Mgahawa</a>
+                {pin_banner_html}
+
+                <div style="background:#f8f9fa; padding:12px; border-radius:8px; font-size:13px; margin-bottom:12px;">
+                    <strong>Maelezo:</strong> {details}
+                </div>
+
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <a href="tel:{rest_phone}" style="background:#2c3e50; color:white; padding:8px 14px; border-radius:7px; text-decoration:none; font-size:13px; font-weight:bold;">📞 Piga Mshirika</a>
+                    <a href="https://wa.me/{rest_wa}?text=Habari%2C%20nafuatilia%20oda%20yangu%20%23{p.reference}" target="_blank" style="background:#25D366; color:white; padding:8px 14px; border-radius:7px; text-decoration:none; font-size:13px; font-weight:bold;">💬 WhatsApp Mshirika</a>
+                </div>
+
+                {rider_card}
+                {pin_verify_box}
             </div>
 
-            {rider_card}
-            {pin_verify_box}
-        </div>
-
-        <script>
-        function shareRiderGps() {{
-            if (!navigator.geolocation) {{
-                alert('Simu haina GPS.');
-                return;
-            }}
-            navigator.geolocation.watchPosition(function(pos) {{
-                fetch('/track/{p.reference}/ping', {{
-                    method: 'POST',
-                    headers: {{'Content-Type': 'application/json'}},
-                    body: JSON.stringify({{lat: pos.coords.latitude, lng: pos.coords.longitude}})
+            <script>
+            function shareRiderGps() {{
+                if (!navigator.geolocation) {{
+                    alert('Simu haina GPS.');
+                    return;
+                }}
+                navigator.geolocation.watchPosition(function(pos) {{
+                    fetch('/track/{p.reference}/ping', {{
+                        method: 'POST',
+                        headers: {{'Content-Type': 'application/json'}},
+                        body: JSON.stringify({{lat: pos.coords.latitude, lng: pos.coords.longitude}})
+                    }});
                 }});
-            }});
-            alert('✅ GPS yako imeunganishwa! Mteja sasa anakuona unavyosogea.');
-        }}
-        </script>
-        {FOOTER}
-    </body>
-    </html>
-    """
-
+                alert('✅ GPS yako imeunganishwa! Mteja sasa anakuona unavyosogea.');
+            }}
+            </script>
+            {FOOTER}
+        </body>
+        </html>
+        """
 
 @app.post("/track/{reference}/ping")
 async def update_rider_gps_ping(reference: str, request: Request):
