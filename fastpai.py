@@ -6,7 +6,7 @@ import json
 import os                    
 import random                                
 from typing import Optional                  
-import uuid           
+import uuid            
 import cloudinary 
 import cloudinary.uploader
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
@@ -847,7 +847,12 @@ def author_upload_book_page(request: Request, msg: str = "", err: str = ""):
                     <label style="display:block; font-size:12.5px; font-weight:700; margin-bottom:4px;">Maelezo Mafupi ya Kitabu</label>
                     <textarea name="description" rows="3" placeholder="Elezea ujumbe mkuu wa kitabu chako..." style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box;"></textarea>
                 </div>
-
+                <div style="grid-column: 1 / -1; background:#fff8e1; border:1.5px solid #f59e0b; padding:12px 14px; border-radius:8px; display:flex; align-items:flex-start; gap:10px; margin-bottom:10px;">
+                     <input type="checkbox" id="acceptDriverEscrowTerms" name="accept_driver_terms" value="yes" required style="margin-top:4px; width:18px; height:18px; cursor:pointer;">
+                     <label for="acceptDriverEscrowTerms" style="font-size:12.5px; color:#78350f; line-height:1.55; cursor:pointer;">
+                         <strong>Sera ya Zero Custody &amp; Nauli ya Dereva (Terms &amp; Conditions):</strong> Ninakubali kuwa <strong>Gophigo</strong> inafuata sera ya <em>Zero Custody</em>, na kuwa fedha yoyote ya <strong>nauli ya usafiri</strong> inayopitia kwangu <strong>si mapato ya duka/mgahawa</strong> bali ni ya dereva/boda/msafirishaji. Ninaahidi kumlipa dereva/msafirishaji nauli yake mara tu <strong>Delivery PIN</strong> ya mteja inapothibitishwa, na nitawajibika kwa uzembe au ucheleweshaji wowote wa upande wangu.
+                      </label>
+                </div>
                 <button type="submit" style="background:#16a34a; color:white; border:none; padding:13px; border-radius:9px; font-weight:800; font-size:15px; cursor:pointer;">
                     🚀 Pakia &amp; Wasilisha Kitabu
                 </button>
@@ -1348,6 +1353,12 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
                                     <label style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Password</label>
                                     <input type="password" name="password" placeholder="Ingiza Password yako" required style="width:100%; padding:11px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px; box-sizing:border-box;">
                                 </div>
+                                <div style="grid-column: 1 / -1; background:#fff8e1; border:1.5px solid #f59e0b; padding:12px 14px; border-radius:8px; display:flex; align-items:flex-start; gap:10px; margin-bottom:10px;">
+                                      <input type="checkbox" id="acceptDriverEscrowTerms" name="accept_driver_terms" value="yes" required style="margin-top:4px; width:18px; height:18px; cursor:pointer;">
+                                      <label for="acceptDriverEscrowTerms" style="font-size:12.5px; color:#78350f; line-height:1.55; cursor:pointer;">
+                                           <strong>Sera ya Zero Custody &amp; Nauli ya Dereva (Terms &amp; Conditions):</strong> Ninakubali kuwa <strong>Gophigo</strong> inafuata sera ya <em>Zero Custody</em>, na kuwa fedha yoyote ya <strong>nauli ya usafiri</strong> inayopitia kwangu <strong>si mapato ya duka/mgahawa</strong> bali ni ya dereva/boda/msafirishaji. Ninaahidi kumlipa dereva/msafirishaji nauli yake mara tu <strong>Delivery PIN</strong> ya mteja inapothibitishwa, na nitawajibika kwa uzembe au ucheleweshaji wowote wa upande wangu.
+                                      </label>
+                                 </div>
                                 <button type="submit" style="background:#16a34a; color:white; border:none; padding:13px; border-radius:10px; font-weight:800; font-size:15px; cursor:pointer;">🔓 Sign In &amp; Tazama Matukio</button>
                             </form>
                         </div>
@@ -1382,6 +1393,12 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
                                     <label style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Create Password</label>
                                     <input type="password" name="password" placeholder="Weka Password (angalau herufi 4)" required style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px; box-sizing:border-box;">
                                 </div>
+                                <div style="grid-column: 1 / -1; background:#fff8e1; border:1.5px solid #f59e0b; padding:12px 14px; border-radius:8px; display:flex; align-items:flex-start; gap:10px; margin-bottom:10px;">
+                                      <input type="checkbox" id="acceptDriverEscrowTerms" name="accept_driver_terms" value="yes" required style="margin-top:4px; width:18px; height:18px; cursor:pointer;">
+                                      <label for="acceptDriverEscrowTerms" style="font-size:12.5px; color:#78350f; line-height:1.55; cursor:pointer;">
+                                           <strong>Sera ya Zero Custody &amp; Nauli ya Dereva (Terms &amp; Conditions):</strong> Ninakubali kuwa <strong>Gophigo</strong> inafuata sera ya <em>Zero Custody</em>, na kuwa fedha yoyote ya <strong>nauli ya usafiri</strong> inayopitia kwangu <strong>si mapato ya duka/mgahawa</strong> bali ni ya dereva/boda/msafirishaji. Ninaahidi kumlipa dereva/msafirishaji nauli yake mara tu <strong>Delivery PIN</strong> ya mteja inapothibitishwa, na nitawajibika kwa uzembe au ucheleweshaji wowote wa upande wangu.
+                                      </label>
+                                 </div>
                                 <button type="submit" style="background:#0f172a; color:#facc15; border:none; padding:13px; border-radius:10px; font-weight:800; font-size:15px; cursor:pointer;">🚀 Register &amp; Pata GPH-XXXX</button>
                             </form>
                         </div>
@@ -1543,7 +1560,12 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
                             <label style="display:block; font-size:12.5px; font-weight:700; margin-bottom:4px;">Kiasi Unacholipa Sasa — Amount (TZS)</label>
                             <input type="number" name="amount_paid" id="mobAmountInput" min="1000" step="1000" required style="width:100%; padding:12px; border:2px solid #16a34a; border-radius:10px; font-size:16px; font-weight:900; box-sizing:border-box;">
                         </div>
-
+                        <div style="grid-column: 1 / -1; background:#fff8e1; border:1.5px solid #f59e0b; padding:12px 14px; border-radius:8px; display:flex; align-items:flex-start; gap:10px; margin-bottom:10px;">
+                                <input type="checkbox" id="acceptDriverEscrowTerms" name="accept_driver_terms" value="yes" required style="margin-top:4px; width:18px; height:18px; cursor:pointer;">
+                                 <label for="acceptDriverEscrowTerms" style="font-size:12.5px; color:#78350f; line-height:1.55; cursor:pointer;">
+                                        <strong>Sera ya Zero Custody &amp; Nauli ya Dereva (Terms &amp; Conditions):</strong> Ninakubali kuwa <strong>Gophigo</strong> inafuata sera ya <em>Zero Custody</em>, na kuwa fedha yoyote ya <strong>nauli ya usafiri</strong> inayopitia kwangu <strong>si mapato ya duka/mgahawa</strong> bali ni ya dereva/boda/msafirishaji. Ninaahidi kumlipa dereva/msafirishaji nauli yake mara tu <strong>Delivery PIN</strong> ya mteja inapothibitishwa, na nitawajibika kwa uzembe au ucheleweshaji wowote wa upande wangu.
+                                  </label>
+                        </div>
                         <button type="submit" id="mobSubmitBtn" style="background:#16a34a; color:white; border:none; padding:13px; border-radius:10px; font-weight:900; font-size:15px; cursor:pointer;">
                             📲 Tuma Malipo Kwa Simu
                         </button>
@@ -1572,8 +1594,13 @@ def lipapolepole_catalog_page(request: Request, msg: str = "", err: str = ""):
                             <label style="display:block; font-size:12.5px; font-weight:700; margin-bottom:4px;">Pakia Risiti ya Benki (Bank Slip / Screenshot)</label>
                             <input type="file" name="bank_receipt" accept="image/*,.pdf" required style="width:100%; font-size:13px;">
                         </div>
-
-                        <button type="submit" style="background:#0f172a; color:#facc15; border:none; padding:13px; border-radius:10px; font-weight:900; font-size:15px; cursor:pointer;">
+                         <div style="grid-column: 1 / -1; background:#fff8e1; border:1.5px solid #f59e0b; padding:12px 14px; border-radius:8px; display:flex; align-items:flex-start; gap:10px; margin-bottom:10px;">
+                                      <input type="checkbox" id="acceptDriverEscrowTerms" name="accept_driver_terms" value="yes" required style="margin-top:4px; width:18px; height:18px; cursor:pointer;">
+                                      <label for="acceptDriverEscrowTerms" style="font-size:12.5px; color:#78350f; line-height:1.55; cursor:pointer;">
+                                           <strong>Sera ya Zero Custody &amp; Nauli ya Dereva (Terms &amp; Conditions):</strong> Ninakubali kuwa <strong>Gophigo</strong> inafuata sera ya <em>Zero Custody</em>, na kuwa fedha yoyote ya <strong>nauli ya usafiri</strong> inayopitia kwangu <strong>si mapato ya duka/mgahawa</strong> bali ni ya dereva/boda/msafirishaji. Ninaahidi kumlipa dereva/msafirishaji nauli yake mara tu <strong>Delivery PIN</strong> ya mteja inapothibitishwa, na nitawajibika kwa uzembe au ucheleweshaji wowote wa upande wangu.
+                                      </label>
+                          </div>
+                          <button type="submit" style="background:#0f172a; color:#facc15; border:none; padding:13px; border-radius:10px; font-weight:900; font-size:15px; cursor:pointer;">
                             🏦 Thibitisha Malipo ya Benki
                         </button>
                     </form>
@@ -4898,6 +4925,11 @@ async def author_add_hardware(
         return RedirectResponse(url="/login?next=/author/hardware", status_code=303)
 
     valid_photos = [p for p in photos if p and p.filename]
+    if str(form.get("accept_driver_terms") or "") != "yes":
+      return HTMLResponse(
+        "<script>alert('❌ Tafadhali kubali masharti ya Sera ya Zero Custody na Nauli ya Dereva kwanza.'); window.history.back();</script>",
+        status_code=400,
+    )
     if len(valid_photos) < 3:
         return RedirectResponse(
             url=f"/author/hardware?err={quote('Tafadhali pakia picha zisizopungua 3 za duka la hardware.')}",
@@ -8367,7 +8399,11 @@ async def author_add_restaurant(request: Request):
                     parsed_menu.append((n_clean, t_clean or "Main Dish", p_val))
             except ValueError:
                 continue
-
+    if str(form.get("accept_driver_terms") or "") != "yes":
+      return HTMLResponse(
+        "<script>alert('❌ Tafadhali kubali masharti ya Sera ya Zero Custody na Nauli ya Dereva kwanza.'); window.history.back();</script>",
+        status_code=400,
+       )
     if len(parsed_menu) < 3:
         return HTMLResponse(
             "<script>alert('❌ Tafadhali weka angalau vyakula au vinywaji 3 kwenye menyu yako kabla ya kuhifadhi mgahawa!'); window.history.back();</script>",
@@ -9178,6 +9214,11 @@ async def author_add_shop(request: Request):
             )
 
         photos = [p for p in form.getlist("photos") if getattr(p, "filename", None)]
+        if str(form.get("accept_driver_terms") or "") != "yes":
+              return HTMLResponse(
+                 "<script>alert('❌ Tafadhali kubali masharti ya Sera ya Zero Custody na Nauli ya Dereva kwanza.'); window.history.back();</script>",
+                 status_code=400,
+            )
         if len(photos) < 3:
             return HTMLResponse(
                 "<script>alert('Pakia picha zisizopungua 3 za duka!'); window.history.back();</script>",
