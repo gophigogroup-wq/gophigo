@@ -10,7 +10,7 @@ from models import Author, Customer, Product, Purchase
 from security import get_signed_cookie
 
 router = APIRouter()
-
+ 
 SNIPPE_BASE_URL = "https://api.snippe.sh/v1"
 MIN_SNIPPE_PAYOUT = 5000.0
 
@@ -209,6 +209,7 @@ def pay_product_checkout(
         item_category = product.category or "Book"
         gophigo_fee, partner_share, media_share = _calculate_split(amount, item_category)
         ref = f"GPH-{uuid.uuid4().hex[:8].upper()}"
+        delivery_pin = f"{uuid.uuid4().int % 9000 + 1000}"
 
         purchase = Purchase(
             customer_id=customer.id,
@@ -228,7 +229,8 @@ def pay_product_checkout(
         )
         session.add(purchase)
         session.commit()
-
+        if hasattr(Purchase, "delivery_pin"):
+           purchase_kwargs["delivery_pin"] = delivery_pin
         snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
         if not snippe_key:
             return HTMLResponse(
@@ -458,3 +460,75 @@ async def snippe_payments_webhook(request: Request):
             "recipient_used": payout_account or "NONE",
             "payout_status": purchase.payout_status,
         })
+@router.post("/verify-delivery-pin")
+def verify_delivery_pin(
+    request: Request,
+    reference: str = Form(...),
+    pin: str = Form(...),
+):
+    author_email = get_signed_cookie(request, "author_email")
+    admin_session = get_signed_cookie(request, "admin_session")
+    if not author_email and admin_session != "true":
+        return RedirectResponse(url="/login", status_code=303)
+
+    ref_clean = (reference or "").strip().upper()
+    pin_clean = "".join(ch for ch in (pin or "") if ch.isdigit())
+
+    with Session(engine) as session:
+        purchase = session.exec(
+            select(Purchase).where(Purchase.reference == ref_clean)
+        ).first()
+
+        if not purchase:
+            return HTMLResponse(
+                "<script>alert('❌ Oda/Reference haikupatikana.'); window.history.back();</script>",
+                status_code=404,
+            )
+
+        if author_email and admin_session != "true":
+            author = session.exec(select(Author).where(Author.email == author_email)).first()
+            if not author or purchase.author_id != author.id:
+                return HTMLResponse(
+                    "<script>alert('❌ Huna ruhusa ya kuthibitisha oda hii.'); window.history.back();</script>",
+                    status_code=403,
+                )
+
+        expected_pin = str(getattr(purchase, "delivery_pin", "") or "").strip()
+        if not expected_pin or pin_clean != expected_pin:
+            return HTMLResponse(
+                "<script>alert('❌ Delivery PIN si sahihi. Hakikisha boda amepata PIN halisi kutoka kwa mteja.'); window.history.back();</script>",
+                status_code=400,
+            )
+
+        if hasattr(purchase, "delivery_verified"):
+            purchase.delivery_verified = True
+        if hasattr(purchase, "status") and str(purchase.status or "").lower() == "paid":
+            purchase.delivery_status = "delivered" if hasattr(purchase, "delivery_status") else purchase.status
+
+        session.add(purchase)
+        session.commit()
+
+    return HTMLResponse(
+        f"""
+        <div style="max-width:480px; margin:50px auto; background:white; padding:28px; border-radius:14px; text-align:center; font-family:Poppins,Arial,sans-serif; box-shadow:0 6px 20px rgba(0,0,0,0.08);">
+            <h2 style="color:#16a34a; margin-top:0;">✅ Delivery PIN Imethibitishwa!</h2>
+            <p>Oda <strong>{ref_clean}</strong> imethibitishwa kuwa mzigo umefika kwa mteja.</p>
+            <p style="font-size:13.5px; color:#334155;">Sasa unaweza kumkabidhi boda/msafirishaji nauli yake moja kwa moja.</p>
+            <a href="/author-dashboard" style="display:inline-block; margin-top:14px; background:#0f172a; color:white; padding:11px 22px; border-radius:8px; text-decoration:none; font-weight:700;">Rudi Dashboard</a>
+        </div>
+        <form action="/verify-delivery-pin" method="POST" style="display:flex; gap:10px; flex-wrap:wrap; align-items:end;">
+    <div>
+        <label style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Order Reference</label>
+        <input type="text" name="reference" placeholder="mf. GPH-5426AD48" required style="padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px;">
+    </div>
+    <div>
+        <label style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Delivery PIN (kutoka kwa Mteja)</label>
+        <input type="text" name="pin" maxlength="6" placeholder="mf. 4829" required style="padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px; font-family:monospace;">
+    </div>
+    <button type="submit" style="background:#16a34a; color:white; border:none; padding:11px 18px; border-radius:8px; font-weight:700; cursor:pointer;">
+        ✓ Thibitisha PIN
+    </button>
+</form>
+        """,
+        status_code=200,
+    )
