@@ -240,6 +240,11 @@ def pay_product_checkout(
         gophigo_fee, partner_share, media_share = _calculate_split(amount, item_category)
         ref = f"GPH-{uuid.uuid4().hex[:8].upper()}"
         delivery_pin = f"{uuid.uuid4().int % 9000 + 1000}"
+        if plan_clean in ("installment", "lipapolepole", "partial") and not is_lipa_polepole_allowed(item_category):
+            return HTMLResponse(
+                "<script>alert('❌ Lipa Pole Pole hairuhusiwi kwenye Vitabu, Music & Video, wala Restaurant.'); window.history.back();</script>",
+                status_code=400,
+            )
 
         purchase_kwargs = dict(
             customer_id=customer.id,
