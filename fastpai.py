@@ -5879,17 +5879,10 @@ def track_food_order(request: Request, reference: str):
             """
 
         pin_verify_box = ""
-        if d_status != "delivered":
-            pin_verify_box = f"""
-            <form action="/track/{p.reference}/confirm-pin" method="POST" style="background:#fffbe6; border:1px solid #ffe58f; padding:14px; border-radius:10px; margin-top:16px;">
-                <strong style="font-size:13px; color:#874d00;">🔐 Thibitisha Mapokezi (Kwa Dereva / Mgahawa):</strong>
-                <p style="font-size:12px; color:#614700; margin:4px 0 8px;">Ingiza PIN ya tarakimu 4 ya mteja kufungua 75% ya mgahawa na 90% ya nauli ya dereva.</p>
-                <div style="display:flex; gap:8px;">
-                    <input type="text" name="otp_pin" maxlength="4" placeholder="PIN (mfano 4829)" required style="padding:9px; border:1px solid #ccc; border-radius:6px; width:140px; font-weight:bold; text-align:center;">
-                    <button type="submit" style="background:#27ae60; color:white; border:none; padding:9px 14px; border-radius:6px; font-weight:bold; cursor:pointer;">✅ Kamilisha Delivery</button>
-                </div>
-            </form>
-            """
+        if d_status == "delivered":
+            pin_verify_box = '<div style="background:#dcfce7; color:#166534; padding:14px; border-radius:10px; margin-top:16px; font-weight:bold;">🎉 Mzigo / chakula kimefika salama! Asante kwa kutumia Gophigo.</div>'
+
+        return f"""
         else:
             pin_verify_box = '<div style="background:#dcfce7; color:#166534; padding:14px; border-radius:10px; margin-top:16px; font-weight:bold;">🎉 Chakula kimefika salama! 75% ya mgahawa na 90% ya dereva zimefunguliwa.</div>'
 
