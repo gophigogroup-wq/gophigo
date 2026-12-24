@@ -25,6 +25,15 @@ def _normalize_tz_phone(raw_phone: str) -> str:
     return digits
 
 
+def _calculate_split(amount: float, item_type: str = "") -> tuple[float, float]:
+    amt = max(0.0, float(amount or 0.0))
+    is_book = (item_type or "").strip().lower() == "book"
+    fee_rate = 0.50 if is_book else 0.10
+    gophigo_fee = round(amt * fee_rate, 2)
+    partner_share = round(max(0.0, amt - gophigo_fee), 2)
+    return gophigo_fee, partner_share
+
+
 def _send_snippe_disbursement(
     snippe_key: str,
     payout_method: str,
@@ -126,16 +135,16 @@ def pay_product_checkout(
         else:
             amount = base_price
 
+        item_category = product.category or "Book"
+        gophigo_fee, partner_share = _calculate_split(amount, item_category)
         ref = f"GPH-{uuid.uuid4().hex[:8].upper()}"
-        gophigo_fee = round(amount * 0.10, 2)
-        partner_share = round(max(0.0, amount - gophigo_fee), 2)
 
         purchase = Purchase(
             customer_id=customer.id,
             author_id=product.author_id,
             product_id=product.id,
             book_title=product.title,
-            format_bought=product.category or "Book",
+            format_bought=item_category,
             supporter_tier=tier,
             phone_number=norm_phone,
             reference=ref,
@@ -273,19 +282,23 @@ async def snippe_payments_webhook(request: Request):
         if already_paid and already_sent:
             return JSONResponse({"ok": True, "message": "Already settled", "ref": purchase.reference})
 
-        paid_amt = float(purchase.amount_paid or 0.0)
-        gophigo_fee = round(paid_amt * 0.10, 2)
-        partner_share = round(max(0.0, paid_amt - gophigo_fee), 2)
-
-        purchase.status = "paid"
-        purchase.gophigo_fee = gophigo_fee
-        purchase.partner_share = partner_share
-
         author = session.get(Author, purchase.author_id) if purchase.author_id else None
         product = None
         prod_id = getattr(purchase, "product_id", None)
         if prod_id:
             product = session.get(Product, prod_id)
+
+        item_type = (
+            (getattr(product, "category", None) if product else None)
+            or getattr(purchase, "format_bought", None)
+            or ""
+        )
+        paid_amt = float(purchase.amount_paid or 0.0)
+        gophigo_fee, partner_share = _calculate_split(paid_amt, item_type)
+
+        purchase.status = "paid"
+        purchase.gophigo_fee = gophigo_fee
+        purchase.partner_share = partner_share
 
         payout_method = (
             (getattr(product, "payout_method", None) if product else None)
