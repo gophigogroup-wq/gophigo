@@ -1,7 +1,7 @@
 import asyncio 
 import base64
 from datetime import date, datetime, timedelta, timezone
-from io import BytesIO   
+from io import BytesIO    
 import json    
 import os                     
 import random                                  
@@ -3575,7 +3575,7 @@ def author_manage_stays(request: Request):
                 </td>
             </tr>
             """
-room_opts = ""
+        room_opts = ""
         stay_ids = [s.id for s in stays]
         for s in stays:
             s_rooms = session.exec(select(HotelRoom).where(HotelRoom.product_id == s.id)).all()
@@ -6132,9 +6132,9 @@ def admin_manage_restaurants(request: Request):
     <html>
     <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Admin — Migahawa (Restaurants)</title></head>
     <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0;">
-        {get_navbar(request)}
-        <div style="max-width:960px; margin:30px auto; padding:0 15px;">
-            <div style="background:white; padding:22px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
+    {get_navbar(request)}
+    <div style="max-width:960px; margin:30px auto; padding:0 15px;">
+     <div style="background:white; padding:22px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
                 <h2 style="margin-top:0; color:#2c3e50;">🍽️ Simamia Migahawa (Restaurants &amp; Delivery)</h2>
                 <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
                     <thead>
@@ -7782,14 +7782,7 @@ async def submit_fun_tickets(request: Request, product_id: int):
         for t in tiers:
             raw = form.get(f"tier_{t.id}")
             qty = int(raw) if (raw and str(raw).isdigit()) else 0
-            if qty > 0:
-                    already_taken = get_unavailable_units_for_range(session, stay.id, check_in, check_out, room_id=r.id)
-                    rem_rooms = max(0, int(r.total_rooms or 1) - already_taken)
-                    if qty > rem_rooms:
-                        return HTMLResponse(
-                            f"<script>alert('Samahani, {r.room_type} imebakiza vyumba {rem_rooms} tu kwa tarehe {check_in} hadi {check_out}.'); window.history.back();</script>",
-                            status_code=400,
-                        )
+            
             if qty > 0:
                 total += qty * float(t.price)
                 lines.append(f"{t.tier_name} x{qty}")
@@ -8094,13 +8087,26 @@ async def submit_stay_booking(request: Request, product_id: int):
             for r in rooms:
                 raw = form.get(f"room_{r.id}")
                 qty = int(raw) if (raw and str(raw).isdigit()) else 0
+                
                 if qty > 0:
                     if first_room_id is None:
                         first_room_id = r.id
                     total += qty * float(r.rate_per_night) * nights
                     total_rooms_booked += qty
                     picked_lines.append(f"{r.room_type} x{qty}")
-
+                if qty > 0:
+                    already_taken = get_unavailable_units_for_range(session, stay.id, check_in, check_out, room_id=r.id)
+                    rem_rooms = max(0, int(r.total_rooms or 1) - already_taken)
+                    if qty > rem_rooms:
+                        return HTMLResponse(
+                            f"<script>alert('Samahani, {r.room_type} imebakiza vyumba {rem_rooms} tu kwa tarehe {check_in} hadi {check_out}.'); window.history.back();</script>",
+                            status_code=400,
+                        )
+                    if first_room_id is None:
+                        first_room_id = r.id
+                    total += qty * float(r.rate_per_night) * nights
+                    total_rooms_booked += qty
+                    picked_lines.append(f"{r.room_type} x{qty}")
             if total <= 0:
                 return HTMLResponse("<script>alert('Chagua angalau chumba kimoja!'); window.history.back();</script>", status_code=400)
 
