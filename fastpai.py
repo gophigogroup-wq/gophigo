@@ -5879,12 +5879,12 @@ def track_food_order(request: Request, reference: str):
             """
 
        pin_verify_box = ""
-        if d_status == "delivered":
+       if d_status == "delivered":
             pin_verify_box = '<div style="background:#dcfce7; color:#166534; padding:14px; border-radius:10px; margin-top:16px; font-weight:bold;">🎉 Mzigo / chakula kimefika salama! Asante kwa kutumia Gophigo.</div>'
 
         is_order_paid = str(getattr(p, "status", "") or "").strip().lower() == "paid"
         if is_order_paid:
-            pin_banner_html = (
+              pin_banner_html = (
                 '<div style="background:#f0f7ff; border:1.5px dashed #1677ff; padding:14px; border-radius:10px; text-align:center; margin:14px 0;">'
                 '<div style="font-size:12px; color:#0050b3; font-weight:bold;">PIN YAKO YA SIRI YA MAPOKEZI (MPE DEREVA AKIFIKA TU):</div>'
                 f'<div style="font-size:28px; font-weight:900; letter-spacing:6px; color:#003a8c; margin-top:4px;">{otp_pin}</div>'
