@@ -1,5 +1,5 @@
 import os
-import uuid 
+import uuid  
 import httpx
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -43,28 +43,29 @@ def _send_snippe_disbursement(
     idempotency_key: str,
 ) -> tuple[bool, str]:
     method_clean = (payout_method or "Mobile Money").strip().lower()
-    raw_acc = "".join(ch for ch in (payout_account or "") if ch.isdigit())
+    raw_digits = "".join(ch for ch in (payout_account or "") if ch.isdigit())
 
     if "bank" in method_clean or "benki" in method_clean:
         channel = "bank"
+        target_display = raw_digits or (payout_account or "").strip()
         payload = {
             "amount": int(round(amount)),
             "currency": "TZS",
             "channel": "bank",
-            "recipient_account": raw_acc or (payout_account or "").strip(),
+            "recipient_account": target_display,
             "recipient_name": recipient_name or "Gophigo Partner",
             "narration": narration[:60],
             "idempotency_key": idempotency_key,
         }
     else:
         channel = "mobile"
-        if raw_acc.startswith("0") and len(raw_acc) == 10:
-            mobile_dest = "255" + raw_acc[1:]
-        elif len(raw_acc) == 9:
-            mobile_dest = "255" + raw_acc
+        if raw_digits.startswith("0") and len(raw_digits) == 10:
+            mobile_dest = "255" + raw_digits[1:]
+        elif len(raw_digits) == 9:
+            mobile_dest = "255" + raw_digits
         else:
-            mobile_dest = raw_acc
-
+            mobile_dest = raw_digits
+        target_display = mobile_dest
         payload = {
             "amount": int(round(amount)),
             "currency": "TZS",
@@ -74,6 +75,7 @@ def _send_snippe_disbursement(
             "narration": narration[:60],
             "idempotency_key": idempotency_key,
         }
+
     try:
         resp = httpx.post(
             f"{SNIPPE_BASE_URL}/payouts/send",
@@ -86,7 +88,7 @@ def _send_snippe_disbursement(
         )
         print(
             f"[SNIPPE PAYOUT] method={payout_method} channel={channel} "
-            f"dest={destination} amt={int(round(amount))} status={resp.status_code} body={resp.text[:300]}"
+            f"dest={target_display} amt={int(round(amount))} status={resp.status_code} body={resp.text[:300]}"
         )
         if resp.status_code in (200, 201):
             data = resp.json() if resp.text else {}
@@ -97,7 +99,6 @@ def _send_snippe_disbursement(
     except Exception as exc:
         print(f"[SNIPPE PAYOUT ERR] {exc}")
         return False, f"ERR:{exc}"
-
 
 @router.post("/pay-product/{product_id}")
 def pay_product_checkout(
