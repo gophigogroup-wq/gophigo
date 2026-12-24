@@ -5878,21 +5878,25 @@ def track_food_order(request: Request, reference: str):
             </div>
             """
 
-        pin_verify_box = ""
+       pin_verify_box = ""
         if d_status == "delivered":
             pin_verify_box = '<div style="background:#dcfce7; color:#166534; padding:14px; border-radius:10px; margin-top:16px; font-weight:bold;">🎉 Mzigo / chakula kimefika salama! Asante kwa kutumia Gophigo.</div>'
-        
-        return f"""
-        else:
-            pin_verify_box = '<div style="background:#dcfce7; color:#166534; padding:14px; border-radius:10px; margin-top:16px; font-weight:bold;">🎉 Chakula kimefika salama! 75% ya mgahawa na 90% ya dereva zimefunguliwa.</div>'
+
         is_order_paid = str(getattr(p, "status", "") or "").strip().lower() == "paid"
         if is_order_paid:
-           pin_banner_html = f"""
-           <div style="background:#f0f7ff; border:1.5px dashed #1677ff; padding:14px; border-radius:10px; text-align:center; margin:14px 0;">
-                <div style="font-size:12px; color:#0050b3; font-weight:bold;">PIN YAKO YA SIRI YA MAPOKEZI (MPE DEREVA AKIFIKA TU):</div>
-                <div style="font-size:28px; font-weight:900; letter-spacing:6px; color:#003a8c; margin-top:4px;">{otp_pin}</div>
-            </div>
-             """
+            pin_banner_html = (
+                '<div style="background:#f0f7ff; border:1.5px dashed #1677ff; padding:14px; border-radius:10px; text-align:center; margin:14px 0;">'
+                '<div style="font-size:12px; color:#0050b3; font-weight:bold;">PIN YAKO YA SIRI YA MAPOKEZI (MPE DEREVA AKIFIKA TU):</div>'
+                f'<div style="font-size:28px; font-weight:900; letter-spacing:6px; color:#003a8c; margin-top:4px;">{otp_pin}</div>'
+                '</div>'
+            )
+        else:
+            pin_banner_html = (
+                '<div style="background:#fffbeb; border:1.5px dashed #f59e0b; padding:14px; border-radius:10px; text-align:center; margin:14px 0;">'
+                '<div style="font-size:12.5px; color:#92400e; font-weight:800;">🔒 PIN YA MAPOKEZI INATOKA BAADA YA MALIPO KUTHIBITISHWA</div>'
+                f'<p style="font-size:12.5px; color:#78350f; margin:6px 0 0;">Kamilisha malipo kwenye simu yako (Kumbukumbu: <strong>{p.reference}</strong>) ili PIN yako ya mapokezi ifunguke.</p>'
+                '</div>'
+            )
         else:
             pin_banner_html = f"""
             <div style="background:#fffbeb; border:1.5px dashed #f59e0b; padding:14px; border-radius:10px; text-align:center; margin:14px 0;">
