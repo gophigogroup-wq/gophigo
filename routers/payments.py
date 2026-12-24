@@ -1,5 +1,5 @@
 import os
-import uuid
+import uuid 
 import httpx
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -106,6 +106,14 @@ def _send_snippe_disbursement(
     method_clean = (payout_method or "Mobile Money").strip().lower()
     raw_digits = "".join(ch for ch in (payout_account or "") if ch.isdigit())
 
+    # Lipa Namba / Merchant Till haipiti kwenye channel="mobile" ya namba za simu za kawaida
+    if any(k in method_clean for k in ("lipa", "till", "merchant")):
+        print(
+            f"[SNIPPE PAYOUT SKIP-LIPA] method={payout_method} dest={raw_digits or payout_account} "
+            f"amt={int(round(amount))} -> Lipa Namba requires bank/till settlement flow"
+        )
+        return False, f"LIPA_NAMBA_PENDING:{raw_digits or (payout_account or '').strip()}"
+
     if "bank" in method_clean or "benki" in method_clean:
         channel = "bank"
         target_display = raw_digits or (payout_account or "").strip()
@@ -160,7 +168,6 @@ def _send_snippe_disbursement(
     except Exception as exc:
         print(f"[SNIPPE PAYOUT ERR] {exc}")
         return False, f"ERR:{exc}"
-
 
 @router.post("/pay-product/{product_id}")
 def pay_product_checkout(
@@ -439,6 +446,8 @@ async def snippe_payments_webhook(request: Request):
                     session.add(up)
                 purchase.payout_status = f"sent:{out_ref}"
                 purchase.payout_ref = out_ref
+            elif str(out_ref).startswith("LIPA_NAMBA_PENDING:"):
+                purchase.payout_status = "queued_lipa_namba"
             else:
                 purchase.payout_status = f"failed:{out_ref[:60]}"
         else:
