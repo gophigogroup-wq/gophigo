@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO    
 import json    
-import os                     
+import os                      
 import random                                   
 from typing import Optional                   
 import uuid             
@@ -1005,8 +1005,10 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
         author = session.get(Author, product.author_id) if getattr(product, "author_id", None) else None
         raw_cover = (getattr(product, "cover_image", None) or "").strip()
         author_cover = (getattr(author, "cover_image", None) or "").strip() if author else ""
-        cover_url = raw_cover or author_cover or "https://via.placeholder.com/600x800?text=Gophigo+Book"
-
+        chosen_cover = raw_cover or author_cover
+        if chosen_cover and chosen_cover.startswith("/"):
+            chosen_cover = f"{str(request.base_url).rstrip('/')}{chosen_cover}"
+        cover_url = chosen_cover if chosen_cover.startswith("https://") else "https://via.placeholder.com/600x800?text=Gophigo+Book"
         raw_title = (getattr(product, "title", None) or "Gophigo Book").strip()
         title_text = raw_title.replace('"', "&quot;")
         author_text = (
@@ -1027,12 +1029,14 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{title_text} — {price_label}</title>
-    <meta property="og:type" content="product">
+    <meta property="og:url" content="{full_item_url}">
+    <meta property="og:type" content="book">
     <meta property="og:site_name" content="Gophigo Store">
-    <meta property="og:title" content="{title_text} ({price_label})">
+    <meta property="og:title" content="{title_text} — {price_label}">
     <meta property="og:description" content="{desc_text}">
     <meta property="og:image" content="{cover_url}">
     <meta property="og:image:secure_url" content="{cover_url}">
+    <meta property="og:image:alt" content="{title_text}">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="{title_text} ({price_label})">
     <meta name="twitter:description" content="{desc_text}">
