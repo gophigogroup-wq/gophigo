@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO    
 import json    
 import os                      
-import random                                   
+import random                                    
 from typing import Optional                   
 import uuid              
 import cloudinary 
@@ -1214,7 +1214,6 @@ def _get_logged_gophigo_member(request: Request, session: Session) -> Optional[G
     return session.exec(
         select(GophigoMemberAccount).where(GophigoMemberAccount.account_number == acc_cookie)
     ).first()
-    password_hash: Optional[str] = Field(default=None)
 
 def _hash_member_password(raw_password: str) -> str:
     import hashlib
@@ -5794,8 +5793,6 @@ def view_restaurant_page(request: Request, product_id: int):
     </body>
     </html>
     """
-
-@app.post("/restaurant/{product_id}/order")
 def _calc_transport_fare(dist_km: float, vehicle_type: str = "Bodaboda") -> float:
     km = max(0.5, float(dist_km or 2.0))
     v = (vehicle_type or "Bodaboda").strip().lower()
@@ -5808,6 +5805,7 @@ def _calc_transport_fare(dist_km: float, vehicle_type: str = "Bodaboda") -> floa
     extra_km = max(0.0, km - 2.0)
     fare = round((base + extra_km * per_km) / 500.0) * 500.0
     return float(fare)
+@app.post("/restaurant/{product_id}/order")
 async def submit_restaurant_order(request: Request, product_id: int):
     form = await request.form()
     fulfillment_type = str(form.get("fulfillment_type") or "Delivery")
