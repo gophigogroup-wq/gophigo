@@ -1,5 +1,5 @@
 from datetime import date, datetime, timedelta 
-from urllib.parse import quote
+from urllib.parse import quote 
 import cloudinary.uploader
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -514,7 +514,6 @@ def author_dashboard(request: Request, cat_filter: str = "All", msg: str = "", e
                 }});
             }}
             </script>
-            """
 
             reg_no = getattr(author, "author_reg_no", None) or f"GOP-AUTH-2026-{author.id:04d}"
             kyc_st = str(getattr(author, "kyc_status", "") or "").strip()
