@@ -4,7 +4,7 @@ import cloudinary.uploader
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlmodel import Session, select
+from sqlmodel import Session, select 
 
 from database import engine
 from models import Author, Customer, Product, ProductTrack, Purchase
@@ -869,7 +869,7 @@ def author_reports(
 
             from_iso = custom_from.strftime("%Y-%m-%d") if custom_from else ""
             to_iso = custom_to.strftime("%Y-%m-%d") if custom_to else ""
-
+            empty_row = "<tr><td colspan='6' style='padding:18px; text-align:center; color:#64748b;'>Hakuna mauzo yaliyolipwa katika kipindi au tarehe uliyochagua.</td></tr>"
             report_html = (
                 "<html>"
                 "<head>"
@@ -933,7 +933,7 @@ def author_reports(
                 "<th style='padding:10px;'>Hali</th>"
                 "</tr>"
                 "</thead>"
-                f"<tbody>{rows or \"<tr><td colspan='6' style='padding:18px; text-align:center; color:#64748b;'>Hakuna mauzo yaliyolipwa katika kipindi au tarehe uliyochagua.</td></tr>\"}</tbody>"
+                f"<tbody>{rows or empty_row}</tbody>"
                 "</table>"
                 "</div>"
                 "</div>"
