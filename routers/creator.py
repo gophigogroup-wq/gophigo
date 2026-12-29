@@ -1,6 +1,6 @@
 from datetime import date, datetime, timedelta 
 from urllib.parse import quote 
-import cloudinary.uploader
+import cloudinary.uploader 
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates 
@@ -959,7 +959,6 @@ def author_reports(
             status_code=500,
         )
 
-
 @router.get("/manage-tracks/{product_id}", response_class=HTMLResponse)
 def manage_tracks_page(request: Request, product_id: int):
     get_navbar, FOOTER, _ = _shared_ui()
@@ -983,32 +982,34 @@ def manage_tracks_page(request: Request, product_id: int):
         if not rows:
             rows = "<tr><td colspan='3' style='padding:12px; color:#777;'>No extra tracks or episodes uploaded yet.</td></tr>"
 
-        return f"""
-        <html><body style="font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;">
-            {get_navbar(request)}
-            <div style="padding:40px 15px; max-width:650px; margin:auto;">
-                <div style="background:white; padding:25px; border-radius:10px; box-shadow:0 4px 12px rgba(0,0,0,0.08);">
-                    <h2 style="margin-top:0; color:#2c3e50;">💿 Album Tracks / Episodes — {p.title}</h2>
-                    <form action="/manage-tracks/{p.id}" method="POST" enctype="multipart/form-data" style="background:#f8f9fa; padding:15px; border-radius:8px; margin-bottom:20px;">
-                        <input type="number" name="track_number" min="1" required placeholder="Track / Episode Number (e.g. 2)" style="width:100%; padding:10px; margin-bottom:10px; box-sizing:border-box;">
-                        <input type="text" name="track_title" required placeholder="Track / Episode Title" style="width:100%; padding:10px; margin-bottom:10px; box-sizing:border-box;">
-                        <input type="text" name="duration" placeholder="Duration (e.g. 04:12)" style="width:100%; padding:10px; margin-bottom:10px; box-sizing:border-box;">
-                        <input type="file" name="track_file" accept="audio/*,video/*" required style="width:100%; padding:6px 0 12px;">
-                        <button type="submit" style="background:#3498db; color:white; border:none; padding:11px; width:100%; border-radius:6px; font-weight:bold; cursor:pointer;">+ Upload Track / Episode</button>
-                    </form>
-                    <table border="1" style="width:100%; border-collapse:collapse; text-align:left;">
-                        <tr style="background:#2c3e50; color:white;"><th style="padding:9px;">#</th><th style="padding:9px;">Title</th><th style="padding:9px;">Duration</th></tr>
-                        {rows}
-                    </table>
-                    <br>
-                    <a href="/author-dashboard" style="color:#3498db; font-weight:bold; text-decoration:none;">← Back to Dashboard</a>
-                </div>
-            </div>
-            {FOOTER}
-        </body></html>
-        """
+        title_safe = str(getattr(p, "title", None) or "").replace("<", "&lt;").replace(">", "&gt;")
 
-
+        page_html = (
+            "<html><body style='font-family:Poppins, Arial, sans-serif; background:#f4f4f4; margin:0;'>"
+            f"{get_navbar(request)}"
+            "<div style='padding:40px 15px; max-width:650px; margin:auto;'>"
+            "<div style='background:white; padding:25px; border-radius:10px; box-shadow:0 4px 12px rgba(0,0,0,0.08);'>"
+            f"<h2 style='margin-top:0; color:#2c3e50;'>Album Tracks / Episodes - {title_safe}</h2>"
+            f"<form action='/manage-tracks/{p.id}' method='POST' enctype='multipart/form-data' style='background:#f8f9fa; padding:15px; border-radius:8px; margin-bottom:20px;'>"
+            "<input type='number' name='track_number' min='1' required placeholder='Track / Episode Number (e.g. 2)' style='width:100%; padding:10px; margin-bottom:10px; box-sizing:border-box;'>"
+            "<input type='text' name='track_title' required placeholder='Track / Episode Title' style='width:100%; padding:10px; margin-bottom:10px; box-sizing:border-box;'>"
+            "<input type='text' name='duration' placeholder='Duration (e.g. 04:12)' style='width:100%; padding:10px; margin-bottom:10px; box-sizing:border-box;'>"
+            "<input type='file' name='track_file' accept='audio/*,video/*' required style='width:100%; padding:6px 0 12px;'>"
+            "<button type='submit' style='background:#3498db; color:white; border:none; padding:11px; width:100%; border-radius:6px; font-weight:bold; cursor:pointer;'>+ Upload Track / Episode</button>"
+            "</form>"
+            "<table border='1' style='width:100%; border-collapse:collapse; text-align:left;'>"
+            "<tr style='background:#2c3e50; color:white;'><th style='padding:9px;'>#</th><th style='padding:9px;'>Title</th><th style='padding:9px;'>Duration</th></tr>"
+            f"{rows}"
+            "</table>"
+            "<br>"
+            "<a href='/author-dashboard' style='color:#3498db; font-weight:bold; text-decoration:none;'>&larr; Back to Dashboard</a>"
+            "</div>"
+            "</div>"
+            f"{FOOTER}"
+            "</body></html>"
+        )
+        return HTMLResponse(content=page_html)
+        
 @router.post("/manage-tracks/{product_id}")
 def add_product_track(
     request: Request,
