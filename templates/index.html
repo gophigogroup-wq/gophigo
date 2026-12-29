@@ -1,6 +1,6 @@
 {% extends "base.html" %}  
 
-{% block title %}Gophigo Store — Books, Media, Events & Hospitality{% endblock %}
+{% block title %}Gophigo Store — Books, Media, Events & Hospitality{% endblock %} 
 
 {% block extra_head %}  
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
@@ -223,7 +223,7 @@
                     {% elif item.category == 'Bus' %}
                         <a href="/bus/{{ item.id }}" class="btn-buy" style="background: #e74c3c;">Pick Seat</a>
                     {% else %}
-                        <a href="/checkout-product/{{ item.id }}" class="btn-buy" style="background: #3498db;">
+                       <a href="/item/{{ item.product_code or item.id }}" class="btn-buy" style="background: #3498db;">
                             Buy ({{ item.price_display }})
                         </a>
                     {% endif %}
