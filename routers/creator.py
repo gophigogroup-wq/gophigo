@@ -5,7 +5,7 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates 
 from sqlmodel import Session, select
-
+ 
 from database import engine
 from models import Author, Customer, Product, ProductTrack, Purchase
 from security import get_signed_cookie, hash_password, set_signed_cookie
@@ -752,8 +752,6 @@ def update_price(request: Request, ebook_price: float = Form(...), paperback_pri
             session.commit()
 
     return RedirectResponse(url="/author-dashboard", status_code=303)
-
-
 @router.get("/author-reports", response_class=HTMLResponse)
 def author_reports(
     request: Request,
@@ -851,20 +849,20 @@ def author_reports(
                 st_txt = str(getattr(p, "status", None) or "-").replace("<", "&lt;").replace(">", "&gt;")
 
                 rows += (
-                    f"<tr>"
+                    "<tr>"
                     f"<td style='padding:9px; border-bottom:1px solid #eee;'>{dt}</td>"
                     f"<td style='padding:9px; border-bottom:1px solid #eee;'>{item_title}</td>"
                     f"<td style='padding:9px; border-bottom:1px solid #eee;'>{cat_txt}</td>"
                     f"<td style='padding:9px; border-bottom:1px solid #eee; font-weight:600;'>TZS {amt:,.0f}</td>"
                     f"<td style='padding:9px; border-bottom:1px solid #eee; font-weight:bold; color:#16a34a;'>TZS {royalty:,.0f}</td>"
                     f"<td style='padding:9px; border-bottom:1px solid #eee;'>{st_txt}</td>"
-                    f"</tr>"
+                    "</tr>"
                 )
 
             if use_custom or clean_period == "custom":
                 from_lbl = custom_from.strftime("%Y-%m-%d") if custom_from else "Mwanzo"
                 to_lbl = custom_to.strftime("%Y-%m-%d") if custom_to else "Sasa"
-                active_label = f"Tarehe Husika ({from_lbl} → {to_lbl})"
+                active_label = f"Tarehe Husika ({from_lbl} -> {to_lbl})"
             else:
                 active_label = {
                     "today": f"Leo ({today_d.strftime('%Y-%m-%d')})",
@@ -882,89 +880,78 @@ def author_reports(
             from_iso = custom_from.strftime("%Y-%m-%d") if custom_from else ""
             to_iso = custom_to.strftime("%Y-%m-%d") if custom_to else ""
 
-            return HTMLResponse(
-                content=f"""
-                <html>
-                <head>
-                    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                    <title>Ripoti za Mauzo — Gophigo</title>
-                    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
-                </head>
-                <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#0f172a;">
-                    {get_navbar(request)}
-                    <div style="padding:32px 15px; max-width:1040px; margin:auto;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; flex-wrap:wrap; gap:10px;">
-                            <div>
-                                <h1 style="color:#0f172a; margin:0; font-size:24px;">📊 Ripoti za Mauzo &amp; Mapato</h1>
-                                <small style="color:#64748b;">Kipindi kinachoonekana: <strong>{active_label}</strong></small>
-                            </div>
-                            <a href="/author-dashboard" style="background:#0f172a; color:white; padding:10px 18px; text-decoration:none; border-radius:8px; font-weight:bold; font-size:13px;">← Rudi Dashboard</a>
-                        </div>
-
-                        <div style="margin-bottom:14px; display:flex; gap:8px; flex-wrap:wrap;">
-                            <a href="/author-reports?period=today" style="{_tab_style('today')}">Siku (Leo)</a>
-                            <a href="/author-reports?period=week" style="{_tab_style('week')}">Wiki</a>
-                            <a href="/author-reports?period=month" style="{_tab_style('month')}">Mwezi</a>
-                            <a href="/author-reports?period=year" style="{_tab_style('year')}">Mwaka</a>
-                            <a href="/author-reports?period=all" style="{_tab_style('all')}">Zote (All Time)</a>
-                        </div>
-
-                        <form method="GET" action="/author-reports" style="background:white; padding:14px 16px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.05); margin-bottom:20px; display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
-                            <input type="hidden" name="period" value="custom">
-                            <div>
-                                <label style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Kuanzia Tarehe:</label>
-                                <input type="date" name="start_date" value="{from_iso}" style="padding:8px 10px; border:1px solid #cbd5e1; border-radius:7px; font-size:13px;">
-                            </div>
-                            <div>
-                                <label style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Hadi Tarehe:</label>
-                                <input type="date" name="end_date" value="{to_iso}" style="padding:8px 10px; border:1px solid #cbd5e1; border-radius:7px; font-size:13px;">
-                            </div>
-                            <button type="submit" style="background:#2563eb; color:white; border:none; padding:9px 16px; border-radius:7px; font-weight:700; cursor:pointer; font-size:13px;">
-                                🔎 Onyesha Ripoti ya Tarehe
-                            </button>
-                            <a href="/author-reports?period=all" style="background:#e2e8f0; color:#0f172a; padding:9px 14px; border-radius:7px; text-decoration:none; font-weight:700; font-size:13px;">
-                                Reset
-                            </a>
-                        </form>
-
-                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:12px; margin-bottom:20px;">
-                            <div style="background:white; padding:18px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.05); border-left:4px solid #0f172a;">
-                                <div style="font-size:11.5px; color:#64748b; font-weight:700;">IDADA YA MAUZO</div>
-                                <div style="font-size:22px; font-weight:900; margin-top:4px;">{total_sales}</div>
-                            </div>
-                            <div style="background:white; padding:18px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.05); border-left:4px solid #2563eb;">
-                                <div style="font-size:11.5px; color:#1e40af; font-weight:700;">JUMLA YA MAUZO (GROSS)</div>
-                                <div style="font-size:22px; font-weight:900; color:#1e40af; margin-top:4px;">TZS {total_gross:,.0f}</div>
-                            </div>
-                            <div style="background:white; padding:18px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.05); border-left:4px solid #16a34a;">
-                                <div style="font-size:11.5px; color:#166534; font-weight:700;">MGAO WAKO (ROYALTY)</div>
-                                <div style="font-size:22px; font-weight:900; color:#16a34a; margin-top:4px;">TZS {total_earnings:,.0f}</div>
-                            </div>
-                        </div>
-
-                        <div style="background:white; padding:16px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
-                            <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
-                                <thead>
-                                    <tr style="background:#0f172a; color:white;">
-                                        <th style="padding:10px;">Tarehe &amp; Saa</th>
-                                        <th style="padding:10px;">Bidhaa / Huduma</th>
-                                        <th style="padding:10px;">Aina</th>
-                                        <th style="padding:10px;">Kiasi</th>
-                                        <th style="padding:10px;">Mapato Yako</th>
-                                        <th style="padding:10px;">Hali</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {rows or "<tr><td colspan='6' style='padding:18px; text-align:center; color:#64748b;'>Hakuna mauzo yaliyolipwa katika kipindi au tarehe uliyochagua.</td></tr>"}
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                    {FOOTER}
-                </body>
-                </html>
-                """
+            report_html = (
+                "<html>"
+                "<head>"
+                "<meta name='viewport' content='width=device-width, initial-scale=1.0'>"
+                "<title>Ripoti za Mauzo - Gophigo</title>"
+                "<link href='https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap' rel='stylesheet'>"
+                "</head>"
+                "<body style='font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#0f172a;'>"
+                f"{get_navbar(request)}"
+                "<div style='padding:32px 15px; max-width:1040px; margin:auto;'>"
+                "<div style='display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; flex-wrap:wrap; gap:10px;'>"
+                "<div>"
+                "<h1 style='color:#0f172a; margin:0; font-size:24px;'>Ripoti za Mauzo &amp; Mapato</h1>"
+                f"<small style='color:#64748b;'>Kipindi kinachoonekana: <strong>{active_label}</strong></small>"
+                "</div>"
+                "<a href='/author-dashboard' style='background:#0f172a; color:white; padding:10px 18px; text-decoration:none; border-radius:8px; font-weight:bold; font-size:13px;'>Rudi Dashboard</a>"
+                "</div>"
+                "<div style='margin-bottom:14px; display:flex; gap:8px; flex-wrap:wrap;'>"
+                f"<a href='/author-reports?period=today' style='{_tab_style('today')}'>Siku (Leo)</a>"
+                f"<a href='/author-reports?period=week' style='{_tab_style('week')}'>Wiki</a>"
+                f"<a href='/author-reports?period=month' style='{_tab_style('month')}'>Mwezi</a>"
+                f"<a href='/author-reports?period=year' style='{_tab_style('year')}'>Mwaka</a>"
+                f"<a href='/author-reports?period=all' style='{_tab_style('all')}'>Zote (All Time)</a>"
+                "</div>"
+                "<form method='GET' action='/author-reports' style='background:white; padding:14px 16px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.05); margin-bottom:20px; display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;'>"
+                "<input type='hidden' name='period' value='custom'>"
+                "<div>"
+                "<label style='display:block; font-size:12px; font-weight:700; margin-bottom:4px;'>Kuanzia Tarehe:</label>"
+                f"<input type='date' name='start_date' value='{from_iso}' style='padding:8px 10px; border:1px solid #cbd5e1; border-radius:7px; font-size:13px;'>"
+                "</div>"
+                "<div>"
+                "<label style='display:block; font-size:12px; font-weight:700; margin-bottom:4px;'>Hadi Tarehe:</label>"
+                f"<input type='date' name='end_date' value='{to_iso}' style='padding:8px 10px; border:1px solid #cbd5e1; border-radius:7px; font-size:13px;'>"
+                "</div>"
+                "<button type='submit' style='background:#2563eb; color:white; border:none; padding:9px 16px; border-radius:7px; font-weight:700; cursor:pointer; font-size:13px;'>Onyesha Ripoti ya Tarehe</button>"
+                "<a href='/author-reports?period=all' style='background:#e2e8f0; color:#0f172a; padding:9px 14px; border-radius:7px; text-decoration:none; font-weight:700; font-size:13px;'>Reset</a>"
+                "</form>"
+                "<div style='display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:12px; margin-bottom:20px;'>"
+                "<div style='background:white; padding:18px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.05); border-left:4px solid #0f172a;'>"
+                "<div style='font-size:11.5px; color:#64748b; font-weight:700;'>IDADA YA MAUZO</div>"
+                f"<div style='font-size:22px; font-weight:900; margin-top:4px;'>{total_sales}</div>"
+                "</div>"
+                "<div style='background:white; padding:18px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.05); border-left:4px solid #2563eb;'>"
+                "<div style='font-size:11.5px; color:#1e40af; font-weight:700;'>JUMLA YA MAUZO (GROSS)</div>"
+                f"<div style='font-size:22px; font-weight:900; color:#1e40af; margin-top:4px;'>TZS {total_gross:,.0f}</div>"
+                "</div>"
+                "<div style='background:white; padding:18px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.05); border-left:4px solid #16a34a;'>"
+                "<div style='font-size:11.5px; color:#166534; font-weight:700;'>MGAO WAKO (ROYALTY)</div>"
+                f"<div style='font-size:22px; font-weight:900; color:#16a34a; margin-top:4px;'>TZS {total_earnings:,.0f}</div>"
+                "</div>"
+                "</div>"
+                "<div style='background:white; padding:16px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;'>"
+                "<table style='width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;'>"
+                "<thead>"
+                "<tr style='background:#0f172a; color:white;'>"
+                "<th style='padding:10px;'>Tarehe &amp; Saa</th>"
+                "<th style='padding:10px;'>Bidhaa / Huduma</th>"
+                "<th style='padding:10px;'>Aina</th>"
+                "<th style='padding:10px;'>Kiasi</th>"
+                "<th style='padding:10px;'>Mapato Yako</th>"
+                "<th style='padding:10px;'>Hali</th>"
+                "</tr>"
+                "</thead>"
+                f"<tbody>{rows or \"<tr><td colspan='6' style='padding:18px; text-align:center; color:#64748b;'>Hakuna mauzo yaliyolipwa katika kipindi au tarehe uliyochagua.</td></tr>\"}</tbody>"
+                "</table>"
+                "</div>"
+                "</div>"
+                f"{FOOTER}"
+                "</body>"
+                "</html>"
             )
+            return HTMLResponse(content=report_html)
     except Exception as exc:
         err_safe = str(exc).replace("<", "&lt;").replace(">", "&gt;")
         return HTMLResponse(
