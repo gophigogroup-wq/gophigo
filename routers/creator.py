@@ -3,7 +3,7 @@ from urllib.parse import quote
 import cloudinary.uploader
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
+from fastapi.templating import Jinja2Templates 
 from sqlmodel import Session, select
 
 from database import engine
@@ -556,11 +556,12 @@ def author_manage_listing_view(request: Request, product_id: int, msg: str = "")
         prod = session.get(Product, product_id)
         if not author or not prod or prod.author_id != author.id:
             return HTMLResponse(
-                f"{get_navbar(request)}<div style='max-width:600px; margin:40px auto; background:white; padding:24px; border-radius:12px;'><h3>Bidhaa au huduma haikupatikana.</h3><a href='/author-dashboard'>Rudi Author Dashboard</a></div>{FOOTER}",
+                content=f"{get_navbar(request)}<div style='max-width:600px; margin:40px auto; background:white; padding:24px; border-radius:12px;'><h3>Bidhaa au huduma haikupatikana.</h3><a href='/author-dashboard'>Rudi Author Dashboard</a></div>{FOOTER}",
                 status_code=404,
             )
 
-        title_val = str(getattr(prod, "title", None) or "").replace('"', "&quot;")
+        title_raw = str(getattr(prod, "title", None) or "").strip()
+        title_val = title_raw.replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
         price_val = float(getattr(prod, "price", None) or 0)
         cat_val = str(getattr(prod, "category", None) or "Book")
         status_val = str(getattr(prod, "status", None) or "Pending Review")
@@ -569,7 +570,7 @@ def author_manage_listing_view(request: Request, product_id: int, msg: str = "")
         customer_view_url = f"/item/{p_code}" if p_code else f"/checkout-product/{prod.id}"
 
         banner = (
-            f'<div style="background:#dcfce7; color:#166534; padding:12px 16px; border-radius:8px; margin-bottom:16px; font-weight:700;">✅ {str(msg).replace("<", "&lt;")}</div>'
+            f'<div style="background:#dcfce7; color:#166534; padding:12px 16px; border-radius:8px; margin-bottom:16px; font-weight:700;">{str(msg).replace("<", "&lt;")}</div>'
             if msg
             else ""
         )
@@ -589,7 +590,7 @@ def author_manage_listing_view(request: Request, product_id: int, msg: str = "")
             for s in status_choices
         )
 
-        return HTMLResponse(f"""<!DOCTYPE html>
+        html_out = f"""<!DOCTYPE html>
 <html>
 <head>
     <meta charset="utf-8">
@@ -604,11 +605,11 @@ def author_manage_listing_view(request: Request, product_id: int, msg: str = "")
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
                 <div>
                     <h2 style="margin:0;">Hariri au Futa: {title_val}</h2>
-                    <small style="color:#64748b;">Code: {p_code or "-"} &bull; Hali ya sasa: <strong>{status_val}</strong></small>
+                    <small style="color:#64748b;">Code: {p_code or "-"} | Hali ya sasa: <strong>{status_val}</strong></small>
                 </div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
                     <a href="{customer_view_url}" target="_blank" style="background:#0f172a; color:#facc15; padding:8px 13px; border-radius:8px; text-decoration:none; font-size:12.5px; font-weight:700;">Ukurasa wa Mteja</a>
-                    <a href="/author-dashboard" style="background:#e2e8f0; color:#0f172a; padding:8px 13px; border-radius:8px; text-decoration:none; font-size:12.5px; font-weight:700;">← Rudi Dashboard</a>
+                    <a href="/author-dashboard" style="background:#e2e8f0; color:#0f172a; padding:8px 13px; border-radius:8px; text-decoration:none; font-size:12.5px; font-weight:700;">Rudi Dashboard</a>
                 </div>
             </div>
 
@@ -660,8 +661,8 @@ def author_manage_listing_view(request: Request, product_id: int, msg: str = "")
     </div>
     {FOOTER}
 </body>
-</html>""")
-
+</html>"""
+        return HTMLResponse(content=html_out)
 
 @router.post("/author-dashboard/edit/{product_id}")
 def author_edit_listing_submit(
