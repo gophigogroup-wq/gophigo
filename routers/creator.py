@@ -4,7 +4,7 @@ import cloudinary.uploader
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates 
-from sqlmodel import Session, select
+from sqlmodel import Session, select 
  
 from database import engine
 from models import Author, Customer, Product, ProductTrack, Purchase
@@ -1098,55 +1098,55 @@ def play_media(request: Request, purchase_id: int):
             media_url = media_url.replace("/upload/", "/upload/f_auto,q_auto/", 1)
 
         is_audio = any(ext in media_url.lower() for ext in [".mp3", ".wav", ".m4a", ".ogg"])
-        watermark_text = f"{c.email} • ID:{(p.reference or '')[:8].upper()}"
+        watermark_text = f"{c.email} | ID:{(p.reference or '')[:8].upper()}"
         vip_badge = (
-            f"<span style='background:#f1c40f; color:#1a252f; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;'>🏆 {p.supporter_tier}</span>"
+            f"<span style='background:#f1c40f; color:#1a252f; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;'>{p.supporter_tier}</span>"
             if p.supporter_tier and p.supporter_tier != "Standard"
             else ""
         )
 
         if is_audio:
-            player_html = f"""
-            <div style="max-width:420px; margin:20px auto; background:#111827; padding:25px; border-radius:14px; border:1px solid #374151;">
-                <img src="{cover}" style="width:220px; height:220px; object-fit:contain; background:#1f2937; border-radius:10px; box-shadow:0 8px 25px rgba(0,0,0,0.6); margin-bottom:15px;">
-                <h3 style="margin:5px 0; color:white;">{p.book_title}</h3>
-                <p style="color:#9ca3af; font-size:13px; margin:0 0 15px;">{artist_info}</p>
-                {vip_badge}
-                <audio id="mediaPlayer" controls autoplay controlsList="nodownload" oncontextmenu="return false;" style="width:100%; margin-top:15px;">
-                    <source src="{media_url}">
-                </audio>
-                <p style="font-size:11px; color:#6b7280; margin-top:12px;">Licensed stream: {watermark_text}</p>
-            </div>
-            """
+            player_html = (
+                "<div style='max-width:420px; margin:20px auto; background:#111827; padding:25px; border-radius:14px; border:1px solid #374151;'>"
+                f"<img src='{cover}' style='width:220px; height:220px; object-fit:contain; background:#1f2937; border-radius:10px; box-shadow:0 8px 25px rgba(0,0,0,0.6); margin-bottom:15px;'>"
+                f"<h3 style='margin:5px 0; color:white;'>{p.book_title}</h3>"
+                f"<p style='color:#9ca3af; font-size:13px; margin:0 0 15px;'>{artist_info}</p>"
+                f"{vip_badge}"
+                "<audio id='mediaPlayer' controls autoplay controlsList='nodownload' oncontextmenu='return false;' style='width:100%; margin-top:15px;'>"
+                f"<source src='{media_url}'>"
+                "</audio>"
+                f"<p style='font-size:11px; color:#6b7280; margin-top:12px;'>Licensed stream: {watermark_text}</p>"
+                "</div>"
+            )
         else:
-            player_html = f"""
-            <div id="cinemaStage" oncontextmenu="return false;" style="position:relative; max-width:900px; margin:20px auto; background:black; border-radius:12px; overflow:hidden; box-shadow:0 10px 30px rgba(0,0,0,0.7);">
-                <video id="mediaPlayer" controls autoplay playsinline controlsList="nodownload noplaybackrate" disablePictureInPicture oncontextmenu="return false;" style="width:100%; max-height:75vh; display:block;">
-                    <source src="{media_url}">
-                </video>
-                <div id="piracyWatermark" style="position:absolute; top:12%; left:8%; color:rgba(255,255,255,0.28); font-size:13px; font-weight:bold; pointer-events:none; user-select:none; text-shadow:1px 1px 2px black; transition:all 1.5s ease;">
-                    {watermark_text}
-                </div>
-            </div>
-            <div style="margin-top:10px;">
-                {vip_badge}
-                <button onclick="setSpeed(1)" style="background:#374151; color:white; border:none; padding:6px 12px; border-radius:5px; cursor:pointer; margin:0 3px;">1x</button>
-                <button onclick="setSpeed(1.25)" style="background:#374151; color:white; border:none; padding:6px 12px; border-radius:5px; cursor:pointer; margin:0 3px;">1.25x</button>
-                <button onclick="setSpeed(1.5)" style="background:#374151; color:white; border:none; padding:6px 12px; border-radius:5px; cursor:pointer; margin:0 3px;">1.5x</button>
-            </div>
-            <script>
-                function setSpeed(rate) {{
-                    document.getElementById('mediaPlayer').playbackRate = rate;
-                }}
-                setInterval(function() {{
-                    var wm = document.getElementById('piracyWatermark');
-                    if (wm) {{
-                        wm.style.top = (10 + Math.floor(Math.random() * 70)) + '%';
-                        wm.style.left = (5 + Math.floor(Math.random() * 65)) + '%';
-                    }}
-                }}, 6000);
-            </script>
-            """
+            player_html = (
+                "<div id='cinemaStage' oncontextmenu='return false;' style='position:relative; max-width:900px; margin:20px auto; background:black; border-radius:12px; overflow:hidden; box-shadow:0 10px 30px rgba(0,0,0,0.7);'>"
+                "<video id='mediaPlayer' controls autoplay playsinline controlsList='nodownload noplaybackrate' disablePictureInPicture oncontextmenu='return false;' style='width:100%; max-height:75vh; display:block;'>"
+                f"<source src='{media_url}'>"
+                "</video>"
+                "<div id='piracyWatermark' style='position:absolute; top:12%; left:8%; color:rgba(255,255,255,0.28); font-size:13px; font-weight:bold; pointer-events:none; user-select:none; text-shadow:1px 1px 2px black; transition:all 1.5s ease;'>"
+                f"{watermark_text}"
+                "</div>"
+                "</div>"
+                "<div style='margin-top:10px;'>"
+                f"{vip_badge}"
+                "<button onclick='setSpeed(1)' style='background:#374151; color:white; border:none; padding:6px 12px; border-radius:5px; cursor:pointer; margin:0 3px;'>1x</button>"
+                "<button onclick='setSpeed(1.25)' style='background:#374151; color:white; border:none; padding:6px 12px; border-radius:5px; cursor:pointer; margin:0 3px;'>1.25x</button>"
+                "<button onclick='setSpeed(1.5)' style='background:#374151; color:white; border:none; padding:6px 12px; border-radius:5px; cursor:pointer; margin:0 3px;'>1.5x</button>"
+                "</div>"
+                "<script>"
+                "function setSpeed(rate) {"
+                "    document.getElementById('mediaPlayer').playbackRate = rate;"
+                "}"
+                "setInterval(function() {"
+                "    var wm = document.getElementById('piracyWatermark');"
+                "    if (wm) {"
+                "        wm.style.top = (10 + Math.floor(Math.random() * 70)) + '%';"
+                "        wm.style.left = (5 + Math.floor(Math.random() * 65)) + '%';"
+                "    }"
+                "}, 6000);"
+                "</script>"
+            )
 
         extra_tracks = []
         if product:
@@ -1157,7 +1157,11 @@ def play_media(request: Request, purchase_id: int):
         playlist_html = ""
         if extra_tracks:
             safe_main = p.book_title.replace("'", "\\'")
-            items = f"<button onclick=\"switchMedia('{media_url}', '{safe_main}')\" style='display:block; width:100%; text-align:left; padding:10px; margin-bottom:6px; background:#1f2937; color:#f1c40f; border:1px solid #374151; border-radius:6px; cursor:pointer; font-weight:bold;'>1. {p.book_title} (Main)</button>"
+            items = (
+                f"<button onclick=\"switchMedia('{media_url}', '{safe_main}')\" "
+                "style='display:block; width:100%; text-align:left; padding:10px; margin-bottom:6px; background:#1f2937; color:#f1c40f; border:1px solid #374151; border-radius:6px; cursor:pointer; font-weight:bold;'>"
+                f"1. {p.book_title} (Main)</button>"
+            )
             for idx, tr in enumerate(extra_tracks, start=2):
                 tr_url = (
                     tr.file_url.replace("/upload/", "/upload/f_auto,q_auto/", 1)
@@ -1166,39 +1170,43 @@ def play_media(request: Request, purchase_id: int):
                 )
                 safe_tr = tr.track_title.replace("'", "\\'")
                 dur_tag = f" ({tr.duration})" if tr.duration else ""
-                items += f"<button onclick=\"switchMedia('{tr_url}', '{safe_tr}')\" style='display:block; width:100%; text-align:left; padding:10px; margin-bottom:6px; background:#111827; color:white; border:1px solid #374151; border-radius:6px; cursor:pointer;'>{idx}. {tr.track_title}{dur_tag}</button>"
-            playlist_html = f"""
-            <div style="max-width:600px; margin:20px auto; text-align:left; background:#0f172a; padding:15px; border-radius:10px; border:1px solid #1e293b;">
-                <h4 style="margin:0 0 10px 0; color:#f1c40f;">💿 Full Tracklist / Episodes</h4>
-                {items}
-            </div>
-            <script>
-                function switchMedia(newUrl, title) {{
-                    var player = document.getElementById('mediaPlayer');
-                    if (player) {{
-                        player.src = newUrl;
-                        player.play();
-                    }}
-                }}
-            </script>
-            """
+                items += (
+                    f"<button onclick=\"switchMedia('{tr_url}', '{safe_tr}')\" "
+                    "style='display:block; width:100%; text-align:left; padding:10px; margin-bottom:6px; background:#111827; color:white; border:1px solid #374151; border-radius:6px; cursor:pointer;'>"
+                    f"{idx}. {tr.track_title}{dur_tag}</button>"
+                )
+            playlist_html = (
+                "<div style='max-width:600px; margin:20px auto; text-align:left; background:#0f172a; padding:15px; border-radius:10px; border:1px solid #1e293b;'>"
+                "<h4 style='margin:0 0 10px 0; color:#f1c40f;'>Full Tracklist / Episodes</h4>"
+                f"{items}"
+                "</div>"
+                "<script>"
+                "function switchMedia(newUrl, title) {"
+                "    var player = document.getElementById('mediaPlayer');"
+                "    if (player) {"
+                "        player.src = newUrl;"
+                "        player.play();"
+                "    }"
+                "}"
+                "</script>"
+            )
 
-        return f"""
-        <html><body style="font-family:Poppins, Arial, sans-serif; background:#0b0f19; color:white; margin:0;" oncontextmenu="return false;">
-            {get_navbar(request)}
-            <div style="padding:30px 15px; text-align:center;">
-                <h2 style="color:#f1c40f; margin-bottom:5px;">🎬 Gophigo Premiere Vault</h2>
-                <p style="color:#9ca3af; margin-top:0; font-size:14px;">{p.book_title} • {artist_info}</p>
-                {player_html}
-                {playlist_html}
-                <div style="margin-top:25px;">
-                    <a href="/my-library" style="background:#3498db; color:white; padding:12px 25px; text-decoration:none; border-radius:6px; font-weight:bold;">← Back to My Library</a>
-                </div>
-            </div>
-            {FOOTER}
-        </body></html>
-        """
-
+        media_page_html = (
+            "<html><body style='font-family:Poppins, Arial, sans-serif; background:#0b0f19; color:white; margin:0;' oncontextmenu='return false;'>"
+            f"{get_navbar(request)}"
+            "<div style='padding:30px 15px; text-align:center;'>"
+            "<h2 style='color:#f1c40f; margin-bottom:5px;'>Gophigo Premiere Vault</h2>"
+            f"<p style='color:#9ca3af; margin-top:0; font-size:14px;'>{p.book_title} | {artist_info}</p>"
+            f"{player_html}"
+            f"{playlist_html}"
+            "<div style='margin-top:25px;'>"
+            "<a href='/my-library' style='background:#3498db; color:white; padding:12px 25px; text-decoration:none; border-radius:6px; font-weight:bold;'>&larr; Back to My Library</a>"
+            "</div>"
+            "</div>"
+            f"{FOOTER}"
+            "</body></html>"
+        )
+        return HTMLResponse(content=media_page_html)
 
 @router.get("/logout")
 def logout():
