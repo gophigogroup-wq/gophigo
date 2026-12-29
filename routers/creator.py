@@ -604,7 +604,7 @@ def author_manage_listing_view(request: Request, product_id: int, msg: str = "")
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
                 <div>
                     <h2 style="margin:0;">Hariri au Futa: {title_val}</h2>
-                    <small style="color:#64748b;">Code: {p_code or "-"} • Hali ya sasa: <strong>{status_val}</strong></small>
+                    <small style="color:#64748b;">Code: {p_code or "-"} &bull; Hali ya sasa: <strong>{status_val}</strong></small>
                 </div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
                     <a href="{customer_view_url}" target="_blank" style="background:#0f172a; color:#facc15; padding:8px 13px; border-radius:8px; text-decoration:none; font-size:12.5px; font-weight:700;">Ukurasa wa Mteja</a>
