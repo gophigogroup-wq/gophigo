@@ -6,7 +6,7 @@ import json
 import os                      
 import random                                   
 from typing import Optional                   
-import uuid             
+import uuid              
 import cloudinary 
 import cloudinary.uploader
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
@@ -1020,7 +1020,7 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
         if "res.cloudinary.com" in cover_url and "/upload/" in cover_url:
             og_image_url = cover_url.replace(
                 "/upload/",
-                "/upload/w_1200,h_630,c_pad,b_auto,q_auto,f_jpg/",
+                "/upload/w_1200,h_1200,c_pad,b_auto,q_auto,f_jpg/",
                 1,
             )
         price_val = float(getattr(product, "price", None) or 0)
@@ -1040,18 +1040,15 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
     <meta property="og:site_name" content="Gophigo Store">
     <meta property="og:title" content="{title_text} — {price_label}">
     <meta property="og:description" content="{desc_text}">
-    <meta property="og:image" content="{cover_url}">
-    <meta property="og:image:secure_url" content="{cover_url}">
+    <meta property="og:image" content="{og_image_url}">
+    <meta property="og:image:secure_url" content="{og_image_url}">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="1200">
     <meta property="og:image:alt" content="{title_text}">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="{title_text} ({price_label})">
     <meta name="twitter:description" content="{desc_text}">
-    <meta name="twitter:image" content="{cover_url}">
-    <meta property="og:image" content="{og_image_url}">
-    <meta property="og:image:secure_url" content="{og_image_url}">
-    <meta property="og:image:width" content="1200">
-    <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="{title_text}">
+    <meta name="twitter:image" content="{og_image_url}">
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
 </head>
 <body style="font-family:'Poppins', Arial, sans-serif; margin:0; background:#f4f6f9; color:#2c3e50;">
