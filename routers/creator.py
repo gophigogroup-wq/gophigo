@@ -594,7 +594,7 @@ def author_manage_listing_view(request: Request, product_id: int, msg: str = "")
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Simamia: {title_val} — Gophigo</title>
+    <title>Simamia: {title_val} - Gophigo</title>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
 </head>
 <body style="font-family:'Poppins', Arial, sans-serif; background:#f4f6f9; margin:0; color:#0f172a;">
