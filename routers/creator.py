@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta 
 from urllib.parse import quote
 import cloudinary.uploader
 from fastapi import APIRouter, File, Form, Request, UploadFile
@@ -420,6 +420,9 @@ def author_dashboard(request: Request, cat_filter: str = "All", msg: str = "", e
                     buy_path = f"/item/{p_code}" if p_code else "/"
 
                 full_buy_url = f"{base_url}{buy_path}"
+                share_path = f"/item/{p_code}" if p_code else buy_path
+                full_share_url = f"{base_url}{share_path}"
+                safe_share_url = full_share_url.replace("\\", "\\\\").replace("'", "\\'")
                 view_manage_path = f"/author-dashboard/manage/{p_id}" if p_id else "/"
 
                 table_rows += f"""
@@ -438,7 +441,7 @@ def author_dashboard(request: Request, cat_filter: str = "All", msg: str = "", e
                     <td style="padding:10px; white-space:nowrap;">
                         <div style="display:inline-flex; gap:6px; align-items:center; flex-wrap:nowrap;">
                             <a href="{buy_path}" target="_blank" style="background:#16a34a; color:white; padding:5px 10px; border-radius:6px; text-decoration:none; font-size:12px; font-weight:700; white-space:nowrap;">Buy Link</a>
-                            <button type="button" onclick="copyAuthorDashLink('{full_buy_url}')" style="background:#e2e8f0; color:#0f172a; border:none; padding:5px 9px; border-radius:6px; font-size:11.5px; font-weight:700; cursor:pointer; white-space:nowrap;">Copy</button>
+                            <button type="button" onclick="copyAuthorDashLink('{safe_share_url}')" style="background:#e2e8f0; color:#0f172a; border:none; padding:5px 9px; border-radius:6px; font-size:11.5px; font-weight:700; cursor:pointer; white-space:nowrap;">Copy</button>
                         </div>
                     </td>
                     <td style="padding:10px; white-space:nowrap;">
