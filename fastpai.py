@@ -59,7 +59,7 @@ app.include_router(hospitality_router)
 app.include_router(staff_router)
 app.include_router(ussd_router)
 app.include_router(promotions_router)
-app.include_router(analytics_router)
+app.include_router(analytics_router) 
 cloudinary.config(
     cloud_name=os.environ.get("CLOUDINARY_CLOUD_NAME"),
     api_key=os.environ.get("CLOUDINARY_API_KEY"),
@@ -11061,3 +11061,47 @@ def author_confirm_delivery_pin(
         "<script>alert('❌ PIN uliyoingiza si sahihi! Muulize mteja tarakimu 4 zilizo kwenye skrini yake.'); window.history.back();</script>",
         status_code=400,
     )
+@app.get("/track/{reference}/status")
+def check_track_payment_status(reference: str):
+    import httpx
+
+    with Session(engine) as session:
+        p = session.exec(select(Purchase).where(Purchase.reference == reference)).first()
+        if not p:
+            return JSONResponse({"paid": False, "status": "not_found"}, status_code=404)
+
+        st_now = str(getattr(p, "status", "") or "").strip().lower()
+        snippe_key = os.getenv("SNIPPE_API_KEY", "").strip()
+        snippe_tx_ref = str(getattr(p, "payout_ref", "") or "").strip()
+
+        if st_now not in ("paid", "completed", "success", "succeeded") and snippe_key and snippe_tx_ref:
+            try:
+                r = httpx.get(
+                    f"https://api.snippe.sh/v1/payments/{snippe_tx_ref}",
+                    headers={"Authorization": f"Bearer {snippe_key}"},
+                    timeout=10.0,
+                )
+                if r.status_code == 200:
+                    body = r.json()
+                    data = body.get("data") if isinstance(body.get("data"), dict) else body
+                    remote_st = str(data.get("status") or "").strip().lower()
+                    if remote_st in ("completed", "paid", "success", "succeeded"):
+                        p.status = "paid"
+                        session.add(p)
+                        session.commit()
+                        st_now = "paid"
+            except Exception as e:
+                print("Track status poll note:", e)
+
+        extra = session.execute(
+            text("SELECT delivery_otp FROM purchase WHERE id = :pid"),
+            {"pid": p.id},
+        ).first()
+        otp_pin = (extra[0] if extra else "") or ""
+
+        is_paid = st_now in ("paid", "completed", "success", "succeeded")
+        return JSONResponse({
+            "paid": is_paid,
+            "status": st_now,
+            "otp_pin": otp_pin if is_paid else "",
+        })
