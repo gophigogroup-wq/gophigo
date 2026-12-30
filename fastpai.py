@@ -2,7 +2,7 @@ import asyncio
 import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO    
-import json    
+import json     
 import os                       
 import random                                    
 from typing import Optional                   
@@ -5925,6 +5925,7 @@ async def submit_restaurant_order(request: Request, product_id: int):
                 print("Snippe Restaurant STK error:", e)
 
     return RedirectResponse(url=f"/track/{ref_code}", status_code=303)
+
 <script>
 (function() {{
     const isAlreadyPaid = {str(is_order_paid).lower()};
@@ -6009,17 +6010,18 @@ def track_food_order(request: Request, reference: str):
                 '</div></div>'
             )
 
-        is_order_paid = str(getattr(p, "status", "") or "").strip().lower() == "paid"
+        st_clean = str(getattr(p, "status", "") or "").strip().lower()
+        is_order_paid = st_clean in ("paid", "completed", "success", "succeeded")
         if is_order_paid:
             pin_banner_html = (
-                '<div style="background:#f0f7ff; border:1.5px dashed #1677ff; padding:14px; border-radius:10px; text-align:center; margin:14px 0;">'
+                '<div id="pinBannerContainer" style="background:#f0f7ff; border:1.5px dashed #1677ff; padding:14px; border-radius:10px; text-align:center; margin:14px 0;">'
                 '<div style="font-size:12px; color:#0050b3; font-weight:bold;">PIN YAKO YA SIRI YA MAPOKEZI (MPE DEREVA AKIFIKA TU):</div>'
                 f'<div style="font-size:28px; font-weight:900; letter-spacing:6px; color:#003a8c; margin-top:4px;">{otp_pin}</div>'
                 '</div>'
             )
         else:
             pin_banner_html = (
-                '<div style="background:#fffbeb; border:1.5px dashed #f59e0b; padding:14px; border-radius:10px; text-align:center; margin:14px 0;">'
+                '<div id="pinBannerContainer" style="background:#fffbeb; border:1.5px dashed #f59e0b; padding:14px; border-radius:10px; text-align:center; margin:14px 0;">'
                 '<div style="font-size:12.5px; color:#92400e; font-weight:800;">🔒 PIN YA MAPOKEZI INATOKA BAADA YA MALIPO KUTHIBITISHWA</div>'
                 f'<p style="font-size:12.5px; color:#78350f; margin:6px 0 0;">Kamilisha malipo kwenye simu yako (Kumbukumbu: <strong>{p.reference}</strong>) ili PIN yako ya mapokezi ifunguke.</p>'
                 '</div>'
@@ -6063,6 +6065,37 @@ def track_food_order(request: Request, reference: str):
             </div>
 
             <script>
+            (function() {{
+                const isAlreadyPaid = {str(is_order_paid).lower()};
+                if (!isAlreadyPaid) {{
+                    let attempts = 0;
+                    const maxAttempts = 60;
+                    const timer = setInterval(async function() {{
+                        attempts += 1;
+                        if (attempts > maxAttempts) {{
+                            clearInterval(timer);
+                            return;
+                        }}
+                        try {{
+                            const res = await fetch('/track/{p.reference}/status', {{ cache: 'no-store' }});
+                            if (!res.ok) return;
+                            const data = await res.json();
+                            if (data.paid && data.otp_pin) {{
+                                clearInterval(timer);
+                                const box = document.getElementById('pinBannerContainer');
+                                if (box) {{
+                                    box.style.background = '#f0f7ff';
+                                    box.style.borderColor = '#1677ff';
+                                    box.innerHTML =
+                                        '<div style="font-size:12px; color:#0050b3; font-weight:bold;">PIN YAKO YA SIRI YA MAPOKEZI (MPE DEREVA AKIFIKA TU):</div>' +
+                                        '<div style="font-size:28px; font-weight:900; letter-spacing:6px; color:#003a8c; margin-top:4px;">' + data.otp_pin + '</div>';
+                                }}
+                            }}
+                        }} catch (e) {{}}
+                    }}, 3000);
+                }}
+            }})();
+
             function shareRiderGps() {{
                 if (!navigator.geolocation) {{
                     alert('Simu haina GPS.');
