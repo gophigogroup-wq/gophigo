@@ -5957,7 +5957,6 @@ async def submit_restaurant_order(request: Request, product_id: int):
     }}, 3000);
 }})();
 </script>
-
 @app.get("/track/{reference}", response_class=HTMLResponse)
 def track_food_order(request: Request, reference: str):
     with Session(engine) as session:
