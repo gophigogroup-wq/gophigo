@@ -11,7 +11,7 @@ router = APIRouter()
 
 MIN_PAYOUT_TZS = 5000.0
 
-
+ 
 def _shared_ui():
     from fastpai import get_navbar, FOOTER
     return get_navbar, FOOTER
@@ -46,7 +46,12 @@ def _author_wallet_summary(session: Session, author: Author) -> dict:
     queued_rows = [
         p for p in purchases
         if _is_paid_purchase(p)
-        and str(getattr(p, "payout_status", "") or "") in ("queued_below_min", "pending", "missing_recipient_account")
+        and str(getattr(p, "payout_status", "") or "") in (
+            "queued_below_min",
+            "queued_lipa_namba",
+            "pending",
+            "missing_recipient_account",
+        )
     ]
     sent_rows = [
         p for p in reversed(purchases)
@@ -63,7 +68,6 @@ def _author_wallet_summary(session: Session, author: Author) -> dict:
         "queued_total": queued_total,
         "sent_rows": sent_rows,
     }
-
 
 def _customer_wallet_summary(session: Session, customer: Customer) -> dict:
     referrals = session.exec(select(Purchase).where(Purchase.referrer_id == customer.id)).all()
