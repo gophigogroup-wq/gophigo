@@ -5926,38 +5926,6 @@ async def submit_restaurant_order(request: Request, product_id: int):
 
     return RedirectResponse(url=f"/track/{ref_code}", status_code=303)
 
-<script>
-(function() {{
-    const isAlreadyPaid = {str(is_order_paid).lower()};
-    if (isAlreadyPaid) return;
-
-    let attempts = 0;
-    const maxAttempts = 60; // ~dakika 3 (kila sekunde 3)
-    const timer = setInterval(async function() {{
-        attempts += 1;
-        if (attempts > maxAttempts) {{
-            clearInterval(timer);
-            return;
-        }}
-        try {{
-            const res = await fetch('/track/{p.reference}/status', {{ cache: 'no-store' }});
-            if (!res.ok) return;
-            const data = await res.json();
-            if (data.paid && data.otp_pin) {{
-                clearInterval(timer);
-                const box = document.getElementById('pinBannerContainer');
-                if (box) {{
-                    box.style.background = '#f0f7ff';
-                    box.style.borderColor = '#1677ff';
-                    box.innerHTML =
-                        '<div style="font-size:12px; color:#0050b3; font-weight:bold;">PIN YAKO YA SIRI YA MAPOKEZI (MPE DEREVA AKIFIKA TU):</div>' +
-                        '<div style="font-size:28px; font-weight:900; letter-spacing:6px; color:#003a8c; margin-top:4px;">' + data.otp_pin + '</div>';
-                }}
-            }}
-        }} catch (e) {{}}
-    }}, 3000);
-}})();
-</script>
 @app.get("/track/{reference}", response_class=HTMLResponse)
 def track_food_order(request: Request, reference: str):
     with Session(engine) as session:
