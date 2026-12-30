@@ -8,7 +8,7 @@ from sqlmodel import Session, select
 
 from database import engine
 from models import Author, Customer, Product, ProductTrack, Purchase
-from security import get_signed_cookie, hash_password, set_signed_cookie
+from security import get_signed_cookie, hash_password, set_signed_cookie 
 
 router = APIRouter()
 templates = Jinja2Templates(directory="templates")
@@ -515,10 +515,17 @@ def author_manage_listing_view(request: Request, product_id: int, msg: str = "")
 
         title_raw = str(getattr(prod, "title", None) or "").strip()
         title_val = title_raw.replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+        author_name_safe = str(
+            getattr(author, "fullname", None) or getattr(author, "email", None) or "Gophigo"
+        ).replace('"', "&quot;")
         price_val = float(getattr(prod, "price", None) or 0)
-        cat_val = str(getattr(prod, "category", None) or "Book")
-        status_val = str(getattr(prod, "status", None) or "Pending Review")
-        desc_val = str(getattr(prod, "description", None) or "").replace("<", "&lt;").replace(">", "&gt;")
+        price_label = f"TZS {price_val:,.0f}"
+        raw_desc = " ".join((getattr(prod, "description", None) or "").split()).strip()
+        if raw_desc:
+            short_desc = (raw_desc[:177] + "...") if len(raw_desc) > 180 else raw_desc
+            desc_text = f"{short_desc} | {price_label} — {author_name_safe}".replace('"', "&quot;")
+        else:
+            desc_text = f"Bei: {price_label} — {author_name_safe}".replace('"', "&quot;")
         p_code = str(getattr(prod, "product_code", None) or "").strip()
         customer_view_url = f"/item/{p_code}" if p_code else f"/checkout-product/{prod.id}"
 
