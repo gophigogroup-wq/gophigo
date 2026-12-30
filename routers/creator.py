@@ -4,7 +4,7 @@ import cloudinary.uploader
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlmodel import Session, select 
+from sqlmodel import Session, select  
 
 from database import engine
 from models import Author, Customer, Product, ProductTrack, Purchase
@@ -269,7 +269,6 @@ def process_registration(
     set_signed_cookie(response, "author_email", clean_email)
     return response
 
-
 @router.get("/author-dashboard", response_class=HTMLResponse)
 def author_dashboard(request: Request, cat_filter: str = "All", msg: str = "", err: str = ""):
     get_navbar, FOOTER, _ = _shared_ui()
@@ -328,44 +327,9 @@ def author_dashboard(request: Request, cat_filter: str = "All", msg: str = "", e
                     if (getattr(x, "category", None) or "").strip().lower() == cat_filter.strip().lower()
                 ]
 
-            membership_st = str(getattr(author, "membership_status", "") or "").strip()
-            if membership_st == "Pending":
-                pay_html = (
-                    '<div style="background:#fff3cd; padding:18px; border-radius:8px; margin-bottom:20px;">'
-                    '<h3 style="margin:0 0 8px 0;">Membership Activation Required</h3>'
-                    '<a href="/pay-membership" style="background:#e67e22; color:white; padding:10px 18px; border-radius:5px; text-decoration:none; font-weight:bold; display:inline-block;">Activate Membership</a>'
-                    "</div>"
-                )
-            else:
-                pay_html = '<div style="background:#d4edda; padding:16px; margin-bottom:20px; border-radius:8px;"><h3 style="margin:0; color:#155724;">Account Status: Active</h3></div>'
-
-            ebook_p = float(getattr(author, "ebook_price", 0) or 0)
-            paper_p = float(getattr(author, "paperback_price", 0) or 0)
-            price_form = (
-                "<form action='/update-price' method='POST' style='background:#f8f9fa; padding:15px; border-radius:8px; margin-bottom:20px; display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;'>"
-                "<div style='flex:1; min-width:160px;'>"
-                "<label style='font-size:12px; font-weight:bold;'>Default Digital Price (TZS):</label>"
-                f"<input type='number' name='ebook_price' value='{ebook_p:.0f}' required style='width:100%; padding:8px; box-sizing:border-box; margin-top:4px;'>"
-                "</div>"
-                "<div style='flex:1; min-width:160px;'>"
-                "<label style='font-size:12px; font-weight:bold;'>Paperback Price (TZS):</label>"
-                f"<input type='number' name='paperback_price' value='{paper_p:.0f}' required style='width:100%; padding:8px; box-sizing:border-box; margin-top:4px;'>"
-                "</div>"
-                "<button type='submit' style='background:#2c3e50; color:white; border:none; padding:9px 16px; border-radius:5px; font-weight:bold; cursor:pointer; white-space:nowrap;'>Update Rates</button>"
-                "</form>"
-            )
-
-            first_code = (
-                (getattr(all_products[0], "product_code", None) if all_products else None)
-                or getattr(author, "book_id", None)
-                or "GOP-2026-0001"
-            )
-            share_link_form = (
-                "<div style='background:#eef7ff; padding:14px; border-radius:8px; margin-bottom:20px;'>"
-                "<strong style='font-size:13px; color:#2c3e50;'>Direct Storefront Share Link:</strong><br>"
-                f"<code style='display:inline-block; margin-top:5px; background:white; padding:6px 10px; border-radius:4px; font-size:13px;'>https://www.gophigo.co.tz/item/{first_code}</code>"
-                "</div>"
-            )
+            pay_html = ""
+            price_form = ""
+            share_link_form = ""
 
             base_url = str(request.base_url).rstrip("/")
             table_rows = ""
@@ -533,8 +497,6 @@ def author_dashboard(request: Request, cat_filter: str = "All", msg: str = "", e
             f"<h3>Hitilafu Kwenye Author Dashboard</h3><pre>{err_msg}</pre></div>{FOOTER}",
             status_code=500,
         )
-
-
 @router.get("/author-dashboard/manage/{product_id}", response_class=HTMLResponse)
 def author_manage_listing_view(request: Request, product_id: int, msg: str = ""):
     get_navbar, FOOTER, _ = _shared_ui()
