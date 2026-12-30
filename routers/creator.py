@@ -4,7 +4,7 @@ import cloudinary.uploader
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlmodel import Session, select  
+from sqlmodel import Session, select   
 
 from database import engine
 from models import Author, Customer, Product, ProductTrack, Purchase
@@ -269,234 +269,6 @@ def process_registration(
     set_signed_cookie(response, "author_email", clean_email)
     return response
 
-@router.get("/author-dashboard", response_class=HTMLResponse)
-def author_dashboard(request: Request, cat_filter: str = "All", msg: str = "", err: str = ""):
-    get_navbar, FOOTER, _ = _shared_ui()
-    author_email = get_signed_cookie(request, "author_email")
-    if not author_email:
-        return RedirectResponse(url="/login", status_code=303)
-
-    category_sw_map = {
-        "Book": "Kitabu",
-        "Shop": "Supermarket / Duka",
-        "Car": "Showroom ya Gari",
-        "Hardware": "Hardware",
-        "Hotel": "Hotel",
-        "Apartment": "Apartment",
-        "Restaurant": "Mgahawa (Restaurant)",
-        "Hall": "Ukumbi (Hall)",
-        "Bus": "Basi (Bus)",
-        "Fun": "Burudani & Mabwawa",
-        "Media": "Media",
-        "Ticket": "Tiketi",
-        "Newspaper": "Gazeti",
-        "Manual": "Mwongozo",
-        "Law": "Sheria",
-    }
-
-    try:
-        with Session(engine) as session:
-            author = session.exec(select(Author).where(Author.email == author_email)).first()
-            if not author:
-                return RedirectResponse(url="/login", status_code=303)
-
-            all_products = list(
-                session.exec(
-                    select(Product)
-                    .where(Product.author_id == author.id)
-                    .order_by(Product.id.desc())
-                ).all()
-            )
-
-            total_all = len(all_products)
-            approved_cnt = sum(
-                1 for x in all_products if str(getattr(x, "status", "") or "").strip().lower() == "approved"
-            )
-            pending_cnt = sum(
-                1
-                for x in all_products
-                if "pending" in str(getattr(x, "status", "") or "").strip().lower()
-                or str(getattr(x, "status", "") or "").strip().lower() == "draft"
-            )
-
-            filtered_products = all_products
-            if cat_filter and cat_filter != "All":
-                filtered_products = [
-                    x
-                    for x in all_products
-                    if (getattr(x, "category", None) or "").strip().lower() == cat_filter.strip().lower()
-                ]
-
-            pay_html = ""
-            price_form = ""
-            share_link_form = ""
-
-            base_url = str(request.base_url).rstrip("/")
-            table_rows = ""
-            for idx, p in enumerate(filtered_products, start=1):
-                raw_cat = str(getattr(p, "category", None) or "Item").strip()
-                cat_sw = category_sw_map.get(raw_cat, raw_cat)
-
-                raw_status = str(getattr(p, "status", None) or "Pending Approval").strip()
-                st_low = raw_status.lower()
-                if st_low == "approved":
-                    st_label, st_bg, st_fg = "Approved", "#dcfce7", "#166534"
-                elif st_low == "rejected":
-                    st_label, st_bg, st_fg = "Rejected", "#fee2e2", "#991b1b"
-                elif st_low == "draft":
-                    st_label, st_bg, st_fg = "Draft", "#e2e8f0", "#334155"
-                else:
-                    st_label = "Pending Approval" if "pending" in st_low else raw_status
-                    st_bg, st_fg = "#fef3c7", "#92400e"
-
-                p_id = getattr(p, "id", None)
-                p_code = str(getattr(p, "product_code", None) or "").strip()
-                raw_title = getattr(p, "title", None) or getattr(p, "book_title", None) or "Untitled"
-                title_safe = str(raw_title).replace("<", "&lt;").replace(">", "&gt;")
-                price_val = float(getattr(p, "price", None) or 0)
-
-                if raw_cat == "Shop" and p_id:
-                    buy_path = f"/shop/{p_id}"
-                elif raw_cat == "Hardware" and p_id:
-                    buy_path = f"/hardware/{p_id}"
-                elif raw_cat == "Car" and p_id:
-                    buy_path = f"/showroom/{p_id}"
-                elif raw_cat in ("Hotel", "Apartment") and p_id:
-                    buy_path = f"/stays/{p_id}"
-                elif raw_cat == "Restaurant" and p_id:
-                    buy_path = f"/restaurant/{p_id}"
-                elif raw_cat == "Hall" and p_id:
-                    buy_path = f"/hall/{p_id}"
-                elif raw_cat == "Bus" and p_id:
-                    buy_path = f"/bus/{p_id}"
-                elif raw_cat == "Fun" and p_id:
-                    buy_path = f"/fun/{p_id}"
-                elif p_id:
-                    buy_path = f"/checkout-product/{p_id}"
-                else:
-                    buy_path = f"/item/{p_code}" if p_code else "/"
-
-                share_path = f"/item/{p_code}" if p_code else buy_path
-                full_share_url = f"{base_url}{share_path}"
-                safe_share_url = full_share_url.replace("\\", "\\\\").replace("'", "\\'")
-                view_manage_path = f"/author-dashboard/manage/{p_id}" if p_id else "/"
-
-                table_rows += (
-                    "<tr style='border-bottom:1px solid #e2e8f0;'>"
-                    f"<td style='padding:10px; font-weight:700; color:#475569; white-space:nowrap;'>{idx}</td>"
-                    "<td style='padding:10px;'>"
-                    f"<strong style='color:#0f172a; font-size:13.5px;'>{title_safe}</strong><br>"
-                    f"<small style='color:#16a34a; font-weight:700; white-space:nowrap;'>TZS {price_val:,.0f}</small>"
-                    "</td>"
-                    "<td style='padding:10px;'>"
-                    f"<span style='background:#f1f5f9; color:#0f172a; padding:4px 9px; border-radius:6px; font-size:12px; font-weight:700; white-space:nowrap;'>{cat_sw}</span>"
-                    "</td>"
-                    "<td style='padding:10px;'>"
-                    f"<span style='background:{st_bg}; color:{st_fg}; padding:4px 10px; border-radius:999px; font-size:11.5px; font-weight:800; white-space:nowrap;'>{st_label}</span>"
-                    "</td>"
-                    "<td style='padding:10px; white-space:nowrap;'>"
-                    "<div style='display:inline-flex; gap:6px; align-items:center; flex-wrap:nowrap;'>"
-                    f"<a href='{buy_path}' target='_blank' style='background:#16a34a; color:white; padding:5px 10px; border-radius:6px; text-decoration:none; font-size:12px; font-weight:700; white-space:nowrap;'>Buy Link</a>"
-                    f"<button type='button' onclick=\"copyAuthorDashLink('{safe_share_url}')\" style='background:#e2e8f0; color:#0f172a; border:none; padding:5px 9px; border-radius:6px; font-size:11.5px; font-weight:700; cursor:pointer; white-space:nowrap;'>Copy</button>"
-                    "</div>"
-                    "</td>"
-                    "<td style='padding:10px; white-space:nowrap;'>"
-                    f"<a href='{view_manage_path}' style='background:#0f172a; color:#facc15; padding:5px 11px; border-radius:6px; text-decoration:none; font-size:12px; font-weight:700; white-space:nowrap; display:inline-block;'>View</a>"
-                    "</td>"
-                    "</tr>"
-                )
-
-            if not table_rows:
-                table_rows = "<tr><td colspan='6' style='padding:18px; text-align:center; color:#64748b;'>Hakuna bidhaa au huduma katika kategoria hii.</td></tr>"
-
-            cat_options = ['<option value="All">Zote (All Categories)</option>']
-            for c_key, c_sw in category_sw_map.items():
-                sel = " selected" if cat_filter == c_key else ""
-                cat_options.append(f'<option value="{c_key}"{sel}>{c_sw}</option>')
-
-            notice_html = ""
-            if msg:
-                notice_html = f"<div style='background:#dcfce7; color:#166534; padding:10px 14px; border-radius:8px; margin-bottom:14px; font-weight:700;'>{str(msg).replace('<', '&lt;')}</div>"
-            elif err:
-                notice_html = f"<div style='background:#fee2e2; color:#991b1b; padding:10px 14px; border-radius:8px; margin-bottom:14px; font-weight:700;'>{str(err).replace('<', '&lt;')}</div>"
-
-            listings_table_html = (
-                "<div style='background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-top:20px;'>"
-                f"{notice_html}"
-                "<div style='display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:16px;'>"
-                "<div style='background:#f8fafc; padding:12px; border-radius:8px; border-left:4px solid #0f172a;'>"
-                "<div style='font-size:11px; color:#64748b; font-weight:700;'>JUMLA YA VYOTE</div>"
-                f"<div style='font-size:20px; font-weight:900;'>{total_all}</div>"
-                "</div>"
-                "<div style='background:#f0fdf4; padding:12px; border-radius:8px; border-left:4px solid #16a34a;'>"
-                "<div style='font-size:11px; color:#166534; font-weight:700;'>APPROVED</div>"
-                f"<div style='font-size:20px; font-weight:900; color:#16a34a;'>{approved_cnt}</div>"
-                "</div>"
-                "<div style='background:#fffbeb; padding:12px; border-radius:8px; border-left:4px solid #d97706;'>"
-                "<div style='font-size:11px; color:#92400e; font-weight:700;'>PENDING / DRAFT</div>"
-                f"<div style='font-size:20px; font-weight:900; color:#d97706;'>{pending_cnt}</div>"
-                "</div>"
-                "</div>"
-                "<div style='display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;'>"
-                f"<h3 style='margin:0; color:#0f172a;'>Orodha ya Bidhaa &amp; Huduma Zako ({len(filtered_products)})</h3>"
-                "<form method='GET' action='/author-dashboard' style='margin:0;'>"
-                "<select name='cat_filter' onchange='this.form.submit()' style='padding:7px 11px; border:1px solid #cbd5e1; border-radius:7px; background:white; font-size:12.5px; font-weight:600;'>"
-                f"{''.join(cat_options)}"
-                "</select>"
-                "</form>"
-                "</div>"
-                "<div style='overflow-x:auto;'>"
-                "<table style='width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;'>"
-                "<thead>"
-                "<tr style='background:#f8fafc; border-bottom:2px solid #e2e8f0;'>"
-                "<th style='padding:10px; white-space:nowrap;'>#</th>"
-                "<th style='padding:10px; white-space:nowrap;'>Jina &amp; Bei</th>"
-                "<th style='padding:10px; white-space:nowrap;'>Categories</th>"
-                "<th style='padding:10px; white-space:nowrap;'>Status</th>"
-                "<th style='padding:10px; white-space:nowrap;'>Buy Link</th>"
-                "<th style='padding:10px; white-space:nowrap;'>View</th>"
-                "</tr>"
-                "</thead>"
-                f"<tbody>{table_rows}</tbody>"
-                "</table>"
-                "</div>"
-                "</div>"
-                "<script>"
-                "function copyAuthorDashLink(url) {"
-                "    navigator.clipboard.writeText(url).then(() => {"
-                "        alert('Link imenakiliwa: ' + url);"
-                "    });"
-                "}"
-                "</script>"
-            )
-
-            reg_no = getattr(author, "author_reg_no", None) or f"GOP-AUTH-2026-{author.id:04d}"
-            kyc_st = str(getattr(author, "kyc_status", "") or "").strip()
-            kyc_badge_color = "#2ecc71" if kyc_st == "Verified" else "#e67e22"
-
-            return templates.TemplateResponse(
-                request=request,
-                name="dashboards/author_dashboard.html",
-                context={
-                    "navbar": get_navbar(request),
-                    "footer": FOOTER,
-                    "author": author,
-                    "products": filtered_products,
-                    "reg_no": reg_no,
-                    "kyc_badge_color": kyc_badge_color,
-                    "pay_html": pay_html,
-                    "price_form": price_form,
-                    "share_link_form": share_link_form,
-                    "listings_table_html": listings_table_html,
-                },
-            )
-    except Exception as exc:
-        err_msg = str(exc).replace("<", "&lt;").replace(">", "&gt;")
-        return HTMLResponse(
-            f"{get_navbar(request)}<div style='max-width:720px; margin:30px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'>"
-            f"<h3>Hitilafu Kwenye Author Dashboard</h3><pre>{err_msg}</pre></div>{FOOTER}",
-            status_code=500,
-        )
 @router.get("/author-dashboard/manage/{product_id}", response_class=HTMLResponse)
 def author_manage_listing_view(request: Request, product_id: int, msg: str = ""):
     get_navbar, FOOTER, _ = _shared_ui()
@@ -526,8 +298,50 @@ def author_manage_listing_view(request: Request, product_id: int, msg: str = "")
             desc_text = f"{short_desc} | {price_label} — {author_name_safe}".replace('"', "&quot;")
         else:
             desc_text = f"Bei: {price_label} — {author_name_safe}".replace('"', "&quot;")
+
+        cat_val = str(getattr(prod, "category", None) or "Book")
+        status_val = str(getattr(prod, "status", None) or "Pending Review")
+        desc_val = str(getattr(prod, "description", None) or "").replace("<", "&lt;").replace(">", "&gt;")
         p_code = str(getattr(prod, "product_code", None) or "").strip()
         customer_view_url = f"/item/{p_code}" if p_code else f"/checkout-product/{prod.id}"
+
+        sub_items_html = ""
+        try:
+            from fastpai import ShopItem
+            sub_items = session.exec(
+                select(ShopItem).where(ShopItem.product_id == prod.id).order_by(ShopItem.id.asc())
+            ).all()
+            if sub_items:
+                sub_rows = ""
+                for s_it in sub_items:
+                    s_name = str(getattr(s_it, "item_name", None) or "").replace("<", "&lt;").replace(">", "&gt;")
+                    s_var = str(getattr(s_it, "variants", None) or "Standard").replace("<", "&lt;").replace(">", "&gt;")
+                    s_unit = str(getattr(s_it, "unit", None) or "Pcs").replace("<", "&lt;").replace(">", "&gt;")
+                    s_price = float(getattr(s_it, "price", None) or 0)
+                    s_stock = int(getattr(s_it, "stock_qty", None) or 0)
+                    sub_rows += (
+                        "<tr style='border-bottom:1px solid #e2e8f0;'>"
+                        f"<td style='padding:8px;'><strong>{s_name}</strong><br><small style='color:#64748b;'>{s_var} ({s_unit})</small></td>"
+                        f"<td style='padding:8px;'><input type='number' form='subForm_{s_it.id}' name='price' value='{s_price:.0f}' min='50' step='50' required style='width:95px; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-weight:700;'></td>"
+                        f"<td style='padding:8px;'><input type='number' form='subForm_{s_it.id}' name='stock_qty' value='{s_stock}' min='0' required style='width:75px; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-weight:700;'></td>"
+                        f"<td style='padding:8px; white-space:nowrap;'>"
+                        f"<form id='subForm_{s_it.id}' method='POST' action='/author/shops/update-item/{s_it.id}' style='margin:0;'>"
+                        f"<button type='submit' style='background:#2563eb; color:white; border:none; padding:6px 11px; border-radius:6px; font-size:12px; font-weight:700; cursor:pointer;'>Hifadhi</button>"
+                        f"</form>"
+                        f"</td>"
+                        "</tr>"
+                    )
+                sub_items_html = (
+                    "<div style='background:#f8fafc; border:1px solid #cbd5e1; padding:16px; border-radius:10px; margin-bottom:24px; overflow-x:auto;'>"
+                    f"<h4 style='margin:0 0 10px; color:#0f172a;'>Hariri Bei &amp; Stock ya Bidhaa / Vifaa ({len(sub_items)})</h4>"
+                    "<table style='width:100%; border-collapse:collapse; text-align:left; font-size:13px;'>"
+                    "<thead><tr style='background:#e2e8f0;'><th style='padding:8px;'>Bidhaa / Kifaa</th><th style='padding:8px;'>Bei (TZS)</th><th style='padding:8px;'>Stock</th><th style='padding:8px;'>Hatua</th></tr></thead>"
+                    f"<tbody>{sub_rows}</tbody>"
+                    "</table>"
+                    "</div>"
+                )
+        except Exception as sub_err:
+            print("Sub-items lookup note:", sub_err)
 
         banner = (
             f"<div style='background:#dcfce7; color:#166534; padding:12px 16px; border-radius:8px; margin-bottom:16px; font-weight:700;'>{str(msg).replace('<', '&lt;')}</div>"
@@ -601,6 +415,7 @@ def author_manage_listing_view(request: Request, product_id: int, msg: str = "")
             "Hifadhi Mabadiliko (Edit)"
             "</button>"
             "</form>"
+            f"{sub_items_html}"
             "<div style='background:#fef2f2; border:1px solid #fecaca; padding:16px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;'>"
             "<div>"
             "<strong style='color:#991b1b; font-size:14px;'>Futa Bidhaa / Huduma Hii Kabisa</strong>"
@@ -619,7 +434,6 @@ def author_manage_listing_view(request: Request, product_id: int, msg: str = "")
             "</html>"
         )
         return HTMLResponse(content=html_out)
-
 
 @router.post("/author-dashboard/edit/{product_id}")
 def author_edit_listing_submit(
