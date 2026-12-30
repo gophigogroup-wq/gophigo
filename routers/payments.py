@@ -476,7 +476,7 @@ async def snippe_payments_webhook(request: Request):
                     session.add(up)
                 purchase.payout_status = f"sent:{out_ref}"
                 purchase.payout_ref = out_ref
-           elif str(out_ref).startswith("LIPA_NAMBA_PENDING:"):
+            elif str(out_ref).startswith("LIPA_NAMBA_PENDING:"):
                 purchase.payout_status = "queued_lipa_namba"
                 purchase.payout_ref = f"LIPA:{payout_account}"
             else:
