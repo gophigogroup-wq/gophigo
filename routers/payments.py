@@ -9,7 +9,7 @@ from database import engine
 from models import Author, Customer, Product, Purchase
 from security import get_signed_cookie
 
-router = APIRouter()
+router = APIRouter() 
 
 SNIPPE_BASE_URL = "https://api.snippe.sh/v1"
 MIN_SNIPPE_PAYOUT = 5000.0
@@ -200,7 +200,9 @@ def pay_product_checkout(
     supporter_tier: str = Form("Standard"),
     custom_vip_amount: str = Form(""),
     promo_code: str = Form(""),
+    payment_plan: str = Form("full"),
 ):
+    plan_clean = (payment_plan or "full").strip().lower()
     customer_email = get_signed_cookie(request, "customer_email")
     if not customer_email:
         return RedirectResponse(url=f"/customer-login?next=/checkout-product/{product_id}", status_code=303)
