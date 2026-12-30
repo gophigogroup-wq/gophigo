@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}{{ author.fullname }}'s Dashboard — Gophigo{% endblock %}
+{% block title %}{{ author.fullname }}'s Dashboard — Gophigo{% endblock %} 
 
 {% block content %}
 <div style="padding: 25px 0; text-align: center;">
@@ -68,18 +68,6 @@
                 <strong>NIDA:</strong> {{ author.nida_number or "Pending" }} |
                 <strong>TIN:</strong> {{ author.tin_number or "Not submitted" }}
             </p>
-            <p style="margin:6px 0;">
-                <strong>KYC Due Diligence Status:</strong>
-                <span style="color:{{ kyc_badge_color }}; font-weight:bold;">
-                    {{ author.kyc_status }}
-                </span>
-            </p>
-        </div>
-
-        <!-- Membership, Price Update & Share Link Controls -->
-        {{ pay_html | safe }}
-        {{ price_form | safe }}
-        {{ share_link_form | safe }}
 
         <!-- All Published Listings by This Creator -->
         {% if products %}
