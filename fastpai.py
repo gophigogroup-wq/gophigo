@@ -2,7 +2,7 @@ import asyncio
 import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO     
-import json      
+import json       
 import os                        
 import random                                    
 from typing import Optional                   
@@ -5867,6 +5867,18 @@ def view_restaurant_page(request: Request, product_id: int):
             <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                     <div>
+        <!-- Standardised CSV Form kwa Menyu ya Mgahawa -->
+<div style="grid-column: 1 / -1; background:#fffbeb; border:1.5px dashed #d97706; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
+    <div>
+        <strong style="font-size:13px; color:#92400e;">📋 Standardised Menu CSV Form:</strong>
+        <div style="font-size:12px; color:#78350f;">Pakua fomu yenye safu za <code>Jina_la_Chakula_Kinywaji, Kundi, Bei_TZS</code>, ijaze, kisha ipande.</div>
+        <a href="/author/restaurants/template.csv" style="display:inline-block; margin-top:6px; background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Menu CSV Template</a>
+    </div>
+    <form action="/author/restaurants/upload-file/{rest.id if 'rest' in locals() else (restaurants[0].id if restaurants else 0)}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
+        <input type="file" name="sheet_file" accept=".csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
+        <button type="submit" style="background:#d97706; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia Menu CSV</button>
+    </form>
+</div>
                         <span style="background:#d35400; color:white; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;">🍽️ RESTAURANT MENU</span>
                         <h1 style="margin:8px 0 4px; font-size:24px;">{rest.title}</h1>
                         <p style="margin:0; color:#7f8c8d; font-size:14px;">📍 {rest.district or ''}, {rest.region or ''}</p>
