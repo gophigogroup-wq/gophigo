@@ -1,4 +1,4 @@
-import asyncio 
+import asyncio  
 import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO     
@@ -4254,6 +4254,113 @@ def author_manage_restaurants(request: Request):
     </body>
     </html>
     """
+@app.get("/author/restaurants/template.csv")
+def download_restaurant_csv_template():
+    csv_content = (
+        "Jina_la_Chakula_Kinywaji,Kundi,Bei_TZS\n"
+        "Pilau Nyama,Main Dish,6500\n"
+        "Mishkaki 3,Nyama & Bites,4500\n"
+        "Maji ya Chupa 1.5L,Drinks,1500\n"
+    )
+    return Response(
+        content=csv_content,
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=Gophigo_Restaurant_Menu_Template.csv"},
+    )
+
+
+@app.post("/author/restaurants/upload-file/{product_id}")
+async def author_upload_restaurant_menu_csv(request: Request, product_id: int, sheet_file: UploadFile = File(...)):
+    import csv
+    import io
+    from urllib.parse import quote
+
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    raw_bytes = await sheet_file.read()
+    text_data = raw_bytes.decode("utf-8-sig", errors="ignore").strip()
+    lines = [ln for ln in text_data.splitlines() if ln.strip()]
+    if lines and lines[0].lower().startswith("sep="):
+        lines = lines[1:]
+    delim = ";" if ("\n".join(lines[:5])).count(";") > ("\n".join(lines[:5])).count(",") else ","
+
+    created = 0
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        rest = session.get(Product, product_id)
+        if not author or not rest or rest.author_id != author.id or rest.category != "Restaurant":
+            return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
+
+        for idx_r, r in enumerate(csv.reader(io.StringIO("\n".join(lines)), delimiter=delim)):
+            if not r or len(r) < 2:
+                continue
+            if idx_r == 0 and any(k in "".join(r).lower() for k in ("chakula", "menu", "name", "bei", "price")):
+                continue
+
+            name_v = str(r[0] or "").strip()
+            tag_v = str(r[1] if len(r) > 2 else "Main Dish").strip() or "Main Dish"
+            price_s = str(r[2] if len(r) > 2 else r[1]).replace(",", "").replace("TZS", "").replace("tzs", "").strip()
+
+            if not name_v or not price_s:
+                continue
+            try:
+                p_val = float(price_s)
+                if p_val <= 0:
+                    continue
+            except ValueError:
+                continue
+
+            session.add(
+                RestaurantMenuItem(
+                    product_id=rest.id,
+                    item_name=name_v,
+                    category_tag=tag_v,
+                    price=p_val,
+                    is_available=True,
+                )
+            )
+            created += 1
+
+        session.commit()
+
+    return RedirectResponse(
+        url=f"/author/restaurants/edit/{product_id}?msg={quote(f'Vipengele {created} vya menyu vimepakiwa!')}",
+        status_code=303,
+    )
+@app.post("/author/restaurants/menu-photo-ajax/{item_id}")
+def author_upload_menu_item_photo_ajax(request: Request, item_id: int, item_photo: UploadFile = File(...)):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        m = session.get(RestaurantMenuItem, item_id)
+        if not author or not m:
+            return JSONResponse({"ok": False, "error": "Not found"}, status_code=404)
+        rest = session.get(Product, m.product_id)
+        if not rest or rest.author_id != author.id:
+            return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=403)
+
+        up = cloudinary.uploader.upload(
+            item_photo.file,
+            folder="gophigo_restaurant_menu",
+            resource_type="image",
+        )
+        secure_url = up.get("secure_url")
+        if secure_url:
+            cur_pics = json.loads(rest.gallery_images or "[]")
+            if secure_url not in cur_pics:
+                cur_pics.append(secure_url)
+                rest.gallery_images = json.dumps(cur_pics)
+                session.add(rest)
+                session.commit()
+            return JSONResponse({"ok": True, "image_url": secure_url})
+
+    return JSONResponse({"ok": False, "error": "Upload failed"}, status_code=500)
+ 
 @app.get("/author/showroom", response_class=HTMLResponse)
 def author_manage_showroom(request: Request, msg: str = "", err: str = ""):
     author_email = get_signed_cookie(request, "author_email")
@@ -4436,7 +4543,6 @@ def author_manage_showroom(request: Request, msg: str = "", err: str = ""):
     {FOOTER}
 </body>
 </html>"""
-
 
 @app.post("/author/showroom/add")
 async def author_add_car(
@@ -4784,6 +4890,147 @@ def admin_reject_car(request: Request, product_id: int):
             session.commit()
             return RedirectResponse(url=f"/admin/showroom?err={quote(f'Gari \"{c.title}\" limekataliwa.')}", status_code=303)
     return RedirectResponse(url="/admin/showroom", status_code=303)
+@app.get("/author/showroom/template.csv")
+def download_showroom_csv_template():
+    csv_content = (
+        "Kichwa,Make,Model,Mwaka,Hali,Gearbox,Mafuta,Km,Mkoa,Wilaya,Bei_TZS\n"
+        "Toyota Harrier 2018,Toyota,Harrier,2018,Foreign Used,Automatic,Petrol,48000,Dar es Salaam,Kigamboni,28500000\n"
+        "Toyota Alphard 2015,Toyota,Alphard,2015,Used,Automatic,Hybrid,62000,Arusha,Arusha City,24000000\n"
+    )
+    return Response(
+        content=csv_content,
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=Gophigo_Showroom_Cars_Template.csv"},
+    )
+
+
+@app.post("/author/showroom/upload-file")
+async def author_upload_showroom_csv(request: Request, sheet_file: UploadFile = File(...)):
+    import csv
+    import io
+    from urllib.parse import quote
+
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    raw_bytes = await sheet_file.read()
+    text_data = raw_bytes.decode("utf-8-sig", errors="ignore").strip()
+    lines = [ln for ln in text_data.splitlines() if ln.strip()]
+    if lines and lines[0].lower().startswith("sep="):
+        lines = lines[1:]
+    delim = ";" if ("\n".join(lines[:5])).count(";") > ("\n".join(lines[:5])).count(",") else ","
+
+    created = 0
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login", status_code=303)
+
+        for idx_r, r in enumerate(csv.reader(io.StringIO("\n".join(lines)), delimiter=delim)):
+            if not r or len(r) < 10:
+                continue
+            if idx_r == 0 and any(k in "".join(r).lower() for k in ("make", "model", "mwaka", "bei", "price", "kichwa")):
+                continue
+
+            title_v = str(r[0] or "").strip()
+            make_v = str(r[1] or "").strip()
+            model_v = str(r[2] or "").strip()
+            yr_s = str(r[3] or "2018").strip()
+            cond_v = str(r[4] or "Used").strip() or "Used"
+            trans_v = str(r[5] or "Automatic").strip() or "Automatic"
+            fuel_v = str(r[6] or "Petrol").strip() or "Petrol"
+            km_s = str(r[7] or "0").replace(",", "").strip()
+            reg_v = str(r[8] or "Dar es Salaam").strip() or "Dar es Salaam"
+            dist_v = str(r[9] or "").strip()
+            price_s = str(r[10] if len(r) > 10 else r[9]).replace(",", "").replace("TZS", "").strip()
+
+            if not title_v or not price_s:
+                continue
+            try:
+                p_val = float(price_s)
+                if p_val <= 0:
+                    continue
+                yr_val = int(float(yr_s or "2018"))
+                km_val = max(0, int(float(km_s or "0")))
+            except ValueError:
+                continue
+
+            car = Product(
+                author_id=author.id,
+                title=title_v,
+                ussd_short_name=title_v[:14],
+                category="Car",
+                price=p_val,
+                cover_image=None,
+                gallery_images="[]",
+                region=reg_v,
+                region_code=reg_v[:3].upper(),
+                district=dist_v,
+                payout_method=author.payout_method or "Lipa Namba - M-Pesa",
+                payout_account=author.payout_account or author.phone_number,
+                payout_account_name=author.payout_account_name or author.fullname,
+                product_code=f"CAR-{uuid.uuid4().hex[:6].upper()}",
+                status="Pending Review",
+            )
+            session.add(car)
+            session.commit()
+            session.refresh(car)
+            session.execute(
+                text(
+                    "UPDATE product SET car_make = :mk, car_model = :md, car_year = :yr, "
+                    "car_condition = :cd, transmission = :tr, fuel_type = :fl, mileage_km = :km WHERE id = :pid"
+                ),
+                {"mk": make_v, "md": model_v, "yr": yr_val, "cd": cond_v, "tr": trans_v, "fl": fuel_v, "km": km_val, "pid": car.id},
+            )
+            session.commit()
+            created += 1
+
+    return RedirectResponse(
+        url=f"/author/showroom?msg={quote(f'Magari {created} yamepakiwa! Sasa piga/pakia picha moja moja kwa kila gari.')}",
+        status_code=303,
+    )
+
+
+@app.post("/author/showroom/photo-ajax/{product_id}")
+def author_upload_showroom_car_photo_ajax(request: Request, product_id: int, car_photo: UploadFile = File(...)):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        car = session.get(Product, product_id)
+        if not author or not car or car.author_id != author.id or car.category != "Car":
+            return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=403)
+
+        up = cloudinary.uploader.upload(car_photo.file, folder="gophigo_showroom", resource_type="image")
+        secure_url = up.get("secure_url")
+        if secure_url:
+            pics = json.loads(car.gallery_images or "[]")
+            if secure_url not in pics:
+                pics.append(secure_url)
+            car.gallery_images = json.dumps(pics)
+            if not car.cover_image:
+                car.cover_image = secure_url
+            session.add(car)
+            session.commit()
+            return JSONResponse({"ok": True, "image_url": secure_url, "count": len(pics)})
+
+    return JSONResponse({"ok": False, "error": "Upload failed"}, status_code=500)
+    async function uploadSinglePhotoAjax(endpoint, fieldName, fileInput, statusEl) {
+    if (!fileInput.files || !fileInput.files.length) return;
+    if (statusEl) statusEl.textContent = "⏳ Inapakia...";
+    const fd = new FormData();
+    fd.append(fieldName, fileInput.files[0]);
+    const res = await fetch(endpoint, { method: "POST", body: fd });
+    const data = await res.json();
+    if (data.ok) {
+        if (statusEl) statusEl.textContent = "✅ Imepanda";
+    } else {
+        if (statusEl) statusEl.textContent = "❌ Imeshindwa";
+    }
+}
 
 @app.get("/author/hardware", response_class=HTMLResponse)
 def author_manage_hardware(request: Request, msg: str = "", err: str = ""):
