@@ -4,7 +4,7 @@ from sqlmodel import SQLModel, Field
 class Author(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True) 
     fullname: str
-    email: str 
+    email: str  
     password: str
     book_title: str
     slug: Optional[str] = Field(default=None, index=True)
@@ -29,6 +29,10 @@ class Author(SQLModel, table=True):
     payout_method: Optional[str] = Field(default="M-Pesa")        # M-Pesa, Mixx by Yas, Airtel Money, CRDB, NMB, NBC
     payout_account: Optional[str] = Field(default=None)           # Namba ya simu au akaunti ya benki
     payout_account_name: Optional[str] = Field(default=None)      # Jina la akaunti / laini
+    account_type: Optional[str] = "individual"          # "individual" au "company"
+    payout_bank_name: Optional[str] = None              # "NMB", "CRDB", "NBC", n.k.
+    brella_number: Optional[str] = None
+    brella_document_url: Optional[str] = None
 
 class Product(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
