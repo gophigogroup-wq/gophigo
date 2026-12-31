@@ -4,7 +4,7 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, select 
-
+ 
 from database import engine
 from models import Author, Customer
 from security import hash_password, set_signed_cookie, verify_and_upgrade_password
@@ -333,7 +333,7 @@ def process_author_register(
         session.add(author)
         session.commit()
 
-    res = RedirectResponse(url="/author-dashboard", status_code=303)
+    res = RedirectResponse(url="/author/menu", status_code=303)
     set_signed_cookie(res, "author_email", clean_email)
     return res
 
