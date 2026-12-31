@@ -2,7 +2,7 @@ import asyncio
 import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO     
-import json       
+import json        
 import os                        
 import random                                    
 from typing import Optional                   
@@ -9038,6 +9038,18 @@ def author_edit_restaurant_page(request: Request, product_id: int):
                     <h2 style="margin:0;">✏️ Hariri Taarifa za Mgahawa: {rest.title}</h2>
                     <a href="/author/restaurants" style="color:#2980b9; font-weight:bold; text-decoration:none; font-size:13px;">← Rudi Nyuma</a>
                 </div>
+              <!-- Standardised CSV Form kwa Menyu ya Mgahawa -->
+<div style="grid-column: 1 / -1; background:#fffbeb; border:1.5px dashed #d97706; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
+    <div>
+        <strong style="font-size:13px; color:#92400e;">📋 Standardised Menu CSV Form:</strong>
+        <div style="font-size:12px; color:#78350f;">Pakua fomu yenye safu za <code>Jina_la_Chakula_Kinywaji, Kundi, Bei_TZS</code>, ijaze, kisha ipande.</div>
+        <a href="/author/restaurants/template.csv" style="display:inline-block; margin-top:6px; background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Menu CSV Template</a>
+    </div>
+    <form action="/author/restaurants/upload-file/{rest.id if 'rest' in locals() else (restaurants[0].id if restaurants else 0)}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
+        <input type="file" name="sheet_file" accept=".csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
+        <button type="submit" style="background:#d97706; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia Menu CSV</button>
+    </form>
+</div>
                 <form action="/author/restaurants/edit/{rest.id}" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px;">
                     <div><label style="font-size:12px; font-weight:bold;">Jina la Mgahawa:</label><input type="text" name="title" value="{rest.title}" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
                     <div><label style="font-size:12px; font-weight:bold;">Mkoa:</label><select name="region" id="editRegSel" onchange="loadEditRestDists()" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px;">{region_opts}</select></div>
