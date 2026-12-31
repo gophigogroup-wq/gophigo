@@ -1,7 +1,7 @@
 import asyncio 
 import base64
 from datetime import date, datetime, timedelta, timezone
-from io import BytesIO    
+from io import BytesIO     
 import json     
 import os                       
 import random                                    
@@ -287,6 +287,10 @@ with engine.begin() as conn:
         "ALTER TABLE product ADD COLUMN IF NOT EXISTS mileage_km INTEGER DEFAULT 0;",
         "ALTER TABLE shopitem ADD COLUMN IF NOT EXISTS unit VARCHAR DEFAULT 'Pcs';",
         "ALTER TABLE purchase ADD COLUMN IF NOT EXISTS product_id INTEGER;",
+        "ALTER TABLE author ADD COLUMN IF NOT EXISTS account_type VARCHAR DEFAULT 'individual';",
+        "ALTER TABLE author ADD COLUMN IF NOT EXISTS payout_bank_name VARCHAR;",
+        "ALTER TABLE author ADD COLUMN IF NOT EXISTS brella_number VARCHAR;",
+        "ALTER TABLE author ADD COLUMN IF NOT EXISTS brella_document_url VARCHAR;",
     ]
     for stmt in alter_statements:
         try:
