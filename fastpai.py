@@ -5075,6 +5075,19 @@ def author_manage_hardware(request: Request, msg: str = "", err: str = ""):
             <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-bottom:24px; border-top:4px solid #0f172a;">
                 <h3 style="margin:0 0 6px; color:#0f172a;">➕ Ongeza Vifaa / Bidhaa za Hardware</h3>
                 <p style="margin:0 0 14px; color:#64748b; font-size:13px;">Mfano: Saruji (Mfuko), Nondo 12mm (Pcs/Mita), Mabati 28G (Pcs), Rangi (Lita), Mabomba PVC.</p>
+
+                <!-- Hardware CSV Bulk Upload (NJE YA add-item form) -->
+                <div style="background:#fffbeb; border:1.5px dashed #d97706; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+                    <div>
+                        <strong style="font-size:13px; color:#92400e;">Pakia Vifaa Vingi kwa CSV:</strong>
+                        <a href="/author/hardware/template.csv" style="display:inline-block; margin-left:8px; background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Hardware CSV</a>
+                    </div>
+                    <form action="/author/hardware/upload-file/{stores[0].id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
+                        <input type="file" name="sheet_file" accept=".csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
+                        <button type="submit" style="background:#d97706; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia CSV ya Vifaa</button>
+                    </form>
+                </div>
+
                 <form action="/author/hardware/add-item" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:10px;">
                     <select name="product_id" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">{store_opts}</select>
                     <input type="text" name="item_name" placeholder="Jina la Kifaa (mfano: Saruji Twiga)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
@@ -5091,25 +5104,6 @@ def author_manage_hardware(request: Request, msg: str = "", err: str = ""):
                     <input type="number" name="price" placeholder="Bei TZS (mfano: 18500)" min="100" step="50" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
                     <input type="number" name="stock_qty" placeholder="Stock (mfano: 100)" value="50" min="1" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
                     <div>
-                    <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-bottom:24px; border-top:4px solid #0f172a;">
-                <h3 style="margin:0 0 6px; color:#0f172a;">➕ Ongeza Vifaa / Bidhaa za Hardware</h3>
-                <p style="margin:0 0 14px; color:#64748b; font-size:13px;">Mfano: Saruji (Mfuko), Nondo 12mm (Pcs/Mita), Mabati 28G (Pcs), Rangi (Lita), Mabomba PVC.</p>
-
-                <!-- Hardware CSV Bulk Upload (NJE YA add-item form) -->
-                <div style="background:#fffbeb; border:1.5px dashed #d97706; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
-                    <div>
-                        <strong style="font-size:13px; color:#92400e;">Pakia Vifaa Vingi kwa CSV:</strong>
-                        <a href="/author/hardware/template.csv" style="display:inline-block; margin-left:8px; background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Hardware CSV</a>
-                    </div>
-                    <form action="/author/hardware/upload-file/{stores[0].id if stores else 0}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
-                        <input type="file" name="sheet_file" accept=".csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
-                        <button type="submit" style="background:#d97706; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia CSV ya Vifaa</button>
-                    </form>
-                </div>
-
-                <form action="/author/hardware/add-item" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:10px;">
-                    <!-- ... inputs zako za awali ... -->
-                    <div>
                         <label style="font-size:11px; color:#64748b; display:block;">Picha ya Kifaa (Hiari):</label>
                         <input type="file" name="item_photo" accept="image/*" style="width:100%; font-size:12px;">
                     </div>
@@ -5118,6 +5112,7 @@ def author_manage_hardware(request: Request, msg: str = "", err: str = ""):
                     </button>
                 </form>
             </div>
+            """
         saved_phone = str(author.payout_account or author.phone_number or "").replace('"', "&quot;")
         saved_name = str(author.payout_account_name or author.fullname or "").replace('"', "&quot;")
 
