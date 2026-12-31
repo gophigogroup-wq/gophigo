@@ -2,7 +2,7 @@ import asyncio
 import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO     
-import json     
+import json      
 import os                       
 import random                                    
 from typing import Optional                   
@@ -5018,19 +5018,6 @@ def author_upload_showroom_car_photo_ajax(request: Request, product_id: int, car
             return JSONResponse({"ok": True, "image_url": secure_url, "count": len(pics)})
 
     return JSONResponse({"ok": False, "error": "Upload failed"}, status_code=500)
-    async function uploadSinglePhotoAjax(endpoint, fieldName, fileInput, statusEl) {
-    if (!fileInput.files || !fileInput.files.length) return;
-    if (statusEl) statusEl.textContent = "⏳ Inapakia...";
-    const fd = new FormData();
-    fd.append(fieldName, fileInput.files[0]);
-    const res = await fetch(endpoint, { method: "POST", body: fd });
-    const data = await res.json();
-    if (data.ok) {
-        if (statusEl) statusEl.textContent = "✅ Imepanda";
-    } else {
-        if (statusEl) statusEl.textContent = "❌ Imeshindwa";
-    }
-}
 
 @app.get("/author/hardware", response_class=HTMLResponse)
 def author_manage_hardware(request: Request, msg: str = "", err: str = ""):
@@ -5105,10 +5092,7 @@ def author_manage_hardware(request: Request, msg: str = "", err: str = ""):
                     <input type="number" name="stock_qty" placeholder="Stock (mfano: 100)" value="50" min="1" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
                     <div>
                         <label style="font-size:11px; color:#64748b; display:block;">Picha ya Kifaa (Hiari):</label>
-                        <input type="file" name="item_photo" accept="image/*" style="width:100%; font-size:12px;">
-                        <input type="file" id="hwfile-{it.id}" accept="image/*" capture="environment" style="display:none;" onchange="uploadHwItemPhoto({it.id}, this)">
-<button type="button" onclick="document.getElementById('hwfile-{it.id}').click()" style="background:#0f172a; color:white; border:none; padding:5px 9px; border-radius:6px; font-weight:700; cursor:pointer; font-size:11.5px;">📷 Picha</button>
-                    </div>
+                        <input type="file" name="item_photo" accept="image/*" style="width:100%; font-size:12px;
                     <!-- Hardware CSV Bulk Upload -->
 <div style="background:#fffbeb; border:1.5px dashed #d97706; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
     <div>
@@ -11401,7 +11385,7 @@ def check_track_payment_status(reference: str):
             "otp_pin": otp_pin if is_paid else "",
         })
 
-    @app.get("/author/hardware/template.csv")
+@app.get("/author/hardware/template.csv")
 def download_hardware_csv_template():
     csv_content = (
         "SKU,Jina_la_Kifaa,Kipimo,Saizi_Rangi,Uzito_Kg,Bei_TZS,Idadi_Stock\n"
