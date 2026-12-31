@@ -4859,7 +4859,20 @@ def author_manage_hardware(request: Request, msg: str = "", err: str = ""):
                     <div>
                         <label style="font-size:11px; color:#64748b; display:block;">Picha ya Kifaa (Hiari):</label>
                         <input type="file" name="item_photo" accept="image/*" style="width:100%; font-size:12px;">
+                        <input type="file" id="hwfile-{it.id}" accept="image/*" capture="environment" style="display:none;" onchange="uploadHwItemPhoto({it.id}, this)">
+<button type="button" onclick="document.getElementById('hwfile-{it.id}').click()" style="background:#0f172a; color:white; border:none; padding:5px 9px; border-radius:6px; font-weight:700; cursor:pointer; font-size:11.5px;">📷 Picha</button>
                     </div>
+                    <!-- Hardware CSV Bulk Upload -->
+<div style="background:#fffbeb; border:1.5px dashed #d97706; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+    <div>
+        <strong style="font-size:13px; color:#92400e;">Pakia Vifaa Vingi kwa CSV:</strong>
+        <a href="/author/hardware/template.csv" style="display:inline-block; margin-left:8px; background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Hardware CSV</a>
+    </div>
+    <form action="/author/hardware/upload-file/{stores[0].id if stores else 0}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
+        <input type="file" name="sheet_file" accept=".csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
+        <button type="submit" style="background:#d97706; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia CSV ya Vifaa</button>
+    </form>
+</div>
                     <button type="submit" style="grid-column:1 / -1; background:#0f172a; color:#facc15; border:none; padding:12px; border-radius:8px; font-weight:800; font-size:14.5px; cursor:pointer;">
                         + Hifadhi Kifaa Kwenye Hardware
                     </button>
@@ -11140,3 +11153,123 @@ def check_track_payment_status(reference: str):
             "status": st_now,
             "otp_pin": otp_pin if is_paid else "",
         })
+
+    @app.get("/author/hardware/template.csv")
+def download_hardware_csv_template():
+    csv_content = (
+        "SKU,Jina_la_Kifaa,Kipimo,Saizi_Rangi,Uzito_Kg,Bei_TZS,Idadi_Stock\n"
+        "HW-001,Saruji Twiga,Mfuko,42.5N,50.0,18500,100\n"
+        "HW-002,Nondo 12mm,Pcs,D12 x 12m,10.5,19500,80\n"
+    )
+    return Response(
+        content=csv_content,
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=Gophigo_Hardware_Template.csv"},
+    )
+
+
+@app.post("/author/hardware/upload-file/{product_id}")
+async def author_upload_hardware_csv(request: Request, product_id: int, sheet_file: UploadFile = File(...)):
+    import csv
+    import io
+    from urllib.parse import quote
+
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    raw_bytes = await sheet_file.read()
+    text_data = raw_bytes.decode("utf-8-sig", errors="ignore").strip()
+    lines = [ln for ln in text_data.splitlines() if ln.strip()]
+    if lines and lines[0].lower().startswith("sep="):
+        lines = lines[1:]
+    delim = ";" if ("\n".join(lines[:5])).count(";") > ("\n".join(lines[:5])).count(",") else ","
+
+    created = 0
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        hw = session.get(Product, product_id)
+        if not author or not hw or hw.author_id != author.id or hw.category != "Hardware":
+            return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
+
+        for idx_r, r in enumerate(csv.reader(io.StringIO("\n".join(lines)), delimiter=delim)):
+            if not r or len(r) < 6:
+                continue
+            if idx_r == 0 and any(k in "".join(r).lower() for k in ("jina", "kifaa", "name", "bei", "price", "sku")):
+                continue
+
+            sku_v = str(r[0] or "").strip() or f"HW-{uuid.uuid4().hex[:5].upper()}"
+            name_v = str(r[1] or "").strip()
+            unit_v = str(r[2] or "Mfuko").strip() or "Mfuko"
+            var_v = str(r[3] or "Standard").strip() or "Standard"
+            wt_s = str(r[4] or "1.0").replace(",", "").strip()
+            price_s = str(r[5] or "").replace(",", "").replace("TZS", "").replace("tzs", "").strip()
+            stock_s = str(r[6] if len(r) > 6 else "20").replace(",", "").strip()
+
+            if not name_v or not price_s:
+                continue
+            try:
+                p_val = float(price_s)
+                if p_val <= 0:
+                    continue
+                wt_val = max(0.1, float(wt_s or "1.0"))
+                stk_val = max(1, int(float(stock_s or "20")))
+            except ValueError:
+                continue
+
+            session.add(
+                ShopItem(
+                    product_id=hw.id,
+                    sku=sku_v,
+                    item_name=name_v,
+                    category_tag="Hardware",
+                    unit=unit_v,
+                    price=p_val,
+                    weight_kg=wt_val,
+                    variants=var_v,
+                    stock_qty=stk_val,
+                    image_url=None,
+                )
+            )
+            created += 1
+
+        session.commit()
+
+    return RedirectResponse(
+        url=f"/author/hardware?msg={quote(f'Vifaa {created} vimepakiwa! Sasa pakia au piga picha moja moja kwa kila kifaa.')}",
+        status_code=303,
+    )
+
+
+@app.post("/author/hardware/item-photo-ajax/{item_id}")
+def author_upload_hardware_item_photo_ajax(request: Request, item_id: int, item_photo: UploadFile = File(...)):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        it = session.get(ShopItem, item_id)
+        if not author or not it:
+            return JSONResponse({"ok": False, "error": "Not found"}, status_code=404)
+        hw = session.get(Product, it.product_id)
+        if not hw or hw.author_id != author.id or hw.category != "Hardware":
+            return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=403)
+
+        up = cloudinary.uploader.upload(
+            item_photo.file,
+            folder="gophigo_hardware_items",
+            transformation=[
+                {"width": 500, "height": 500, "crop": "pad", "background": "white"},
+                {"quality": "auto", "fetch_format": "auto"},
+            ],
+            resource_type="image",
+        )
+        secure_url = up.get("secure_url")
+        if secure_url:
+            it.image_url = secure_url
+            session.add(it)
+            session.commit()
+            return JSONResponse({"ok": True, "image_url": secure_url})
+
+    return JSONResponse({"ok": False, "error": "Upload failed"}, status_code=500)
