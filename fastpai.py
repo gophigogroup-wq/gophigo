@@ -5,7 +5,7 @@ from io import BytesIO
 import json         
 import os                          
 import random                                    
-from typing import Optional                    
+from typing import Optional                     
 import uuid              
 import cloudinary 
 import cloudinary.uploader
@@ -4254,6 +4254,43 @@ def author_manage_restaurants(request: Request):
     </body>
     </html>
     """
+@app.get("/author/restaurants/template.xlsx")
+def download_restaurant_excel_template():
+    xml_content = """<?xml version="1.0"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+ <Worksheet ss:Name="Menyu_Mgahawa">
+  <Table>
+   <Row>
+    <Cell><Data ss:Type="String">Jina_la_Chakula_Kinywaji</Data></Cell>
+    <Cell><Data ss:Type="String">Kundi</Data></Cell>
+    <Cell><Data ss:Type="String">Bei_TZS</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">Pilau Nyama</Data></Cell>
+    <Cell><Data ss:Type="String">Main Dish</Data></Cell>
+    <Cell><Data ss:Type="Number">6500</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">Mishkaki 3</Data></Cell>
+    <Cell><Data ss:Type="String">Nyama &amp; Bites</Data></Cell>
+    <Cell><Data ss:Type="Number">4500</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">Maji ya Chupa 1.5L</Data></Cell>
+    <Cell><Data ss:Type="String">Drinks</Data></Cell>
+    <Cell><Data ss:Type="Number">1500</Data></Cell>
+   </Row>
+  </Table>
+ </Worksheet>
+</Workbook>"""
+    return Response(
+        content=xml_content.strip(),
+        media_type="application/vnd.ms-excel",
+        headers={"Content-Disposition": "attachment; filename=Gophigo_Restaurant_Menu_Form.xls"},
+    )
+    
 @app.get("/author/restaurants/template.csv")
 def download_restaurant_csv_template():
     csv_content = (
@@ -4267,13 +4304,13 @@ def download_restaurant_csv_template():
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=Gophigo_Restaurant_Menu_Template.csv"},
     )
-
-
+    
 @app.post("/author/restaurants/upload-file/{product_id}")
 async def author_upload_restaurant_menu_csv(request: Request, product_id: int, sheet_file: UploadFile = File(...)):
     import csv
     import io
     from urllib.parse import quote
+    import xml.etree.ElementTree as ET
 
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
@@ -4281,10 +4318,34 @@ async def author_upload_restaurant_menu_csv(request: Request, product_id: int, s
 
     raw_bytes = await sheet_file.read()
     text_data = raw_bytes.decode("utf-8-sig", errors="ignore").strip()
-    lines = [ln for ln in text_data.splitlines() if ln.strip()]
-    if lines and lines[0].lower().startswith("sep="):
-        lines = lines[1:]
-    delim = ";" if ("\n".join(lines[:5])).count(";") > ("\n".join(lines[:5])).count(",") else ","
+    rows_to_process = []
+
+    if text_data.startswith("<?xml") or "<Workbook" in text_data[:400]:
+        try:
+            root = ET.fromstring(text_data)
+            ns = {"ss": "urn:schemas-microsoft-com:office:spreadsheet"}
+            for idx_r, row_el in enumerate(root.findall(".//ss:Worksheet/ss:Table/ss:Row", ns)):
+                cells_vals = []
+                for cell_el in row_el.findall("ss:Cell", ns):
+                    data_el = cell_el.find("ss:Data", ns)
+                    cells_vals.append((data_el.text or "").strip() if data_el is not None else "")
+                if not any(cells_vals):
+                    continue
+                if idx_r == 0 and any(k in "".join(cells_vals).lower() for k in ("chakula", "menu", "name", "bei", "price")):
+                    continue
+                rows_to_process.append(cells_vals)
+        except Exception as xml_err:
+            print("Restaurant Excel XML parse error:", xml_err)
+
+    if not rows_to_process:
+        lines = [ln for ln in text_data.splitlines() if ln.strip()]
+        if lines and lines[0].lower().startswith("sep="):
+            lines = lines[1:]
+        delim = ";" if ("\n".join(lines[:5])).count(";") > ("\n".join(lines[:5])).count(",") else ","
+        for idx_r, r in enumerate(csv.reader(io.StringIO("\n".join(lines)), delimiter=delim)):
+            if idx_r == 0 and any(k in "".join(r).lower() for k in ("chakula", "menu", "name", "bei", "price")):
+                continue
+            rows_to_process.append(r)
 
     created = 0
     with Session(engine) as session:
@@ -4293,12 +4354,9 @@ async def author_upload_restaurant_menu_csv(request: Request, product_id: int, s
         if not author or not rest or rest.author_id != author.id or rest.category != "Restaurant":
             return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
 
-        for idx_r, r in enumerate(csv.reader(io.StringIO("\n".join(lines)), delimiter=delim)):
+        for r in rows_to_process:
             if not r or len(r) < 2:
                 continue
-            if idx_r == 0 and any(k in "".join(r).lower() for k in ("chakula", "menu", "name", "bei", "price")):
-                continue
-
             name_v = str(r[0] or "").strip()
             tag_v = str(r[1] if len(r) > 2 else "Main Dish").strip() or "Main Dish"
             price_s = str(r[2] if len(r) > 2 else r[1]).replace(",", "").replace("TZS", "").replace("tzs", "").strip()
@@ -4326,9 +4384,11 @@ async def author_upload_restaurant_menu_csv(request: Request, product_id: int, s
         session.commit()
 
     return RedirectResponse(
-        url=f"/author/restaurants/edit/{product_id}?msg={quote(f'Vipengele {created} vya menyu vimepakiwa!')}",
+        url=f"/author/restaurants/edit/{product_id}?msg={quote(f'Vipengele {created} vya menyu vimepakiwa! Sasa pakia picha moja moja kwa kila chakula/kinywaji.')}",
         status_code=303,
     )
+
+
 @app.post("/author/restaurants/menu-photo-ajax/{item_id}")
 def author_upload_menu_item_photo_ajax(request: Request, item_id: int, item_photo: UploadFile = File(...)):
     author_email = get_signed_cookie(request, "author_email")
@@ -6086,7 +6146,6 @@ def view_restaurant_page(request: Request, product_id: int):
             select(RestaurantMenuItem).where(RestaurantMenuItem.product_id == rest.id, RestaurantMenuItem.is_available == True)
         ).all()
 
-        # Panga menyu kwa makundi (Main Dish, Nyama & Bites, Breakfast, Drinks)
         grouped_menu = {}
         for m in menu_items:
             tag = m.category_tag or "Main Dish"
@@ -6125,18 +6184,6 @@ def view_restaurant_page(request: Request, product_id: int):
             <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                     <div>
-        <!-- Standardised CSV Form kwa Menyu ya Mgahawa -->
-<div style="grid-column: 1 / -1; background:#fffbeb; border:1.5px dashed #d97706; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
-    <div>
-        <strong style="font-size:13px; color:#92400e;">📋 Standardised Menu CSV Form:</strong>
-        <div style="font-size:12px; color:#78350f;">Pakua fomu yenye safu za <code>Jina_la_Chakula_Kinywaji, Kundi, Bei_TZS</code>, ijaze, kisha ipande.</div>
-        <a href="/author/restaurants/template.csv" style="display:inline-block; margin-top:6px; background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Menu CSV Template</a>
-    </div>
-    <form action="/author/restaurants/upload-file/{rest.id if 'rest' in locals() else (restaurants[0].id if restaurants else 0)}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
-        <input type="file" name="sheet_file" accept=".csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
-        <button type="submit" style="background:#d97706; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia Menu CSV</button>
-    </form>
-</div>
                         <span style="background:#d35400; color:white; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:bold;">🍽️ RESTAURANT MENU</span>
                         <h1 style="margin:8px 0 4px; font-size:24px;">{rest.title}</h1>
                         <p style="margin:0; color:#7f8c8d; font-size:14px;">📍 {rest.district or ''}, {rest.region or ''}</p>
@@ -6194,7 +6241,6 @@ def view_restaurant_page(request: Request, product_id: int):
                     {menu_rows or '<p style="padding:15px; color:#7f8c8d;">Hakuna menyu iliyowekwa bado.</p>'}
                 </div>
 
-                <!-- KIKAPU CHA MOJA KWA MOJA (LIVE CART SUMMARY) -->
                 <div style="background:#f0fdf4; border:2px solid #16a34a; padding:16px; border-radius:12px; margin-bottom:18px;">
                     <div style="font-size:12px; font-weight:800; color:#166534; text-transform:uppercase; margin-bottom:6px;">🛒 Kikapu Chako (Muhtasari wa Oda)</div>
                     <div id="cartItemsList" style="font-size:13px; color:#334155; margin-bottom:10px;">Bado hujachagua chakula chochote. Bonyeza <strong>+</strong> hapo juu.</div>
@@ -6313,18 +6359,7 @@ def view_restaurant_page(request: Request, product_id: int):
     </body>
     </html>
     """
-def _calc_transport_fare(dist_km: float, vehicle_type: str = "Bodaboda") -> float:
-    km = max(0.5, float(dist_km or 2.0))
-    v = (vehicle_type or "Bodaboda").strip().lower()
-    if "bajaji" in v:
-        base, per_km = 3000.0, 1200.0
-    elif "daladala" in v or "van" in v or "kirikuu" in v:
-        base, per_km = 5000.0, 1800.0
-    else:
-        base, per_km = 2000.0, 800.0
-    extra_km = max(0.0, km - 2.0)
-    fare = round((base + extra_km * per_km) / 500.0) * 500.0
-    return float(fare)
+
 @app.post("/restaurant/{product_id}/order")
 async def submit_restaurant_order(request: Request, product_id: int):
     form = await request.form()
@@ -9225,7 +9260,6 @@ async def author_add_restaurant(request: Request):
 
     return RedirectResponse(url="/author/restaurants", status_code=303)
 
-
 @app.post("/author/restaurants/delete/{product_id}")
 def author_delete_restaurant(request: Request, product_id: int):
     author_email = get_signed_cookie(request, "author_email")
@@ -9241,9 +9275,8 @@ def author_delete_restaurant(request: Request, product_id: int):
             session.commit()
     return RedirectResponse(url="/author/restaurants", status_code=303)
 
-
 @app.get("/author/restaurants/edit/{product_id}", response_class=HTMLResponse)
-def author_edit_restaurant_page(request: Request, product_id: int):
+def author_edit_restaurant_page(request: Request, product_id: int, msg: str = "", err: str = ""):
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
         return RedirectResponse(url="/login", status_code=303)
@@ -9273,9 +9306,14 @@ def author_edit_restaurant_page(request: Request, product_id: int):
         for m in menu_items:
             existing_menu_rows += f"""
             <tr style="border-bottom:1px solid #eee;">
-                <td style="padding:8px;"><strong>{m.item_name}</strong></td>
-                <td style="padding:8px;">{m.category_tag}</td>
-                <td style="padding:8px;">TZS {m.price:,.0f}</td>
+                <td style="padding:8px;"><strong>{str(m.item_name).replace("<", "&lt;")}</strong></td>
+                <td style="padding:8px;">{str(m.category_tag or 'Main Dish').replace("<", "&lt;")}</td>
+                <td style="padding:8px;">TZS {float(m.price or 0):,.0f}</td>
+                <td style="padding:8px;">
+                    <input type="file" id="menufile-{m.id}" accept="image/*" capture="environment" style="display:none;" onchange="uploadMenuItemPhoto({m.id}, this)">
+                    <button type="button" onclick="document.getElementById('menufile-{m.id}').click()" style="background:#0f172a; color:#facc15; border:none; padding:4px 9px; border-radius:4px; font-size:11px; font-weight:bold; cursor:pointer;">📷 Picha</button>
+                    <span id="menustatus-{m.id}" style="font-size:11px; font-weight:700; color:#16a34a; margin-left:4px;"></span>
+                </td>
                 <td style="padding:8px;">
                     <form action="/author/restaurants/delete-menu-item/{m.id}" method="POST" style="margin:0;">
                         <button type="submit" style="background:#e74c3c; color:white; border:none; padding:4px 9px; border-radius:4px; font-size:11px; cursor:pointer;">✕ Ondoa</button>
@@ -9284,6 +9322,12 @@ def author_edit_restaurant_page(request: Request, product_id: int):
             </tr>
             """
 
+        banner = ""
+        if msg:
+            banner = f'<div style="background:#dcfce7; color:#166534; padding:12px 16px; border-radius:8px; margin-bottom:16px; font-weight:bold;">✅ {str(msg).replace("<", "&lt;")}</div>'
+        elif err:
+            banner = f'<div style="background:#fee2e2; color:#991b1b; padding:12px 16px; border-radius:8px; margin-bottom:16px; font-weight:bold;">⚠️ {str(err).replace("<", "&lt;")}</div>'
+
     return f"""
     <!DOCTYPE html>
     <html>
@@ -9291,25 +9335,15 @@ def author_edit_restaurant_page(request: Request, product_id: int):
     <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
         {get_navbar(request)}
         <div style="max-width:860px; margin:25px auto; padding:0 15px;">
+            {banner}
             <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
-                    <h2 style="margin:0;">✏️ Hariri Taarifa za Mgahawa: {rest.title}</h2>
+                    <h2 style="margin:0;">✏️ Hariri Taarifa za Mgahawa: {str(rest.title).replace("<", "&lt;")}</h2>
                     <a href="/author/restaurants" style="color:#2980b9; font-weight:bold; text-decoration:none; font-size:13px;">← Rudi Nyuma</a>
                 </div>
-              <!-- Standardised CSV Form kwa Menyu ya Mgahawa -->
-<div style="grid-column: 1 / -1; background:#fffbeb; border:1.5px dashed #d97706; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
-    <div>
-        <strong style="font-size:13px; color:#92400e;">📋 Standardised Menu CSV Form:</strong>
-        <div style="font-size:12px; color:#78350f;">Pakua fomu yenye safu za <code>Jina_la_Chakula_Kinywaji, Kundi, Bei_TZS</code>, ijaze, kisha ipande.</div>
-        <a href="/author/restaurants/template.csv" style="display:inline-block; margin-top:6px; background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Menu CSV Template</a>
-    </div>
-    <form action="/author/restaurants/upload-file/{rest.id if 'rest' in locals() else (restaurants[0].id if restaurants else 0)}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
-        <input type="file" name="sheet_file" accept=".csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
-        <button type="submit" style="background:#d97706; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia Menu CSV</button>
-    </form>
-</div>
+
                 <form action="/author/restaurants/edit/{rest.id}" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px;">
-                    <div><label style="font-size:12px; font-weight:bold;">Jina la Mgahawa:</label><input type="text" name="title" value="{rest.title}" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
+                    <div><label style="font-size:12px; font-weight:bold;">Jina la Mgahawa:</label><input type="text" name="title" value="{str(rest.title).replace('"', '&quot;')}" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
                     <div><label style="font-size:12px; font-weight:bold;">Mkoa:</label><select name="region" id="editRegSel" onchange="loadEditRestDists()" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px;">{region_opts}</select></div>
                     <div><label style="font-size:12px; font-weight:bold;">Wilaya:</label><select name="district" id="editDistSel" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px;">{dist_opts}</select></div>
                     <div><label style="font-size:12px; font-weight:bold;">Simu ya Mgahawa:</label><input type="tel" name="contact_phone" value="{c_phone}" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
@@ -9322,10 +9356,27 @@ def author_edit_restaurant_page(request: Request, product_id: int):
             </div>
 
             <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06);">
-                <h3 style="margin-top:0;">🍲 Simamia Menyu ya {rest.title}</h3>
+                <h3 style="margin-top:0;">🍲 Simamia Menyu ya {str(rest.title).replace("<", "&lt;")}</h3>
+
+                <!-- Standardised Excel / CSV Form kwa Menyu (NJE YA fomu nyingine) -->
+                <div style="background:#fffbeb; border:1.5px dashed #d97706; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+                    <div>
+                        <strong style="font-size:13px; color:#92400e;">📋 Pakia Menyu Nyingi kwa Excel / CSV (Bila Picha Kwanza):</strong>
+                        <div style="font-size:12px; color:#78350f;">Pakua fomu, ijaze, pakia hapa, kisha tumia kitufe cha <strong>📷 Picha</strong> kwenye kila chakula/kinywaji.</div>
+                        <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap;">
+                            <a href="/author/restaurants/template.xlsx" style="background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Excel (.xls)</a>
+                            <a href="/author/restaurants/template.csv" style="background:#334155; color:white; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua CSV</a>
+                        </div>
+                    </div>
+                    <form action="/author/restaurants/upload-file/{rest.id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
+                        <input type="file" name="sheet_file" accept=".xls,.csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
+                        <button type="submit" style="background:#d97706; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu ya Menyu</button>
+                    </form>
+                </div>
+
                 <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px; margin-bottom:18px;">
-                    <thead><tr style="background:#f8f9fa;"><th style="padding:8px;">Chakula / Kinywaji</th><th style="padding:8px;">Kundi</th><th style="padding:8px;">Bei</th><th style="padding:8px;">Ondoa</th></tr></thead>
-                    <tbody>{existing_menu_rows or '<tr><td colspan="4" style="padding:12px; color:#7f8c8d;">Hakuna menyu bado.</td></tr>'}</tbody>
+                    <thead><tr style="background:#f8f9fa;"><th style="padding:8px;">Chakula / Kinywaji</th><th style="padding:8px;">Kundi</th><th style="padding:8px;">Bei</th><th style="padding:8px;">Picha</th><th style="padding:8px;">Ondoa</th></tr></thead>
+                    <tbody>{existing_menu_rows or '<tr><td colspan="5" style="padding:12px; color:#7f8c8d;">Hakuna menyu bado.</td></tr>'}</tbody>
                 </table>
 
                 <h4 style="margin:0 0 8px; color:#d35400;">+ Ongeza Vyakula / Vinywaji Vipya Kwenye Menyu</h4>
@@ -9335,16 +9386,6 @@ def author_edit_restaurant_page(request: Request, product_id: int):
                         <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
                             <input type="text" name="item_names" placeholder="Jina la Chakula / Kinywaji" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
                             <select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;"><option value="Main Dish">Chakula Kikuu</option><option value="Nyama & Bites">Nyama &amp; Bites</option><option value="Breakfast">Supu / Breakfast</option><option value="Drinks">Vinywaji</option></select>
-                            <input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                        </div>
-                        <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
-                            <input type="text" name="item_names" placeholder="Jina la Chakula / Kinywaji" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                            <select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;"><option value="Main Dish">Chakula Kikuu</option><option value="Nyama & Bites">Nyama &amp; Bites</option><option value="Breakfast">Supu / Breakfast</option><option value="Drinks">Vinywaji</option></select>
-                            <input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                        </div>
-                        <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
-                            <input type="text" name="item_names" placeholder="Jina la Chakula / Kinywaji" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                            <select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;"><option value="Drinks">Vinywaji</option><option value="Main Dish">Chakula Kikuu</option><option value="Nyama & Bites">Nyama &amp; Bites</option><option value="Breakfast">Supu / Breakfast</option></select>
                             <input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
                         </div>
                     </div>
@@ -9364,12 +9405,33 @@ def author_edit_restaurant_page(request: Request, product_id: int):
                 dSel.appendChild(o);
             }});
         }}
+
+        async function uploadMenuItemPhoto(itemId, input) {{
+            if (!input.files || !input.files.length) return;
+            const st = document.getElementById('menustatus-' + itemId);
+            if (st) st.textContent = '⏳ Inapakia...';
+            const fd = new FormData();
+            fd.append('item_photo', input.files[0]);
+            try {{
+                const res = await fetch('/author/restaurants/menu-photo-ajax/' + itemId, {{
+                    method: 'POST',
+                    body: fd
+                }});
+                const data = await res.json();
+                if (data.ok) {{
+                    if (st) st.textContent = '✅ Imepanda';
+                }} else {{
+                    if (st) st.textContent = '❌ Imeshindwa';
+                }}
+            }} catch (e) {{
+                if (st) st.textContent = '❌ Tatizo la mtandao';
+            }}
+        }}
         </script>
         {FOOTER}
     </body>
     </html>
     """
-
 
 @app.post("/author/restaurants/edit/{product_id}")
 async def author_save_edited_restaurant(request: Request, product_id: int):
