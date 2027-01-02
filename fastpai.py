@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO       
 import json          
-import os                            
+import os                             
 import random                                     
 from typing import Optional                      
 import uuid              
@@ -9317,15 +9317,23 @@ def author_edit_restaurant_page(request: Request, product_id: int, msg: str = ""
 
         existing_menu_rows = ""
         for m in menu_items:
+            m_img = getattr(m, "image_url", None) or getattr(m, "photo_url", None) or ""
+            thumb_html = (
+                f'<img id="menu-thumb-{m.id}" src="{str(m_img).replace(chr(34), "&quot;")}" '
+                f'style="width:38px; height:38px; object-fit:cover; border-radius:6px; vertical-align:middle; margin-right:6px; border:1px solid #cbd5e1;">'
+                if m_img
+                else f'<span id="menu-thumb-{m.id}" style="display:inline-flex; width:38px; height:38px; align-items:center; justify-content:center; border-radius:6px; background:#f1f5f9; color:#64748b; font-size:10px; vertical-align:middle; margin-right:6px;">—</span>'
+            )
             existing_menu_rows += f"""
             <tr style="border-bottom:1px solid #eee;">
                 <td style="padding:8px;"><strong>{str(m.item_name).replace("<", "&lt;")}</strong></td>
                 <td style="padding:8px;">{str(m.category_tag or 'Main Dish').replace("<", "&lt;")}</td>
                 <td style="padding:8px;">TZS {float(m.price or 0):,.0f}</td>
-                <td style="padding:8px;">
+                <td style="padding:8px; white-space:nowrap;">
+                    {thumb_html}
                     <input type="file" id="menufile-{m.id}" accept="image/*" capture="environment" style="display:none;" onchange="uploadMenuItemPhoto({m.id}, this)">
                     <button type="button" onclick="document.getElementById('menufile-{m.id}').click()" style="background:#0f172a; color:#facc15; border:none; padding:4px 9px; border-radius:4px; font-size:11px; font-weight:bold; cursor:pointer;">📷 Picha</button>
-                    <span id="menustatus-{m.id}" style="font-size:11px; font-weight:700; color:#16a34a; margin-left:4px;"></span>
+                    <span id="menustatus-{m.id}" style="font-size:11px; font-weight:700; color:#16a34a; margin-left:4px;">{'✅' if m_img else ''}</span>
                 </td>
                 <td style="padding:8px;">
                     <form action="/author/restaurants/delete-menu-item/{m.id}" method="POST" style="margin:0;">
@@ -9334,7 +9342,6 @@ def author_edit_restaurant_page(request: Request, product_id: int, msg: str = ""
                 </td>
             </tr>
             """
-
         banner = ""
         if msg:
             banner = f'<div style="background:#dcfce7; color:#166534; padding:12px 16px; border-radius:8px; margin-bottom:16px; font-weight:bold;">✅ {str(msg).replace("<", "&lt;")}</div>'
@@ -9439,9 +9446,15 @@ def author_edit_restaurant_page(request: Request, product_id: int, msg: str = ""
                 }});
                 const data = await res.json();
                 if (data.ok) {{
+                    if (data.image_url) {{
+                        const th = document.getElementById('menu-thumb-' + itemId);
+                        if (th) {{
+                            th.outerHTML = '<img id="menu-thumb-' + itemId + '" src="' + data.image_url + '" style="width:38px; height:38px; object-fit:cover; border-radius:6px; vertical-align:middle; margin-right:6px; border:1px solid #cbd5e1;">';
+                        }}
+                    }}
                     if (st) st.textContent = '✅ Imepanda';
                 }} else {{
-                    if (st) st.textContent = '❌ Imeshindwa';
+                    if (st) st.textContent = '❌ ' + (data.error || 'Imeshindwa');
                 }}
             }} catch (e) {{
                 if (st) st.textContent = '❌ Tatizo la mtandao';
