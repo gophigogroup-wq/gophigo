@@ -6,7 +6,7 @@ import json
 import os                                
 import random                                        
 from typing import Optional                       
-import uuid               
+import uuid                
 import cloudinary 
 import cloudinary.uploader
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
@@ -10237,7 +10237,7 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
             select(ShopItem).where(ShopItem.product_id == shop.id).order_by(ShopItem.id.desc())
         ).all()
 
-        media_cards = ""
+       media_cards = ""
         missing_photos = 0
         for shop_it in items:
             if not shop_it.image_url:
@@ -10261,46 +10261,32 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
             it_stock_val = int(shop_it.stock_qty or 0)
 
             media_cards += f"""
-            <div style="display:flex; gap:5px; justify-content:center; margin-top:6px; flex-wrap:wrap;">
-                    <input type="file" id="file-{it.id}" accept="image/*" capture="environment" style="display:none;" onchange="uploadShopItemPhoto({it.id}, this)">
-                    <button type="button" onclick="document.getElementById('file-{it.id}').click()" style="flex:1; min-width:95px; background:{btn_bg}; color:white; border:none; padding:7px 8px; border-radius:7px; font-weight:bold; cursor:pointer; font-size:12px;">
-                        Picha
-                    </button>
-                    <button type="button" onclick="openShopItemModal({it.id}, '{js_name}', '{js_cat}', '{js_unit}', '{js_var}', {it_price_val}, {it_stock_val})" style="background:#2563eb; color:white; border:none; padding:7px 9px; border-radius:7px; font-weight:bold; cursor:pointer; font-size:12px;">
-                        Edit
-                    </button>
-                    <form action="/author/shops/delete-item/{it.id}" method="POST" onsubmit="return confirm('Futa bidhaa hii kabisa?');" style="margin:0;">
-                        <button type="submit" style="background:#fee2e2; color:#dc2626; border:none; padding:7px 9px; border-radius:7px; font-weight:bold; cursor:pointer; font-size:12px;">&times;</button>
-                    </form>
-                </div>
             <div style="background:white; border:1px solid #cbd5e1; border-radius:10px; padding:12px; text-align:center; display:flex; flex-direction:column; justify-content:space-between;">
                 <div>
-                    <div id="preview-{it.id}" style="width:100%; height:135px; background:#ecfdf5; border:1px dashed #6ee7b7; border-radius:8px; display:flex; align-items:center; justify-content:center; overflow:hidden; margin-bottom:8px; color:#065f46; font-weight:900; font-size:26px;">
+                    <div id="preview-{shop_it.id}" style="width:100%; height:135px; background:#ecfdf5; border:1px dashed #6ee7b7; border-radius:8px; display:flex; align-items:center; justify-content:center; overflow:hidden; margin-bottom:8px; color:#065f46; font-weight:900; font-size:26px;">
                         {preview_inner}
                     </div>
-                    <div style="font-size:11px; color:#64748b; font-weight:700;">{it.category_tag}{sku_badge} • {status_dot}</div>
-                    <strong style="display:block; font-size:14px; color:#0f172a; margin:4px 0;">{it.item_name}</strong>
+                    <div style="font-size:11px; color:#64748b; font-weight:700;">{shop_it.category_tag}{sku_badge} • {status_dot}</div>
+                    <strong style="display:block; font-size:14px; color:#0f172a; margin:4px 0;">{shop_it.item_name}</strong>
                     <div style="display:inline-block; background:#f1f5f9; color:#334155; padding:3px 9px; border-radius:12px; font-size:11.5px; font-weight:700; margin-bottom:8px;">
-                        Rangi/Aina: {variant_label} • TZS {it.price:,.0f}
+                        Rangi/Aina: {variant_label} • TZS {shop_it.price:,.0f}
                     </div>
                 </div>
-                <div style="display:flex; gap:6px; justify-content:center; margin-top:6px;">
-                    <input type="file" id="file-{it.id}" accept="image/*" capture="environment" style="display:none;" onchange="uploadShopItemPhoto({it.id}, this)">
-                    <button type="button" onclick="document.getElementById('file-{it.id}').click()" style="flex:1; background:{btn_bg}; color:white; border:none; padding:8px 10px; border-radius:7px; font-weight:bold; cursor:pointer; font-size:12.5px;">
-                        📷 {"Badili Picha" if it.image_url else "Pakia Picha"}
+                <div style="display:flex; gap:5px; justify-content:center; margin-top:6px; flex-wrap:wrap;">
+                    <input type="file" id="file-{shop_it.id}" accept="image/*" capture="environment" style="display:none;" onchange="uploadShopItemPhoto({shop_it.id}, this)">
+                    <button type="button" onclick="document.getElementById('file-{shop_it.id}').click()" style="flex:1; min-width:95px; background:{btn_bg}; color:white; border:none; padding:7px 8px; border-radius:7px; font-weight:bold; cursor:pointer; font-size:12px;">
+                        {"Badili Picha" if shop_it.image_url else "Pakia Picha"}
                     </button>
-                    <form action="/author/shops/delete-item/{it.id}" method="POST" onsubmit="return confirm('Futa bidhaa hii?');" style="margin:0;">
-                        <button type="submit" style="background:#fee2e2; color:#dc2626; border:none; padding:8px 10px; border-radius:7px; font-weight:bold; cursor:pointer; font-size:12px;">✕</button>
+                    <button type="button" onclick="openShopItemModal({shop_it.id}, '{js_name}', '{js_cat}', '{js_unit}', '{js_var}', {it_price_val}, {it_stock_val})" style="background:#2563eb; color:white; border:none; padding:7px 9px; border-radius:7px; font-weight:bold; cursor:pointer; font-size:12px;">
+                        Edit
+                    </button>
+                    <form action="/author/shops/delete-item/{shop_it.id}" method="POST" onsubmit="return confirm('Futa bidhaa hii kabisa?');" style="margin:0;">
+                        <button type="submit" style="background:#fee2e2; color:#dc2626; border:none; padding:7px 9px; border-radius:7px; font-weight:bold; cursor:pointer; font-size:12px;">&times;</button>
                     </form>
                 </div>
             </div>
             """
-        js_name = str(it.item_name or "").replace("\\", "\\\\").replace("'", "\\'").replace('"', "&quot;")
-        js_cat = str(it.category_tag or "General").replace("\\", "\\\\").replace("'", "\\'").replace('"', "&quot;")
-        js_unit = str(it.unit or "Pcs").replace("\\", "\\\\").replace("'", "\\'").replace('"', "&quot;")
-        js_var = str(it.variants or "Standard").replace("\\", "\\\\").replace("'", "\\'").replace('"', "&quot;")
-        it_price_val = float(it.price or 0)
-        it_stock_val = int(it.stock_qty or 0)
+
         shop_status = getattr(shop, "status", None) or "Draft"
         status_color = "#16a34a" if str(shop_status).lower() == "approved" else ("#d97706" if "pending" in str(shop_status).lower() else "#334155")
 
@@ -10312,10 +10298,11 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
 
     return f"""
     <!DOCTYPE html>
-    <html>
+    <html translate="no">
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <meta name="google" content="notranslate">
         <title>Bidhaa &amp; Picha: {shop.title} — Gophigo</title>
     </head>
     <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
@@ -10334,24 +10321,24 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
                 </div>
                 <form action="/author/shops/submit/{shop.id}" method="POST" style="margin:0;">
                     <button type="submit" style="background:#16a34a; color:white; border:none; padding:11px 18px; border-radius:8px; font-weight:700; cursor:pointer; font-size:13.5px;">
-                        🚀 Submit to Admin
+                        Submit to Admin
                     </button>
                 </form>
             </div>
 
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
                 <div>
-                    <h2 style="margin:0;">📦 {shop.title} — Usimamizi wa Bidhaa</h2>
+                    <h2 style="margin:0;">{shop.title} — Usimamizi wa Bidhaa</h2>
                     <small style="color:#64748b;">Jumla ya Bidhaa/Rangi: <strong>{len(items)}</strong> • Zinazosubiri Picha: <strong style="color:#dc2626;">{missing_photos}</strong></small>
                 </div>
                 <div style="display:flex; gap:10px;">
-                    <a href="/shop/{shop.id}" target="_blank" style="background:#16a34a; color:white; padding:8px 14px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:bold;">👁️ Angalia Duka</a>
-                    <a href="/author/shops" style="background:#e2e8f0; color:#0f172a; padding:8px 14px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:bold;">← Rudi Kwenye Maduka</a>
+                    <a href="/shop/{shop.id}" target="_blank" style="background:#16a34a; color:white; padding:8px 14px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:bold;">Angalia Duka</a>
+                    <a href="/author/shops" style="background:#e2e8f0; color:#0f172a; padding:8px 14px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:bold;">&larr; Rudi Kwenye Maduka</a>
                 </div>
             </div>
 
             <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:24px; border-top:4px solid #16a34a;">
-                <h3 style="margin:0 0 6px; color:#14532d;">📋 Hatua ya 1: Jaza Bidhaa Zako (Bila Picha Kwanza)</h3>
+                <h3 style="margin:0 0 6px; color:#14532d;">Hatua ya 1: Jaza Bidhaa Zako (Bila Picha Kwanza)</h3>
                 <p style="font-size:13px; color:#475569; margin:0 0 14px;">
                     Jaza jedwali hapa chini moja kwa moja (tenganisha rangi kwa koma kama <strong>Nyekundu, Nyeusi</strong>) <strong>AU</strong> pakua fomu yetu, ijaze kwenye Excel kisha ipande hapa:
                 </p>
@@ -10359,14 +10346,14 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
                 <div style="background:#f0fdf4; border:1.5px dashed #16a34a; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
                     <div>
                         <strong style="font-size:13px; color:#14532d;">Una bidhaa nyingi?</strong>
-                        <a href="/author/shops/template.xlsx" style="display:inline-block; margin-left:8px; background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:bold; font-size:12.5px;">⬇️ Pakua Fomu ya Excel (.xls)</a>
+                        <a href="/author/shops/template.xlsx" style="display:inline-block; margin-left:8px; background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:bold; font-size:12.5px;">Pakua Fomu ya Excel (.xls)</a>
                     </div>
-                        <form action="/author/shops/upload-file/{shop.id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
+                    <form action="/author/shops/upload-file/{shop.id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
                         <input type="file" name="sheet_file" accept=".xls,.csv" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
-                        <button type="submit" style="background:#16a34a; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:bold; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu Iliyojazwa</button>
-                        </form>
-                 </div>
-                    
+                        <button type="submit" style="background:#16a34a; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:bold; cursor:pointer; font-size:12.5px;">Pakia Fomu Iliyojazwa</button>
+                    </form>
+                </div>
+
                 <div style="overflow-x:auto;">
                     <table id="standardProductGrid" style="width:100%; border-collapse:collapse; min-width:740px;">
                         <thead>
@@ -10408,19 +10395,65 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
                         + Ongeza Mstari Mwingine
                     </button>
                     <button type="button" onclick="submitStandardGrid()" style="background:#16a34a; color:white; border:none; padding:10px 20px; border-radius:8px; font-weight:bold; cursor:pointer; font-size:13.5px;">
-                        💾 Hifadhi &amp; Endelea Kupakia Picha ➔
+                        Hifadhi &amp; Endelea Kupakia Picha &rarr;
                     </button>
                 </div>
             </div>
 
             <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,0.06); border-top:4px solid #2563eb;">
-                <h3 style="margin:0 0 6px; color:#1e3a8a;">📷 Hatua ya 2: Pakia Picha kwa Kila Bidhaa na Rangi</h3>
+                <h3 style="margin:0 0 6px; color:#1e3a8a;">Hatua ya 2: Pakia Picha kwa Kila Bidhaa na Rangi</h3>
                 <p style="font-size:13px; color:#475569; margin:0 0 16px;">
-                    Bonyeza kitufe cha kamera mbele ya kila bidhaa/rangi kupiga picha au kuchagua kutoka kwenye simu/kompyuta yako — picha inajihifadhi papo hapo:
+                    Bonyeza kitufe cha picha mbele ya kila bidhaa/rangi kupiga picha au kuchagua kutoka kwenye simu/kompyuta yako — picha inajihifadhi papo hapo:
                 </p>
                 <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:14px;">
                     {media_cards or '<p style="grid-column:1/-1; text-align:center; color:#64748b; padding:20px;">Jaza angalau bidhaa moja kwenye Hatua ya 1 hapo juu, kisha kadi za kupakia picha zitatokea hapa.</p>'}
                 </div>
+            </div>
+        </div>
+
+        <div id="shopItemModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:9999; align-items:center; justify-content:center; padding:15px;">
+            <div style="background:white; max-width:440px; width:100%; border-radius:12px; padding:22px; box-shadow:0 12px 30px rgba(0,0,0,0.22);">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                    <h3 style="margin:0; font-size:17px; color:#0f172a;">Hariri au Futa Bidhaa</h3>
+                    <button type="button" onclick="closeShopItemModal()" style="background:none; border:none; font-size:20px; cursor:pointer; color:#64748b;">&times;</button>
+                </div>
+
+                <form id="editShopItemForm" method="POST" style="display:grid; gap:9px; margin-bottom:14px;">
+                    <div>
+                        <label style="font-size:12px; font-weight:bold;">Jina la Bidhaa:</label>
+                        <input type="text" id="shopModName" name="item_name" required style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
+                    </div>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                        <div>
+                            <label style="font-size:12px; font-weight:bold;">Kundi:</label>
+                            <input type="text" id="shopModCat" name="category_tag" style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
+                        </div>
+                        <div>
+                            <label style="font-size:12px; font-weight:bold;">Kipimo:</label>
+                            <input type="text" id="shopModUnit" name="unit" style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
+                        </div>
+                    </div>
+                    <div>
+                        <label style="font-size:12px; font-weight:bold;">Rangi / Aina:</label>
+                        <input type="text" id="shopModVar" name="variants" style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
+                    </div>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                        <div>
+                            <label style="font-size:12px; font-weight:bold;">Bei (TZS):</label>
+                            <input type="number" id="shopModPrice" name="price" min="100" step="any" required style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
+                        </div>
+                        <div>
+                            <label style="font-size:12px; font-weight:bold;">Stock:</label>
+                            <input type="number" id="shopModStock" name="stock_qty" min="0" required style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
+                        </div>
+                    </div>
+                    <button type="submit" style="background:#16a34a; color:white; border:none; padding:10px 14px; border-radius:7px; font-weight:bold; cursor:pointer;">Hifadhi Mabadiliko</button>
+                </form>
+
+                <form id="deleteShopItemForm" method="POST" style="margin:0; border-top:1px solid #e2e8f0; padding-top:12px; display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                    <span style="font-size:12px; color:#64748b;">Au ondoa kabisa kwenye duka:</span>
+                    <button type="submit" style="background:#dc2626; color:white; border:none; padding:9px 14px; border-radius:7px; font-weight:bold; cursor:pointer;">Futa Kabisa</button>
+                </form>
             </div>
         </div>
 
@@ -10495,7 +10528,7 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
                         ctx.fillRect(0, 0, w, h);
                         ctx.drawImage(img, 0, 0, w, h);
                         canvas.toBlob((blob) => {{
-                           resolve(blob ? new File([blob], file.name.replace(/[.][^.]+$/, ".jpg"), {{type: "image/jpeg"}}) : file);
+                            resolve(blob ? new File([blob], file.name.replace(/[.][^.]+$/, ".jpg"), {{type: "image/jpeg"}}) : file);
                         }}, "image/jpeg", 0.82);
                     }};
                     img.onerror = () => resolve(file);
@@ -10509,7 +10542,7 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
         async function uploadShopItemPhoto(itemId, input) {{
             if (!input.files || !input.files.length) return;
             const box = document.getElementById("preview-" + itemId);
-            box.innerHTML = "<span style='font-size:13px; color:#16a34a;'>⏳ Inapakia picha...</span>";
+            box.innerHTML = "<span style='font-size:13px; color:#16a34a;'>Inapakia picha...</span>";
 
             const smallFile = await compressImageFile(input.files[0]);
             const fd = new FormData();
@@ -10526,54 +10559,7 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
                 box.innerHTML = "<span style='font-size:12px; color:#dc2626;'>Imeshindwa, jaribu tena</span>";
             }}
         }}
-        </script>
-        <div id="shopItemModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:9999; align-items:center; justify-content:center; padding:15px;">
-            <div style="background:white; max-width:440px; width:100%; border-radius:12px; padding:22px; box-shadow:0 12px 30px rgba(0,0,0,0.22);">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-                    <h3 style="margin:0; font-size:17px; color:#0f172a;">Hariri au Futa Bidhaa</h3>
-                    <button type="button" onclick="closeShopItemModal()" style="background:none; border:none; font-size:20px; cursor:pointer; color:#64748b;">&times;</button>
-                </div>
 
-                <form id="editShopItemForm" method="POST" style="display:grid; gap:9px; margin-bottom:14px;">
-                    <div>
-                        <label style="font-size:12px; font-weight:bold;">Jina la Bidhaa:</label>
-                        <input type="text" id="shopModName" name="item_name" required style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
-                    </div>
-                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-                        <div>
-                            <label style="font-size:12px; font-weight:bold;">Kundi:</label>
-                            <input type="text" id="shopModCat" name="category_tag" style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
-                        </div>
-                        <div>
-                            <label style="font-size:12px; font-weight:bold;">Kipimo:</label>
-                            <input type="text" id="shopModUnit" name="unit" style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
-                        </div>
-                    </div>
-                    <div>
-                        <label style="font-size:12px; font-weight:bold;">Rangi / Aina:</label>
-                        <input type="text" id="shopModVar" name="variants" style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
-                    </div>
-                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-                        <div>
-                            <label style="font-size:12px; font-weight:bold;">Bei (TZS):</label>
-                            <input type="number" id="shopModPrice" name="price" min="100" step="any" required style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
-                        </div>
-                        <div>
-                            <label style="font-size:12px; font-weight:bold;">Stock:</label>
-                            <input type="number" id="shopModStock" name="stock_qty" min="0" required style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
-                        </div>
-                    </div>
-                    <button type="submit" style="background:#16a34a; color:white; border:none; padding:10px 14px; border-radius:7px; font-weight:bold; cursor:pointer;">Hifadhi Mabadiliko</button>
-                </form>
-
-                <form id="deleteShopItemForm" method="POST" style="margin:0; border-top:1px solid #e2e8f0; padding-top:12px; display:flex; justify-content:space-between; align-items:center; gap:10px;">
-                    <span style="font-size:12px; color:#64748b;">Au ondoa kabisa kwenye duka:</span>
-                    <button type="submit" style="background:#dc2626; color:white; border:none; padding:9px 14px; border-radius:7px; font-weight:bold; cursor:pointer;">Futa Kabisa</button>
-                </form>
-            </div>
-        </div>
-
-        <script>
         function openShopItemModal(itemId, nameVal, catVal, unitVal, varVal, priceVal, stockVal) {{
             document.getElementById('shopModName').value = nameVal || '';
             document.getElementById('shopModCat').value = catVal || 'General';
@@ -10594,7 +10580,6 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
     </body>
     </html>
     """
-
 @app.get("/author/shops/edit/{product_id}", response_class=HTMLResponse)
 def author_edit_shop_page(request: Request, product_id: int, msg: str = "", err: str = ""):
     nav_html = get_navbar(request) if "get_navbar" in globals() and callable(get_navbar) else ""
