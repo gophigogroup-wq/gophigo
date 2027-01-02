@@ -1,7 +1,7 @@
 import asyncio  
 import base64
 from datetime import date, datetime, timedelta, timezone
-from io import BytesIO        
+from io import BytesIO         
 import json          
 import os                              
 import random                                     
@@ -6068,7 +6068,7 @@ def view_restaurant_page(request: Request, product_id: int):
                 m_pic = getattr(m, "image_url", None) or ""
                 food_img_html = (
                     f'<img src="{str(m_pic).replace(chr(34), "&quot;")}" alt="{str(m.item_name).replace(chr(34), "&quot;")}" '
-                    f'style="width:54px; height:54px; object-fit:cover; border-radius:8px; border:1px solid #e2e8f0; flex-shrink:0;">'
+                    f'style="width:56px; height:56px; object-fit:cover; border-radius:8px; border:1px solid #e2e8f0; flex-shrink:0;">'
                     if m_pic
                     else ""
                 )
@@ -6279,6 +6279,47 @@ def view_restaurant_page(request: Request, product_id: int):
     </body>
     </html>
     """
+@app.post("/author/restaurants/update-menu-item/{item_id}")
+async def author_update_menu_item(request: Request, item_id: int):
+    from urllib.parse import quote
+
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    form = await request.form()
+    new_name = str(form.get("item_name") or "").strip()
+    new_tag = str(form.get("category_tag") or "Main Dish").strip()
+    raw_price = str(form.get("price") or "0").strip()
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        menu_item = session.get(RestaurantMenuItem, item_id)
+        if not author or not menu_item:
+            return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
+
+        rest = session.get(Product, menu_item.product_id)
+        if not rest or rest.author_id != author.id or rest.category != "Restaurant":
+            return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
+
+        try:
+            new_price = float(raw_price)
+        except ValueError:
+            new_price = float(menu_item.price or 0)
+
+        if new_name:
+            menu_item.item_name = new_name
+        menu_item.category_tag = new_tag or "Main Dish"
+        if new_price > 0:
+            menu_item.price = new_price
+
+        session.add(menu_item)
+        session.commit()
+
+    return RedirectResponse(
+        url=f"/author/restaurants/edit/{rest.id}?msg={quote('Kipengele cha menyu kimesasishwa.')}",
+        status_code=303,
+    )
 
 @app.post("/restaurant/{product_id}/order")
 async def submit_restaurant_order(request: Request, product_id: int):
@@ -9330,6 +9371,12 @@ def author_edit_restaurant_page(request: Request, product_id: int, msg: str = ""
         existing_menu_rows = ""
         for m in menu_items:
             m_img = getattr(m, "image_url", None) or getattr(m, "photo_url", None) or ""
+            safe_m_name = str(m.item_name or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            safe_m_tag = str(m.category_tag or "Main Dish").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            js_name = str(m.item_name or "").replace("\\", "\\\\").replace("'", "\\'").replace('"', "&quot;")
+            js_tag = str(m.category_tag or "Main Dish").replace("\\", "\\\\").replace("'", "\\'").replace('"', "&quot;")
+            m_price_val = float(m.price or 0)
+
             thumb_html = (
                 f'<img id="menu-thumb-{m.id}" src="{str(m_img).replace(chr(34), "&quot;")}" '
                 f'style="width:38px; height:38px; object-fit:cover; border-radius:6px; vertical-align:middle; margin-right:6px; border:1px solid #cbd5e1;">'
@@ -9338,19 +9385,17 @@ def author_edit_restaurant_page(request: Request, product_id: int, msg: str = ""
             )
             existing_menu_rows += f"""
             <tr style="border-bottom:1px solid #eee;">
-                <td style="padding:8px;"><strong>{str(m.item_name).replace("<", "&lt;")}</strong></td>
-                <td style="padding:8px;">{str(m.category_tag or 'Main Dish').replace("<", "&lt;")}</td>
-                <td style="padding:8px;">TZS {float(m.price or 0):,.0f}</td>
+                <td style="padding:8px;"><strong>{safe_m_name}</strong></td>
+                <td style="padding:8px;">{safe_m_tag}</td>
+                <td style="padding:8px;">TZS {m_price_val:,.0f}</td>
                 <td style="padding:8px; white-space:nowrap;">
                     {thumb_html}
                     <input type="file" id="menufile-{m.id}" accept="image/*" capture="environment" style="display:none;" onchange="uploadMenuItemPhoto({m.id}, this)">
                     <button type="button" onclick="document.getElementById('menufile-{m.id}').click()" style="background:#0f172a; color:#facc15; border:none; padding:4px 9px; border-radius:4px; font-size:11px; font-weight:bold; cursor:pointer;">📷 Picha</button>
                     <span id="menustatus-{m.id}" style="font-size:11px; font-weight:700; color:#16a34a; margin-left:4px;">{'✅' if m_img else ''}</span>
                 </td>
-                <td style="padding:8px;">
-                    <form action="/author/restaurants/delete-menu-item/{m.id}" method="POST" style="margin:0;">
-                        <button type="submit" style="background:#e74c3c; color:white; border:none; padding:4px 9px; border-radius:4px; font-size:11px; cursor:pointer;">✕ Ondoa</button>
-                    </form>
+                <td style="padding:8px; white-space:nowrap;">
+                    <button type="button" onclick="openMenuItemModal({m.id}, '{js_name}', '{js_tag}', {m_price_val})" style="background:#2563eb; color:white; border:none; padding:4px 10px; border-radius:4px; font-size:11px; font-weight:bold; cursor:pointer;">✏️ Edit</button>
                 </td>
             </tr>
             """
@@ -9472,8 +9517,140 @@ def author_edit_restaurant_page(request: Request, product_id: int, msg: str = ""
                 if (st) st.textContent = '❌ Tatizo la mtandao';
             }}
         }}
+
+        function openMenuItemModal(itemId, itemName, categoryTag, priceVal) {{
+            document.getElementById('modalMenuName').value = itemName || '';
+            const tagSel = document.getElementById('modalMenuTag');
+            let found = false;
+            for (let i = 0; i < tagSel.options.length; i++) {{
+                if (tagSel.options[i].value === categoryTag) {{
+                    tagSel.selectedIndex = i;
+                    found = true;
+                    break;
+                }}
+            }}
+            if (!found && categoryTag) {{
+                const opt = document.createElement('option');
+                opt.value = categoryTag;
+                opt.textContent = categoryTag;
+                tagSel.appendChild(opt);
+                tagSel.value = categoryTag;
+            }}
+            document.getElementById('modalMenuPrice').value = priceVal || 0;
+            document.getElementById('editMenuItemForm').action = '/author/restaurants/update-menu-item/' + itemId;
+            document.getElementById('deleteMenuItemForm').action = '/author/restaurants/delete-menu-item/' + itemId;
+            document.getElementById('menuActionModal').style.display = 'flex';
+        }}
+
+        function closeMenuItemModal() {{
+            document.getElementById('menuActionModal').style.display = 'none';
+        }}
         </script>
+
+        <!-- Modal ya Fursa Mbili: Hariri au Futa Kabisa Kipengele cha Menyu -->
+        <div id="menuActionModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:9999; align-items:center; justify-content:center; padding:15px;">
+            <div style="background:white; max-width:430px; width:100%; border-radius:12px; padding:22px; box-shadow:0 12px 30px rgba(0,0,0,0.22);">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                    <h3 style="margin:0; font-size:17px; color:#0f172a;">✏️ Hariri au Futa Menyu</h3>
+                    <button type="button" onclick="closeMenuItemModal()" style="background:none; border:none; font-size:20px; cursor:pointer; color:#64748b;">✕</button>
+                </div>
+
+                <form id="editMenuItemForm" method="POST" style="display:grid; gap:10px; margin-bottom:14px;">
+                    <div>
+                        <label style="font-size:12px; font-weight:bold;">Jina la Chakula / Kinywaji:</label>
+                        <input type="text" id="modalMenuName" name="item_name" required style="width:100%; padding:9px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
+                    </div>
+                    <div>
+                        <label style="font-size:12px; font-weight:bold;">Kundi:</label>
+                        <select id="modalMenuTag" name="category_tag" style="width:100%; padding:9px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
+                            <option value="Main Dish">Main Dish</option>
+                            <option value="Nyama & Bites">Nyama &amp; Bites</option>
+                            <option value="Breakfast">Breakfast</option>
+                            <option value="Drinks">Drinks</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="font-size:12px; font-weight:bold;">Bei (TZS):</label>
+                        <input type="number" id="modalMenuPrice" name="price" min="100" step="any" required style="width:100%; padding:9px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
+                    </div>
+                    <button type="submit" style="background:#16a34a; color:white; border:none; padding:10px 14px; border-radius:7px; font-weight:bold; cursor:pointer;">💾 Hifadhi Mabadiliko</button>
+                </form>
+
+                <form id="deleteMenuItemForm" method="POST" style="margin:0; border-top:1px solid #e2e8f0; padding-top:12px; display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                    <span style="font-size:12px; color:#64748b;">Au ondoa kabisa kwenye menyu:</span>
+                    <button type="submit" style="background:#dc2626; color:white; border:none; padding:9px 14px; border-radius:7px; font-weight:bold; cursor:pointer;">🗑️ Futa Kabisa</button>
+                </form>
+            </div>
+        </div>
         {FOOTER}
+    </body>
+    </html>
+    """
+    <!-- Modal ya Fursa Mbili: Hariri au Futa Kabisa Kipengele cha Menyu -->
+        <div id="menuActionModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:9999; align-items:center; justify-content:center; padding:15px;">
+            <div style="background:white; max-width:430px; width:100%; border-radius:12px; padding:22px; box-shadow:0 12px 30px rgba(0,0,0,0.22);">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                    <h3 style="margin:0; font-size:17px; color:#0f172a;">✏️ Hariri au Futa Menyu</h3>
+                    <button type="button" onclick="closeMenuItemModal()" style="background:none; border:none; font-size:20px; cursor:pointer; color:#64748b;">✕</button>
+                </div>
+
+                <form id="editMenuItemForm" method="POST" style="display:grid; gap:10px; margin-bottom:14px;">
+                    <div>
+                        <label style="font-size:12px; font-weight:bold;">Jina la Chakula / Kinywaji:</label>
+                        <input type="text" id="modalMenuName" name="item_name" required style="width:100%; padding:9px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
+                    </div>
+                    <div>
+                        <label style="font-size:12px; font-weight:bold;">Kundi:</label>
+                        <select id="modalMenuTag" name="category_tag" style="width:100%; padding:9px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
+                            <option value="Main Dish">Main Dish</option>
+                            <option value="Nyama & Bites">Nyama &amp; Bites</option>
+                            <option value="Breakfast">Breakfast</option>
+                            <option value="Drinks">Drinks</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="font-size:12px; font-weight:bold;">Bei (TZS):</label>
+                        <input type="number" id="modalMenuPrice" name="price" min="100" step="any" required style="width:100%; padding:9px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
+                    </div>
+                    <button type="submit" style="background:#16a34a; color:white; border:none; padding:10px 14px; border-radius:7px; font-weight:bold; cursor:pointer;">💾 Hifadhi Mabadiliko</button>
+                </form>
+
+                <form id="deleteMenuItemForm" method="POST" style="margin:0; border-top:1px solid #e2e8f0; padding-top:12px; display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                    <span style="font-size:12px; color:#64748b;">Au ondoa kabisa kwenye menyu:</span>
+                    <button type="submit" style="background:#dc2626; color:white; border:none; padding:9px 14px; border-radius:7px; font-weight:bold; cursor:pointer;">🗑️ Futa Kabisa</button>
+                </form>
+            </div>
+        </div>
+
+        <script>
+        function openMenuItemModal(itemId, itemName, categoryTag, priceVal) {
+            document.getElementById('modalMenuName').value = itemName || '';
+            const tagSel = document.getElementById('modalMenuTag');
+            let found = false;
+            for (let i = 0; i < tagSel.options.length; i++) {
+                if (tagSel.options[i].value === categoryTag) {
+                    tagSel.selectedIndex = i;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found && categoryTag) {
+                const opt = document.createElement('option');
+                opt.value = categoryTag;
+                opt.textContent = categoryTag;
+                tagSel.appendChild(opt);
+                tagSel.value = categoryTag;
+            }
+            document.getElementById('modalMenuPrice').value = priceVal || 0;
+            document.getElementById('editMenuItemForm').action = '/author/restaurants/update-menu-item/' + itemId;
+            document.getElementById('deleteMenuItemForm').action = '/author/restaurants/delete-menu-item/' + itemId;
+            document.getElementById('menuActionModal').style.display = 'flex';
+        }
+
+        function closeMenuItemModal() {
+            document.getElementById('menuActionModal').style.display = 'none';
+        }
+        </script>
     </body>
     </html>
     """
