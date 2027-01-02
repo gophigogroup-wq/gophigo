@@ -402,6 +402,10 @@ def get_navbar(request: Request) -> str:
 @app.get("/health")
 def healthcheck():
     return {"status": "ok", "service": "gophigo"}
+    
+@app.get("/author-dashboard")
+def author_dashboard_redirect():
+    return RedirectResponse(url="/author/menu", status_code=303)
 
 @app.get("/manifest.json")
 def pwa_manifest():
@@ -4153,57 +4157,6 @@ def download_restaurant_csv_template():
         content=csv_content,
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=Gophigo_Restaurant_Menu_Template.csv"},
-    )    
-@app.get("/author/restaurants/template.xlsx")
-def download_restaurant_excel_template():
-    xml_content = """<?xml version="1.0"?>
-<?mso-application progid="Excel.Sheet"?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
- <Worksheet ss:Name="Menyu_Mgahawa">
-  <Table>
-   <Row>
-    <Cell><Data ss:Type="String">Jina_la_Chakula_Kinywaji</Data></Cell>
-    <Cell><Data ss:Type="String">Kundi</Data></Cell>
-    <Cell><Data ss:Type="String">Bei_TZS</Data></Cell>
-   </Row>
-   <Row>
-    <Cell><Data ss:Type="String">Pilau Nyama</Data></Cell>
-    <Cell><Data ss:Type="String">Main Dish</Data></Cell>
-    <Cell><Data ss:Type="Number">6500</Data></Cell>
-   </Row>
-   <Row>
-    <Cell><Data ss:Type="String">Mishkaki 3</Data></Cell>
-    <Cell><Data ss:Type="String">Nyama &amp; Bites</Data></Cell>
-    <Cell><Data ss:Type="Number">4500</Data></Cell>
-   </Row>
-   <Row>
-    <Cell><Data ss:Type="String">Maji ya Chupa 1.5L</Data></Cell>
-    <Cell><Data ss:Type="String">Drinks</Data></Cell>
-    <Cell><Data ss:Type="Number">1500</Data></Cell>
-   </Row>
-  </Table>
- </Worksheet>
-</Workbook>"""
-    return Response(
-        content=xml_content.strip(),
-        media_type="application/vnd.ms-excel",
-        headers={"Content-Disposition": "attachment; filename=Gophigo_Restaurant_Menu_Form.xls"},
-    )
-
-
-@app.get("/author/restaurants/template.csv")
-def download_restaurant_csv_template():
-    csv_content = (
-        "Jina_la_Chakula_Kinywaji,Kundi,Bei_TZS\n"
-        "Pilau Nyama,Main Dish,6500\n"
-        "Mishkaki 3,Nyama & Bites,4500\n"
-        "Maji ya Chupa 1.5L,Drinks,1500\n"
-    )
-    return Response(
-        content=csv_content,
-        media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=Gophigo_Restaurant_Menu_Template.csv"},
     )
     
 @app.post("/author/restaurants/upload-file/{product_id}")
@@ -4944,117 +4897,6 @@ def download_showroom_excel_template():
         media_type="application/vnd.ms-excel",
         headers={"Content-Disposition": "attachment; filename=Gophigo_Showroom_Custom_Form.xls"},
     )
-
-@app.post("/author/showroom/upload-file")
-async def author_upload_showroom_csv(request: Request, sheet_file: UploadFile = File(...)):
-    import csv
-    import io
-    from urllib.parse import quote
-    import xml.etree.ElementTree as ET
-
-    author_email = get_signed_cookie(request, "author_email")
-    if not author_email:
-        return RedirectResponse(url="/login", status_code=303)
-
-    raw_bytes = await sheet_file.read()
-    text_data = raw_bytes.decode("utf-8-sig", errors="ignore").strip()
-    rows_to_process = []
-
-    if text_data.startswith("<?xml") or "<Workbook" in text_data[:400]:
-        try:
-            root = ET.fromstring(text_data)
-            ns = {"ss": "urn:schemas-microsoft-com:office:spreadsheet"}
-            for idx_r, row_el in enumerate(root.findall(".//ss:Worksheet/ss:Table/ss:Row", ns)):
-                cells_vals = []
-                for cell_el in row_el.findall("ss:Cell", ns):
-                    data_el = cell_el.find("ss:Data", ns)
-                    cells_vals.append((data_el.text or "").strip() if data_el is not None else "")
-                if not any(cells_vals):
-                    continue
-                if idx_r == 0 and any(k in "".join(cells_vals).lower() for k in ("make", "model", "mwaka", "bei", "price", "kichwa")):
-                    continue
-                rows_to_process.append(cells_vals)
-        except Exception as xml_err:
-            print("Showroom Excel XML parse error:", xml_err)
-
-    if not rows_to_process:
-        lines = [ln for ln in text_data.splitlines() if ln.strip()]
-        if lines and lines[0].lower().startswith("sep="):
-            lines = lines[1:]
-        delim = ";" if ("\n".join(lines[:5])).count(";") > ("\n".join(lines[:5])).count(",") else ","
-        for idx_r, r in enumerate(csv.reader(io.StringIO("\n".join(lines)), delimiter=delim)):
-            if idx_r == 0 and any(k in "".join(r).lower() for k in ("make", "model", "mwaka", "bei", "price", "kichwa")):
-                continue
-            rows_to_process.append(r)
-
-    created = 0
-    with Session(engine) as session:
-        author = session.exec(select(Author).where(Author.email == author_email)).first()
-        if not author:
-            return RedirectResponse(url="/login", status_code=303)
-
-        for r in rows_to_process:
-            if not r or len(r) < 10:
-                continue
-
-            title_v = str(r[0] or "").strip()
-            make_v = str(r[1] or "").strip()
-            model_v = str(r[2] or "").strip()
-            yr_s = str(r[3] or "2018").strip()
-            cond_v = str(r[4] or "Used").strip() or "Used"
-            trans_v = str(r[5] or "Automatic").strip() or "Automatic"
-            fuel_v = str(r[6] or "Petrol").strip() or "Petrol"
-            km_s = str(r[7] or "0").replace(",", "").strip()
-            reg_v = str(r[8] or "Dar es Salaam").strip() or "Dar es Salaam"
-            dist_v = str(r[9] or "").strip()
-            price_s = str(r[10] if len(r) > 10 else r[9]).replace(",", "").replace("TZS", "").replace("tzs", "").strip()
-
-            if not title_v or not price_s:
-                continue
-            try:
-                p_val = float(price_s)
-                if p_val <= 0:
-                    continue
-                yr_val = int(float(yr_s or "2018"))
-                km_val = max(0, int(float(km_s or "0")))
-            except ValueError:
-                continue
-
-            car = Product(
-                author_id=author.id,
-                title=title_v,
-                ussd_short_name=title_v[:14],
-                category="Car",
-                price=p_val,
-                cover_image=None,
-                gallery_images="[]",
-                region=reg_v,
-                region_code=reg_v[:3].upper(),
-                district=dist_v,
-                payout_method=author.payout_method or "Lipa Namba - M-Pesa",
-                payout_account=author.payout_account or author.phone_number,
-                payout_account_name=author.payout_account_name or author.fullname,
-                product_code=f"CAR-{uuid.uuid4().hex[:6].upper()}",
-                status="Pending Review",
-            )
-            session.add(car)
-            session.commit()
-            session.refresh(car)
-            session.execute(
-                text(
-                    "UPDATE product SET car_make = :mk, car_model = :md, car_year = :yr, "
-                    "car_condition = :cd, transmission = :tr, fuel_type = :fl, mileage_km = :km WHERE id = :pid"
-                ),
-                {"mk": make_v, "md": model_v, "yr": yr_val, "cd": cond_v, "tr": trans_v, "fl": fuel_v, "km": km_val, "pid": car.id},
-            )
-            session.commit()
-            created += 1
-
-    return RedirectResponse(
-        url=f"/author/showroom?msg={quote(f'Magari {created} yamepakiwa! Sasa piga/pakia picha moja moja kwa kila gari.')}",
-        status_code=303,
-    )
-
 
 @app.post("/author/showroom/upload-file")
 async def author_upload_showroom_csv(request: Request, sheet_file: UploadFile = File(...)):
