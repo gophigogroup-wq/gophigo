@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO          
 import json          
 import os                               
-import random                                      
+import random                                       
 from typing import Optional                       
 import uuid               
 import cloudinary 
@@ -406,6 +406,60 @@ def healthcheck():
 @app.get("/author-dashboard")
 def author_dashboard_redirect():
     return RedirectResponse(url="/author/menu", status_code=303)
+
+@app.get("/author-dashboard", response_class=HTMLResponse)
+def author_dashboard_page(request: Request):
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login?next=/author-dashboard", status_code=303)
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login?next=/author-dashboard", status_code=303)
+
+        products = session.exec(
+            select(Product)
+            .where(Product.author_id == author.id)
+            .order_by(Product.id.desc())
+        ).all()
+
+        rows_html = ""
+        for p in products:
+            p_title = str(getattr(p, "title", None) or "").replace("<", "&lt;").replace(">", "&gt;")
+            p_cat = str(getattr(p, "category", None) or "-").replace("<", "&lt;").replace(">", "&gt;")
+            p_status = str(getattr(p, "status", None) or "-").replace("<", "&lt;").replace(">", "&gt;")
+            p_price = float(getattr(p, "price", 0) or 0)
+            rows_html += (
+                f"<tr style='border-bottom:1px solid #e2e8f0;'>"
+                f"<td style='padding:8px;'><strong>{p_title}</strong></td>"
+                f"<td style='padding:8px;'>{p_cat}</td>"
+                f"<td style='padding:8px;'>TZS {p_price:,.0f}</td>"
+                f"<td style='padding:8px;'>{p_status}</td>"
+                f"</tr>"
+            )
+
+        listings_table_html = (
+            "<table style='width:100%; border-collapse:collapse; font-size:13.5px;'>"
+            "<thead><tr style='background:#f8fafc; text-align:left;'>"
+            "<th style='padding:8px;'>Huduma / Bidhaa</th><th style='padding:8px;'>Aina</th>"
+            "<th style='padding:8px;'>Bei</th><th style='padding:8px;'>Hali</th>"
+            "</tr></thead><tbody>"
+            + (rows_html or "<tr><td colspan='4' style='padding:14px; text-align:center; color:#64748b;'>Hakuna orodha bado.</td></tr>")
+            + "</tbody></table>"
+        )
+
+    return templates.TemplateResponse(
+        request=request,
+        name="dashboards/author_dashboard.html",
+        context={
+            "navbar": get_navbar(request),
+            "footer": FOOTER,
+            "author": author,
+            "products": products,
+            "listings_table_html": listings_table_html,
+        },
+    )
 
 @app.get("/manifest.json")
 def pwa_manifest():
