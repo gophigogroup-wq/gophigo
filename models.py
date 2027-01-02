@@ -5,7 +5,7 @@ class Author(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True) 
     fullname: str
     email: str  
-    password: str
+    password: str 
     book_title: str
     slug: Optional[str] = Field(default=None, index=True)
     book_id: Optional[str] = Field(default=None, index=True, unique=True)
