@@ -6,7 +6,7 @@ import json
 import os                              
 import random                                      
 from typing import Optional                      
-import uuid              
+import uuid               
 import cloudinary 
 import cloudinary.uploader
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
@@ -9591,7 +9591,7 @@ def author_edit_restaurant_page(request: Request, product_id: int, msg: str = ""
             <div style="background:white; max-width:430px; width:100%; border-radius:12px; padding:22px; box-shadow:0 12px 30px rgba(0,0,0,0.22);">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
                     <h3 style="margin:0; font-size:17px; color:#0f172a;">Hariri au Futa Menyu</h3>
-                    <button type="button" onclick="closeMenuItemModal()" style="background:none; border:none; font-size:20px; cursor:pointer; color:#64748b;">✕</button>
+                    <button type="button" onclick="closeMenuItemModal()" style="background:none; border:none; font-size:20px; cursor:pointer; color:#64748b;">&times;</button>
                 </div>
 
                 <form id="editMenuItemForm" method="POST" style="display:grid; gap:10px; margin-bottom:14px;">
