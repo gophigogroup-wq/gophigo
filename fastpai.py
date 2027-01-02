@@ -4360,7 +4360,6 @@ def author_upload_menu_item_photo_ajax(request: Request, item_id: int, item_phot
             return JSONResponse({"ok": True, "image_url": secure_url})
 
     return JSONResponse({"ok": False, "error": "Upload failed"}, status_code=500)
- 
 @app.get("/author/showroom", response_class=HTMLResponse)
 def author_manage_showroom(request: Request, msg: str = "", err: str = ""):
     author_email = get_signed_cookie(request, "author_email")
@@ -4398,7 +4397,10 @@ def author_manage_showroom(request: Request, msg: str = "", err: str = ""):
             <tr style="border-bottom:1px solid #e2e8f0;">
                 <td style="padding:10px;">
                     <strong>{str(c.title).replace("<", "&lt;")}</strong><br>
-                    <small style="color:#64748b;">{make} {model} ({yr}) • {cond} • {trans} • {fuel} • {km:,} km • 📸 {len(pics)}</small>
+                    <small style="color:#64748b;">{make} {model} ({yr}) • {cond} • {trans} • {fuel} • {km:,} km • 📸 <span id="carpiccount-{c.id}">{len(pics)}</span></small><br>
+                    <input type="file" id="carphoto-{c.id}" accept="image/*" capture="environment" style="display:none;" onchange="uploadShowroomPhoto({c.id}, this)">
+                    <button type="button" onclick="document.getElementById('carphoto-{c.id}').click()" style="margin-top:6px; background:#0f172a; color:#facc15; border:none; padding:5px 10px; border-radius:6px; font-weight:700; cursor:pointer; font-size:11.5px;">📷 Pakia Picha</button>
+                    <span id="carphotostatus-{c.id}" style="font-size:11px; color:#16a34a; font-weight:700; margin-left:6px;"></span>
                 </td>
                 <td style="padding:10px;">{c.region or '-'} ({c.district or '-'})</td>
                 <td style="padding:10px; font-weight:800; color:#16a34a;">TZS {float(c.price or 0):,.0f}</td>
@@ -4444,28 +4446,28 @@ def author_manage_showroom(request: Request, msg: str = "", err: str = ""):
             <h2 style="margin:0 0 6px; color:#0f172a;">🚗 Sajili Gari / Showroom Yako</h2>
             <p style="margin:0 0 16px; color:#64748b; font-size:13px;">Weka taarifa kamili za gari, bei, na picha zisizopungua 3 (Nje, Ndani, Injini/Nyuma).</p>
 
+            <!-- Standardised Excel / CSV Form kwa Showroom (NJE YA add form) -->
+            <div style="background:#eff6ff; border:1.5px dashed #2563eb; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px;">
+                <div>
+                    <strong style="font-size:13px; color:#1e3a8a;">📋 Pakia Magari Mengi (Bila Picha Kwanza):</strong>
+                    <div style="font-size:12px; color:#334155;">Pakua fomu, jaza magari yako, pakia hapa, kisha tumia kitufe cha <strong>📷 Pakia Picha</strong> kwenye orodha ya chini.</div>
+                    <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap;">
+                        <a href="/author/showroom/template.xlsx" style="background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Excel (.xls)</a>
+                        <a href="/author/showroom/template.csv" style="background:#334155; color:white; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua CSV</a>
+                    </div>
+                </div>
+                <form action="/author/showroom/upload-file" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
+                    <input type="file" name="sheet_file" accept=".xls,.csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
+                    <button type="submit" style="background:#2563eb; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu ya Magari</button>
+                </form>
+            </div>
+
             <form action="/author/showroom/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:10px;">
-<div style="background:#eff6ff; border:1.5px dashed #2563eb; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px;">
-    <div>
-        <strong style="font-size:13px; color:#1e3a8a;">📋 Pakia Magari Mengi (Bila Picha Kwanza):</strong>
-        <div style="font-size:12px; color:#334155;">Pakua fomu, jaza magari yako, pakia hapa, kisha tumia kitufe cha <strong>📷 Picha</strong> kupakia picha moja moja kwa kila gari.</div>
-        <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap;">
-            <a href="/author/showroom/template.xlsx" style="background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Excel (.xls)</a>
-            <a href="/author/showroom/template.csv" style="background:#334155; color:white; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua CSV</a>
-        </div>
-    </div>
-    <form action="/author/showroom/upload-file" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
-        <input type="file" name="sheet_file" accept=".xls,.csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
-        <button type="submit" style="background:#2563eb; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu ya Magari</button>
-    </form>
-</div>   
                 <input type="text" name="title" placeholder="Kichwa cha Tangazo (mfano: Toyota Harrier 2018)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
                 <input type="text" name="car_make" placeholder="Kampuni / Make (mfano: Toyota)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
                 <input type="text" name="car_model" placeholder="Model (mfano: Harrier / Alphard)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
                 <input type="number" name="car_year" placeholder="Mwaka (mfano: 2018)" min="1985" max="2027" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
-                <input type="file" id="carphoto-{c.id}" accept="image/*" capture="environment" style="display:none;" onchange="uploadShowroomPhoto({c.id}, this)">
-                <button type="button" onclick="document.getElementById('carphoto-{c.id}').click()" style="margin-top:5px; background:#0f172a; color:#facc15; border:none; padding:5px 9px; border-radius:6px; font-weight:700; cursor:pointer; font-size:11.5px;">📷 Picha</button>
-                <span id="carphotostatus-{c.id}" style="font-size:11px; color:#16a34a; font-weight:700; margin-left:4px;"></span>
+
                 <select name="car_condition" style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
                     <option value="Used">Used (Limetumika)</option>
                     <option value="New">New / Brand New (Jipya)</option>
@@ -4555,28 +4557,34 @@ def author_manage_showroom(request: Request, msg: str = "", err: str = ""):
             distSel.appendChild(opt);
         }});
     }}
+
+    async function uploadShowroomPhoto(carId, input) {{
+        if (!input.files || !input.files.length) return;
+        const st = document.getElementById('carphotostatus-' + carId);
+        const cntEl = document.getElementById('carpiccount-' + carId);
+        if (st) st.textContent = '⏳ Inapakia...';
+        const fd = new FormData();
+        fd.append('car_photo', input.files[0]);
+        try {{
+            const res = await fetch('/author/showroom/photo-ajax/' + carId, {{
+                method: 'POST',
+                body: fd
+            }});
+            const data = await res.json();
+            if (data.ok) {{
+                if (st) st.textContent = '✅ Imepanda';
+                if (cntEl && data.count) cntEl.textContent = data.count;
+            }} else {{
+                if (st) st.textContent = '❌ Imeshindwa';
+            }}
+        }} catch (e) {{
+            if (st) st.textContent = '❌ Tatizo la mtandao';
+        }}
+    }}
     </script>
     {FOOTER}
 </body>
 </html>"""
-
-async function uploadShowroomPhoto(carId, input) {{
-    if (!input.files || !input.files.length) return;
-    const st = document.getElementById('carphotostatus-' + carId);
-    if (st) st.textContent = '⏳ Inapakia...';
-    const fd = new FormData();
-    fd.append('car_photo', input.files[0]);
-    const res = await fetch('/author/showroom/photo-ajax/' + carId, {{
-        method: 'POST',
-        body: fd
-    }});
-    const data = await res.json();
-    if (data.ok) {{
-        if (st) st.textContent = '✅ Picha ' + (data.count || '') + ' imepanda';
-    }} else {{
-        if (st) st.textContent = '❌ Imeshindwa';
-    }}
-}}
 
 @app.post("/author/showroom/add")
 async def author_add_car(
