@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO        
 import json          
-import os                             
+import os                              
 import random                                     
 from typing import Optional                      
 import uuid              
@@ -291,6 +291,7 @@ with engine.begin() as conn:
         "ALTER TABLE author ADD COLUMN IF NOT EXISTS payout_bank_name VARCHAR;",
         "ALTER TABLE author ADD COLUMN IF NOT EXISTS brella_number VARCHAR;",
         "ALTER TABLE author ADD COLUMN IF NOT EXISTS brella_document_url VARCHAR;",
+        "ALTER TABLE restaurantmenuitem ADD COLUMN IF NOT EXISTS image_url VARCHAR;",
     ]
     for stmt in alter_statements:
         try:
