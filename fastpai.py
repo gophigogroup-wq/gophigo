@@ -1,7 +1,7 @@
 import asyncio  
 import base64
 from datetime import date, datetime, timedelta, timezone
-from io import BytesIO       
+from io import BytesIO        
 import json          
 import os                             
 import random                                     
@@ -4318,7 +4318,8 @@ async def author_upload_menu_item_photo_ajax(request: Request, item_id: int):
         if not img_url:
             return JSONResponse({"ok": False, "error": "Imeshindwa kupakia Cloudinary"}, status_code=500)
 
-        for attr_name in ("image_url", "photo_url", "cover_image"):
+        menu_item.image_url = img_url
+        for attr_name in ("photo_url", "cover_image"):
             if hasattr(menu_item, attr_name):
                 setattr(menu_item, attr_name, img_url)
 
@@ -6063,11 +6064,21 @@ def view_restaurant_page(request: Request, product_id: int):
         for tag, items_in_tag in grouped_menu.items():
             menu_rows += f'<div style="background:#f8fafc; padding:8px 12px; font-weight:800; font-size:13px; color:#d35400; border-bottom:1px solid #e2e8f0; text-transform:uppercase;">🍽️ {tag}</div>'
             for m in items_in_tag:
+                m_pic = getattr(m, "image_url", None) or ""
+                food_img_html = (
+                    f'<img src="{str(m_pic).replace(chr(34), "&quot;")}" alt="{str(m.item_name).replace(chr(34), "&quot;")}" '
+                    f'style="width:54px; height:54px; object-fit:cover; border-radius:8px; border:1px solid #e2e8f0; flex-shrink:0;">'
+                    if m_pic
+                    else ""
+                )
                 menu_rows += f"""
                 <div style="display:flex; justify-content:space-between; align-items:center; padding:12px; border-bottom:1px solid #eee; gap:10px;">
-                    <div>
-                        <strong style="font-size:15px; color:#2c3e50;">{m.item_name}</strong>
-                        <div style="color:#27ae60; font-weight:bold; font-size:14px;">TZS {m.price:,.0f}</div>
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        {food_img_html}
+                        <div>
+                            <strong style="font-size:15px; color:#2c3e50;">{m.item_name}</strong>
+                            <div style="color:#27ae60; font-weight:bold; font-size:14px;">TZS {m.price:,.0f}</div>
+                        </div>
                     </div>
                     <div style="display:flex; align-items:center; gap:6px;">
                         <button type="button" onclick="stepMenuQty({m.id}, -1)" style="width:32px; height:32px; border-radius:8px; border:1px solid #cbd5e1; background:#f1f5f9; font-weight:900; font-size:16px; cursor:pointer;">−</button>
