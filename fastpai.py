@@ -10061,7 +10061,7 @@ def author_update_shop_item(
         status_code=303,
     )
 
- @app.post("/author/shops/add")
+@app.post("/author/shops/add")
 async def author_add_shop(request: Request):
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
