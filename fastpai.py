@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO         
 import json          
 import os                              
-import random                                     
+import random                                      
 from typing import Optional                      
 import uuid              
 import cloudinary 
@@ -9590,7 +9590,7 @@ def author_edit_restaurant_page(request: Request, product_id: int, msg: str = ""
         <div id="menuActionModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:9999; align-items:center; justify-content:center; padding:15px;">
             <div style="background:white; max-width:430px; width:100%; border-radius:12px; padding:22px; box-shadow:0 12px 30px rgba(0,0,0,0.22);">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-                    <h3 style="margin:0; font-size:17px; color:#0f172a;">✏️ Hariri au Futa Menyu</h3>
+                    <h3 style="margin:0; font-size:17px; color:#0f172a;">Hariri au Futa Menyu</h3>
                     <button type="button" onclick="closeMenuItemModal()" style="background:none; border:none; font-size:20px; cursor:pointer; color:#64748b;">✕</button>
                 </div>
 
