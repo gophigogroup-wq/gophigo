@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO     
 import json        
-import os                        
+import os                         
 import random                                    
 from typing import Optional                   
 import uuid              
@@ -4445,11 +4445,27 @@ def author_manage_showroom(request: Request, msg: str = "", err: str = ""):
             <p style="margin:0 0 16px; color:#64748b; font-size:13px;">Weka taarifa kamili za gari, bei, na picha zisizopungua 3 (Nje, Ndani, Injini/Nyuma).</p>
 
             <form action="/author/showroom/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:10px;">
+<div style="background:#eff6ff; border:1.5px dashed #2563eb; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px;">
+    <div>
+        <strong style="font-size:13px; color:#1e3a8a;">📋 Pakia Magari Mengi (Bila Picha Kwanza):</strong>
+        <div style="font-size:12px; color:#334155;">Pakua fomu, jaza magari yako, pakia hapa, kisha tumia kitufe cha <strong>📷 Picha</strong> kupakia picha moja moja kwa kila gari.</div>
+        <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap;">
+            <a href="/author/showroom/template.xlsx" style="background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Excel (.xls)</a>
+            <a href="/author/showroom/template.csv" style="background:#334155; color:white; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua CSV</a>
+        </div>
+    </div>
+    <form action="/author/showroom/upload-file" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
+        <input type="file" name="sheet_file" accept=".xls,.csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
+        <button type="submit" style="background:#2563eb; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu ya Magari</button>
+    </form>
+</div>   
                 <input type="text" name="title" placeholder="Kichwa cha Tangazo (mfano: Toyota Harrier 2018)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
                 <input type="text" name="car_make" placeholder="Kampuni / Make (mfano: Toyota)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
                 <input type="text" name="car_model" placeholder="Model (mfano: Harrier / Alphard)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
                 <input type="number" name="car_year" placeholder="Mwaka (mfano: 2018)" min="1985" max="2027" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
-
+                <input type="file" id="carphoto-{c.id}" accept="image/*" capture="environment" style="display:none;" onchange="uploadShowroomPhoto({c.id}, this)">
+                <button type="button" onclick="document.getElementById('carphoto-{c.id}').click()" style="margin-top:5px; background:#0f172a; color:#facc15; border:none; padding:5px 9px; border-radius:6px; font-weight:700; cursor:pointer; font-size:11.5px;">📷 Picha</button>
+                <span id="carphotostatus-{c.id}" style="font-size:11px; color:#16a34a; font-weight:700; margin-left:4px;"></span>
                 <select name="car_condition" style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
                     <option value="Used">Used (Limetumika)</option>
                     <option value="New">New / Brand New (Jipya)</option>
@@ -4543,6 +4559,24 @@ def author_manage_showroom(request: Request, msg: str = "", err: str = ""):
     {FOOTER}
 </body>
 </html>"""
+
+async function uploadShowroomPhoto(carId, input) {{
+    if (!input.files || !input.files.length) return;
+    const st = document.getElementById('carphotostatus-' + carId);
+    if (st) st.textContent = '⏳ Inapakia...';
+    const fd = new FormData();
+    fd.append('car_photo', input.files[0]);
+    const res = await fetch('/author/showroom/photo-ajax/' + carId, {{
+        method: 'POST',
+        body: fd
+    }});
+    const data = await res.json();
+    if (data.ok) {{
+        if (st) st.textContent = '✅ Picha ' + (data.count || '') + ' imepanda';
+    }} else {{
+        if (st) st.textContent = '❌ Imeshindwa';
+    }}
+}}
 
 @app.post("/author/showroom/add")
 async def author_add_car(
@@ -4890,17 +4924,157 @@ def admin_reject_car(request: Request, product_id: int):
             session.commit()
             return RedirectResponse(url=f"/admin/showroom?err={quote(f'Gari \"{c.title}\" limekataliwa.')}", status_code=303)
     return RedirectResponse(url="/admin/showroom", status_code=303)
-@app.get("/author/showroom/template.csv")
-def download_showroom_csv_template():
-    csv_content = (
-        "Kichwa,Make,Model,Mwaka,Hali,Gearbox,Mafuta,Km,Mkoa,Wilaya,Bei_TZS\n"
-        "Toyota Harrier 2018,Toyota,Harrier,2018,Foreign Used,Automatic,Petrol,48000,Dar es Salaam,Kigamboni,28500000\n"
-        "Toyota Alphard 2015,Toyota,Alphard,2015,Used,Automatic,Hybrid,62000,Arusha,Arusha City,24000000\n"
-    )
+@app.get("/author/showroom/template.xlsx")
+def download_showroom_excel_template():
+    xml_content = """<?xml version="1.0"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+ <Worksheet ss:Name="Magari_Showroom">
+  <Table>
+   <Row>
+    <Cell><Data ss:Type="String">Kichwa</Data></Cell>
+    <Cell><Data ss:Type="String">Make</Data></Cell>
+    <Cell><Data ss:Type="String">Model</Data></Cell>
+    <Cell><Data ss:Type="String">Mwaka</Data></Cell>
+    <Cell><Data ss:Type="String">Hali</Data></Cell>
+    <Cell><Data ss:Type="String">Gearbox</Data></Cell>
+    <Cell><Data ss:Type="String">Mafuta</Data></Cell>
+    <Cell><Data ss:Type="String">Km</Data></Cell>
+    <Cell><Data ss:Type="String">Mkoa</Data></Cell>
+    <Cell><Data ss:Type="String">Wilaya</Data></Cell>
+    <Cell><Data ss:Type="String">Bei_TZS</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">Toyota Harrier 2018</Data></Cell>
+    <Cell><Data ss:Type="String">Toyota</Data></Cell>
+    <Cell><Data ss:Type="String">Harrier</Data></Cell>
+    <Cell><Data ss:Type="Number">2018</Data></Cell>
+    <Cell><Data ss:Type="String">Foreign Used</Data></Cell>
+    <Cell><Data ss:Type="String">Automatic</Data></Cell>
+    <Cell><Data ss:Type="String">Petrol</Data></Cell>
+    <Cell><Data ss:Type="Number">48000</Data></Cell>
+    <Cell><Data ss:Type="String">Dar es Salaam</Data></Cell>
+    <Cell><Data ss:Type="String">Kigamboni</Data></Cell>
+    <Cell><Data ss:Type="Number">28500000</Data></Cell>
+   </Row>
+  </Table>
+ </Worksheet>
+</Workbook>"""
     return Response(
-        content=csv_content,
-        media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=Gophigo_Showroom_Cars_Template.csv"},
+        content=xml_content.strip(),
+        media_type="application/vnd.ms-excel",
+        headers={"Content-Disposition": "attachment; filename=Gophigo_Showroom_Custom_Form.xls"},
+    )
+
+@app.post("/author/showroom/upload-file")
+async def author_upload_showroom_csv(request: Request, sheet_file: UploadFile = File(...)):
+    import csv
+    import io
+    from urllib.parse import quote
+    import xml.etree.ElementTree as ET
+
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    raw_bytes = await sheet_file.read()
+    text_data = raw_bytes.decode("utf-8-sig", errors="ignore").strip()
+    rows_to_process = []
+
+    if text_data.startswith("<?xml") or "<Workbook" in text_data[:400]:
+        try:
+            root = ET.fromstring(text_data)
+            ns = {"ss": "urn:schemas-microsoft-com:office:spreadsheet"}
+            for idx_r, row_el in enumerate(root.findall(".//ss:Worksheet/ss:Table/ss:Row", ns)):
+                cells_vals = []
+                for cell_el in row_el.findall("ss:Cell", ns):
+                    data_el = cell_el.find("ss:Data", ns)
+                    cells_vals.append((data_el.text or "").strip() if data_el is not None else "")
+                if not any(cells_vals):
+                    continue
+                if idx_r == 0 and any(k in "".join(cells_vals).lower() for k in ("make", "model", "mwaka", "bei", "price", "kichwa")):
+                    continue
+                rows_to_process.append(cells_vals)
+        except Exception as xml_err:
+            print("Showroom Excel XML parse error:", xml_err)
+
+    if not rows_to_process:
+        lines = [ln for ln in text_data.splitlines() if ln.strip()]
+        if lines and lines[0].lower().startswith("sep="):
+            lines = lines[1:]
+        delim = ";" if ("\n".join(lines[:5])).count(";") > ("\n".join(lines[:5])).count(",") else ","
+        for idx_r, r in enumerate(csv.reader(io.StringIO("\n".join(lines)), delimiter=delim)):
+            if idx_r == 0 and any(k in "".join(r).lower() for k in ("make", "model", "mwaka", "bei", "price", "kichwa")):
+                continue
+            rows_to_process.append(r)
+
+    created = 0
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        if not author:
+            return RedirectResponse(url="/login", status_code=303)
+
+        for r in rows_to_process:
+            if not r or len(r) < 10:
+                continue
+
+            title_v = str(r[0] or "").strip()
+            make_v = str(r[1] or "").strip()
+            model_v = str(r[2] or "").strip()
+            yr_s = str(r[3] or "2018").strip()
+            cond_v = str(r[4] or "Used").strip() or "Used"
+            trans_v = str(r[5] or "Automatic").strip() or "Automatic"
+            fuel_v = str(r[6] or "Petrol").strip() or "Petrol"
+            km_s = str(r[7] or "0").replace(",", "").strip()
+            reg_v = str(r[8] or "Dar es Salaam").strip() or "Dar es Salaam"
+            dist_v = str(r[9] or "").strip()
+            price_s = str(r[10] if len(r) > 10 else r[9]).replace(",", "").replace("TZS", "").replace("tzs", "").strip()
+
+            if not title_v or not price_s:
+                continue
+            try:
+                p_val = float(price_s)
+                if p_val <= 0:
+                    continue
+                yr_val = int(float(yr_s or "2018"))
+                km_val = max(0, int(float(km_s or "0")))
+            except ValueError:
+                continue
+
+            car = Product(
+                author_id=author.id,
+                title=title_v,
+                ussd_short_name=title_v[:14],
+                category="Car",
+                price=p_val,
+                cover_image=None,
+                gallery_images="[]",
+                region=reg_v,
+                region_code=reg_v[:3].upper(),
+                district=dist_v,
+                payout_method=author.payout_method or "Lipa Namba - M-Pesa",
+                payout_account=author.payout_account or author.phone_number,
+                payout_account_name=author.payout_account_name or author.fullname,
+                product_code=f"CAR-{uuid.uuid4().hex[:6].upper()}",
+                status="Pending Review",
+            )
+            session.add(car)
+            session.commit()
+            session.refresh(car)
+            session.execute(
+                text(
+                    "UPDATE product SET car_make = :mk, car_model = :md, car_year = :yr, "
+                    "car_condition = :cd, transmission = :tr, fuel_type = :fl, mileage_km = :km WHERE id = :pid"
+                ),
+                {"mk": make_v, "md": model_v, "yr": yr_val, "cd": cond_v, "tr": trans_v, "fl": fuel_v, "km": km_val, "pid": car.id},
+            )
+            session.commit()
+            created += 1
+
+    return RedirectResponse(
+        url=f"/author/showroom?msg={quote(f'Magari {created} yamepakiwa! Sasa piga/pakia picha moja moja kwa kila gari.')}",
+        status_code=303,
     )
 
 
