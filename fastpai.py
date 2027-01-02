@@ -5,7 +5,7 @@ from io import BytesIO
 import json         
 import os                         
 import random                                    
-from typing import Optional                   
+from typing import Optional                    
 import uuid              
 import cloudinary 
 import cloudinary.uploader
@@ -5369,6 +5369,20 @@ def author_manage_hardware(request: Request, msg: str = "", err: str = ""):
             <p style="margin:0 0 16px; color:#64748b; font-size:13px;">Weka taarifa za duka la hardware, Lipa Namba/akaunti yako, na picha angalau 3 za duka/vifaa.</p>
 
             <form action="/author/hardware/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:10px;">
+          <div style="background:#fffbeb; border:1.5px dashed #d97706; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:20px;">
+    <div>
+        <strong style="font-size:13px; color:#92400e;">📋 Pakia Vifaa Vingi kwa Standard Excel / CSV (Bila Picha Kwanza):</strong>
+        <div style="font-size:12px; color:#78350f;">Pakua fomu, jaza vifaa vyako, pakia hapa, kisha tumia kitufe cha <strong>📷 Picha</strong> kupakia picha moja moja kwa kila kifaa.</div>
+        <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap;">
+            <a href="/author/hardware/template.xlsx" style="background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Excel (.xls)</a>
+            <a href="/author/hardware/template.csv" style="background:#334155; color:white; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua CSV</a>
+        </div>
+    </div>
+    <form action="/author/hardware/upload-file/{stores[0].id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
+        <input type="file" name="sheet_file" accept=".xls,.csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
+        <button type="submit" style="background:#d97706; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu ya Vifaa</button>
+    </form>
+</div>  
                 <input type="text" name="title" placeholder="Jina la Hardware (mfano: Gophigo Hardware Kigamboni)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
                 <select name="region" id="hwRegSel" onchange="updateHwDists()" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
                     {region_options}
