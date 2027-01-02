@@ -9612,49 +9612,49 @@ def author_edit_restaurant_page(request: Request, product_id: int, msg: str = ""
                         <label style="font-size:12px; font-weight:bold;">Bei (TZS):</label>
                         <input type="number" id="modalMenuPrice" name="price" min="100" step="any" required style="width:100%; padding:9px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
                     </div>
-                    <button type="submit" style="background:#16a34a; color:white; border:none; padding:10px 14px; border-radius:7px; font-weight:bold; cursor:pointer;">💾 Hifadhi Mabadiliko</button>
+                    <button type="submit" style="background:#16a34a; color:white; border:none; padding:10px 14px; border-radius:7px; font-weight:bold; cursor:pointer;">Hifadhi Mabadiliko</button>
                 </form>
 
                 <form id="deleteMenuItemForm" method="POST" style="margin:0; border-top:1px solid #e2e8f0; padding-top:12px; display:flex; justify-content:space-between; align-items:center; gap:10px;">
                     <span style="font-size:12px; color:#64748b;">Au ondoa kabisa kwenye menyu:</span>
-                    <button type="submit" style="background:#dc2626; color:white; border:none; padding:9px 14px; border-radius:7px; font-weight:bold; cursor:pointer;">🗑️ Futa Kabisa</button>
+                    <button type="submit" style="background:#dc2626; color:white; border:none; padding:9px 14px; border-radius:7px; font-weight:bold; cursor:pointer;">Futa Kabisa</button>
                 </form>
             </div>
         </div>
 
         <script>
-        function openMenuItemModal(itemId, itemName, categoryTag, priceVal) {
+        function openMenuItemModal(itemId, itemName, categoryTag, priceVal) {{
             document.getElementById('modalMenuName').value = itemName || '';
             const tagSel = document.getElementById('modalMenuTag');
             let found = false;
-            for (let i = 0; i < tagSel.options.length; i++) {
-                if (tagSel.options[i].value === categoryTag) {
+            for (let i = 0; i < tagSel.options.length; i++) {{
+                if (tagSel.options[i].value === categoryTag) {{
                     tagSel.selectedIndex = i;
                     found = true;
                     break;
-                }
-            }
-            if (!found && categoryTag) {
+                }}
+            }}
+            if (!found && categoryTag) {{
                 const opt = document.createElement('option');
                 opt.value = categoryTag;
                 opt.textContent = categoryTag;
                 tagSel.appendChild(opt);
                 tagSel.value = categoryTag;
-            }
+            }}
             document.getElementById('modalMenuPrice').value = priceVal || 0;
             document.getElementById('editMenuItemForm').action = '/author/restaurants/update-menu-item/' + itemId;
             document.getElementById('deleteMenuItemForm').action = '/author/restaurants/delete-menu-item/' + itemId;
             document.getElementById('menuActionModal').style.display = 'flex';
-        }
+        }}
 
-        function closeMenuItemModal() {
+        function closeMenuItemModal() {{
             document.getElementById('menuActionModal').style.display = 'none';
-        }
+        }}
         </script>
+        {FOOTER}
     </body>
     </html>
     """
-
 @app.post("/author/restaurants/edit/{product_id}")
 async def author_save_edited_restaurant(request: Request, product_id: int):
     author_email = get_signed_cookie(request, "author_email")
