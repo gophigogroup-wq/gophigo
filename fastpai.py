@@ -1,7 +1,7 @@
 import asyncio  
 import base64
 from datetime import date, datetime, timedelta, timezone
-from io import BytesIO         
+from io import BytesIO          
 import json          
 import os                              
 import random                                      
@@ -9303,6 +9303,7 @@ async def author_set_restaurant_cover(request: Request, product_id: int):
         url=f"/author/restaurants/edit/{product_id}?msg={quote('Picha kuu (Cover) ya mgahawa imesasishwa.')}",
         status_code=303,
     )
+
 @app.get("/author/restaurants/edit/{product_id}", response_class=HTMLResponse)
 def author_edit_restaurant_page(request: Request, product_id: int, msg: str = "", err: str = ""):
     author_email = get_signed_cookie(request, "author_email")
@@ -9408,8 +9409,12 @@ def author_edit_restaurant_page(request: Request, product_id: int, msg: str = ""
 
     return f"""
     <!DOCTYPE html>
-    <html>
-    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Edit {rest.title} — Gophigo</title></head>
+    <html translate="no">
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <meta name="google" content="notranslate">
+        <title>Edit {rest.title} — Gophigo</title>
+    </head>
     <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
         {get_navbar(request)}
         <div style="max-width:860px; margin:25px auto; padding:0 15px;">
@@ -9586,6 +9591,7 @@ def author_edit_restaurant_page(request: Request, product_id: int, msg: str = ""
     </body>
     </html>
     """
+
 @app.post("/author/restaurants/edit/{product_id}")
 async def author_save_edited_restaurant(request: Request, product_id: int):
     author_email = get_signed_cookie(request, "author_email")
