@@ -115,7 +115,7 @@ class LipaPolepoleEvent(SQLModel, table=True):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 class LipaPolepoleCohort(SQLModel, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: Optional[int] = Field(default=None, primary_key=True) 
     event_id: int = Field(index=True)
     cohort_name: str                            # Mfano: "Msimu wa Machi 2027"
     event_date: date                            # Tarehe halisi ya tukio
@@ -9274,7 +9274,6 @@ def author_delete_restaurant(request: Request, product_id: int):
             session.delete(rest)
             session.commit()
     return RedirectResponse(url="/author/restaurants", status_code=303)
-
 @app.get("/author/restaurants/edit/{product_id}", response_class=HTMLResponse)
 def author_edit_restaurant_page(request: Request, product_id: int, msg: str = "", err: str = ""):
     author_email = get_signed_cookie(request, "author_email")
@@ -9359,20 +9358,15 @@ def author_edit_restaurant_page(request: Request, product_id: int, msg: str = ""
                 <h3 style="margin-top:0;">🍲 Simamia Menyu ya {str(rest.title).replace("<", "&lt;")}</h3>
 
                 <!-- Standardised Excel / CSV Form kwa Menyu ya Mgahawa (NJE YA fomu nyingine) -->
-<div style="background:#fffbeb; border:1.5px dashed #d97706; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
-    <div>
-        <strong style="font-size:13px; color:#92400e;">📋 Pakia Menyu Nyingi kwa Excel / CSV (Bila Picha Kwanza):</strong>
-        <div style="font-size:12px; color:#78350f;">Pakua fomu, ijaze, pakia hapa, kisha tumia kitufe cha <strong>📷 Picha</strong> kwenye kila chakula/kinywaji.</div>
-        <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap;">
-            <a href="/author/restaurants/template.xlsx" style="background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Excel (.xls)</a>
-            <a href="/author/restaurants/template.csv" style="background:#334155; color:white; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua CSV</a>
-        </div>
-    </div>
-    <form action="/author/restaurants/upload-file/{rest.id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
-        <input type="file" name="sheet_file" accept=".xls,.csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
-        <button type="submit" style="background:#d97706; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu ya Menyu</button>
-    </form>
-</div>
+                <div style="background:#fffbeb; border:1.5px dashed #d97706; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+                    <div>
+                        <strong style="font-size:13px; color:#92400e;">📋 Pakia Menyu Nyingi kwa Excel / CSV (Bila Picha Kwanza):</strong>
+                        <div style="font-size:12px; color:#78350f;">Pakua fomu, ijaze, pakia hapa, kisha tumia kitufe cha <strong>📷 Picha</strong> kwenye kila chakula/kinywaji.</div>
+                        <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap;">
+                            <a href="/author/restaurants/template.xlsx" style="background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Excel (.xls)</a>
+                            <a href="/author/restaurants/template.csv" style="background:#334155; color:white; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua CSV</a>
+                        </div>
+                    </div>
                     <form action="/author/restaurants/upload-file/{rest.id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
                         <input type="file" name="sheet_file" accept=".xls,.csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
                         <button type="submit" style="background:#d97706; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu ya Menyu</button>
