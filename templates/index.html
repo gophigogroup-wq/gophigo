@@ -1,7 +1,7 @@
 {% extends "base.html" %}  
 
 {% block title %}Gophigo Store — Books, Media, Events & Hospitality{% endblock %} 
-
+ 
 {% block extra_head %}  
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -131,6 +131,8 @@
     <a href="/?category=Hotel" class="cat-btn {{ 'active' if is_hospitality else 'inactive' }}">🏨 Hotel, Food &amp; Halls</a>
     <a href="/?category=Ticket" class="cat-btn {{ 'active' if is_tickets else 'inactive' }}">🎫 Tickets &amp; Travel</a>
     <a href="/?category=Manual" class="cat-btn {{ 'active' if category == 'Manual' else 'inactive' }}">🎓 Manuals</a>
+    <a href="/?category=Car" class="cat-btn {{ 'active' if category == 'Car' else 'inactive' }}">🚗 Showroom</a>
+    <a href="/?category=Hardware" class="cat-btn {{ 'active' if category == 'Hardware' else 'inactive' }}">🧱 Hardware</a>
     <a href="/?category=Newspaper" class="cat-btn {{ 'active' if category == 'Newspaper' else 'inactive' }}">📰 Magazeti</a>
     <a href="/?category=Religious" class="cat-btn {{ 'active' if category == 'Religious' else 'inactive' }}">🕊️ Religious</a>
     <a href="/lipapolepole" class="cat-btn" style="background: linear-gradient(135deg, #f39c12, #e67e22); color: white; border: none;">🎯 LipaPolepole</a>
@@ -154,7 +156,7 @@
 </div>
 {% endif %}
 
-{% if is_hospitality or category in ['Fun', 'Shop'] %}
+{% if is_hospitality or category in ['Fun', 'Shop', 'Car', 'Hardware']%}
 <div style="max-width: 720px; margin: 0 auto 20px auto; background: white; padding: 14px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.06);">
     <form action="/" method="GET" style="display: flex; gap: 10px; flex-wrap: wrap; width: 100%;">
         <input type="hidden" name="category" value="{{ category }}">
@@ -222,6 +224,10 @@
                         <a href="/fun/{{ item.id }}" class="btn-buy" style="background: #00a8ff;">Get Tickets</a>
                     {% elif item.category == 'Bus' %}
                         <a href="/bus/{{ item.id }}" class="btn-buy" style="background: #e74c3c;">Pick Seat</a>
+                    {% elif item.category == 'Car' %}
+                        <a href="/showroom/{{ item.id }}" class="btn-buy" style="background: #0f172a;">View Car</a>
+                    {% elif item.category == 'Hardware' %}
+                        <a href="/hardware/{{ item.id }}" class="btn-buy" style="background: #d97706;">Shop Hardware</a>
                     {% else %}
                        <a href="/item/{{ item.product_code or item.id }}" class="btn-buy" style="background: #3498db;">
                             Buy ({{ item.price_display }})
