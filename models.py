@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from typing import Optional
-from sqlmodel import SQLModel, Field
+from sqlmodel import SQLModel, Field 
 class Author(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True) 
     fullname: str
@@ -242,7 +242,7 @@ class RestaurantMenuItem(SQLModel, table=True):
     category_tag: str = Field(default="Main Dish")
     price: float
     is_available: bool = Field(default=True)
-
+    image_url: Optional[str] = Field(default=None)
 
 class BusSeatHold(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
