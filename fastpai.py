@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO      
 import json         
 import os                          
-import random                                    
+import random                                     
 from typing import Optional                     
 import uuid              
 import cloudinary 
@@ -4305,6 +4305,112 @@ def download_restaurant_csv_template():
         headers={"Content-Disposition": "attachment; filename=Gophigo_Restaurant_Menu_Template.csv"},
     )
     
+return f"""
+    <!DOCTYPE html>
+    <html>
+    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Edit {rest.title} — Gophigo</title></head>
+    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0; color:#2c3e50;">
+        {get_navbar(request)}
+        <div style="max-width:860px; margin:25px auto; padding:0 15px;">
+            {banner}
+            <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+                    <h2 style="margin:0;">✏️ Hariri Taarifa za Mgahawa: {str(rest.title).replace("<", "&lt;")}</h2>
+                    <a href="/author/restaurants" style="color:#2980b9; font-weight:bold; text-decoration:none; font-size:13px;">← Rudi Nyuma</a>
+                </div>
+
+                <form action="/author/restaurants/edit/{rest.id}" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px;">
+                    <div><label style="font-size:12px; font-weight:bold;">Jina la Mgahawa:</label><input type="text" name="title" value="{str(rest.title).replace('"', '&quot;')}" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
+                    <div><label style="font-size:12px; font-weight:bold;">Mkoa:</label><select name="region" id="editRegSel" onchange="loadEditRestDists()" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px;">{region_opts}</select></div>
+                    <div><label style="font-size:12px; font-weight:bold;">Wilaya:</label><select name="district" id="editDistSel" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px;">{dist_opts}</select></div>
+                    <div><label style="font-size:12px; font-weight:bold;">Simu ya Mgahawa:</label><input type="tel" name="contact_phone" value="{c_phone}" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
+                    <div><label style="font-size:12px; font-weight:bold;">Njia ya Malipo:</label><input type="text" name="payout_method" value="{rest.payout_method or ''}" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
+                    <div><label style="font-size:12px; font-weight:bold;">Lipa Namba / Akaunti:</label><input type="text" name="payout_account" value="{rest.payout_account or ''}" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
+                    <div><label style="font-size:12px; font-weight:bold;">Jina la Mpokeaji:</label><input type="text" name="payout_account_name" value="{rest.payout_account_name or ''}" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
+                    <div><label style="font-size:12px; font-weight:bold;">Ongeza Picha Mpya (Hiari):</label><input type="file" name="new_photos" accept="image/*" multiple style="width:100%; padding:8px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
+                    <button type="submit" style="grid-column:1 / -1; background:#27ae60; color:white; border:none; padding:12px; border-radius:8px; font-weight:bold; cursor:pointer; font-size:15px;">💾 Hifadhi Mabadiliko ya Mgahawa</button>
+                </form>
+            </div>
+
+            <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06);">
+                <h3 style="margin-top:0;">🍲 Simamia Menyu ya {str(rest.title).replace("<", "&lt;")}</h3>
+
+                <!-- Standardised Excel / CSV Form kwa Menyu ya Mgahawa (NJE YA fomu nyingine) -->
+                <div style="background:#fffbeb; border:1.5px dashed #d97706; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+                    <div>
+                        <strong style="font-size:13px; color:#92400e;">📋 Pakia Menyu Nyingi kwa Excel / CSV (Bila Picha Kwanza):</strong>
+                        <div style="font-size:12px; color:#78350f;">Pakua fomu, ijaze, pakia hapa, kisha tumia kitufe cha <strong>📷 Picha</strong> kwenye kila chakula/kinywaji.</div>
+                        <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap;">
+                            <a href="/author/restaurants/template.xlsx" style="background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Excel (.xls)</a>
+                            <a href="/author/restaurants/template.csv" style="background:#334155; color:white; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua CSV</a>
+                        </div>
+                    </div>
+                    <form action="/author/restaurants/upload-file/{rest.id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
+                        <input type="file" name="sheet_file" accept=".xls,.csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
+                        <button type="submit" style="background:#d97706; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu ya Menyu</button>
+                    </form>
+                </div>
+
+                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px; margin-bottom:18px;">
+                    <thead><tr style="background:#f8f9fa;"><th style="padding:8px;">Chakula / Kinywaji</th><th style="padding:8px;">Kundi</th><th style="padding:8px;">Bei</th><th style="padding:8px;">Picha</th><th style="padding:8px;">Ondoa</th></tr></thead>
+                    <tbody>{existing_menu_rows or '<tr><td colspan="5" style="padding:12px; color:#7f8c8d;">Hakuna menyu bado.</td></tr>'}</tbody>
+                </table>
+
+                <h4 style="margin:0 0 8px; color:#d35400;">+ Ongeza Vyakula / Vinywaji Vipya Kwenye Menyu</h4>
+                <form action="/author/restaurants/add-menu" method="POST">
+                    <input type="hidden" name="product_id" value="{rest.id}">
+                    <div id="editMenuRows" style="display:grid; gap:8px; margin-bottom:10px;">
+                        <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
+                            <input type="text" name="item_names" placeholder="Jina la Chakula / Kinywaji" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                            <select name="category_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;"><option value="Main Dish">Chakula Kikuu</option><option value="Nyama & Bites">Nyama &amp; Bites</option><option value="Breakfast">Supu / Breakfast</option><option value="Drinks">Vinywaji</option></select>
+                            <input type="number" name="prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
+                        </div>
+                    </div>
+                    <button type="submit" style="background:#e67e22; color:white; border:none; padding:11px 18px; border-radius:6px; font-weight:bold; cursor:pointer;">+ Hifadhi Kwenye Menyu</button>
+                </form>
+            </div>
+        </div>
+        <script>
+        const EDIT_TZ = {regions_json};
+        function loadEditRestDists() {{
+            const reg = document.getElementById('editRegSel').value;
+            const dSel = document.getElementById('editDistSel');
+            dSel.innerHTML = '';
+            (EDIT_TZ[reg] || []).forEach(d => {{
+                const o = document.createElement('option');
+                o.value = d; o.textContent = d;
+                dSel.appendChild(o);
+            }});
+        }}
+
+        async function uploadMenuItemPhoto(itemId, input) {{
+            if (!input.files || !input.files.length) return;
+            const st = document.getElementById('menustatus-' + itemId);
+            if (st) st.textContent = '⏳ Inapakia...';
+            const fd = new FormData();
+            fd.append('item_photo', input.files[0]);
+            try {{
+                const res = await fetch('/author/restaurants/menu-photo-ajax/' + itemId, {{
+                    method: 'POST',
+                    body: fd
+                }});
+                const data = await res.json();
+                if (data.ok) {{
+                    if (st) st.textContent = '✅ Imepanda';
+                }} else {{
+                    if (st) st.textContent = '❌ Imeshindwa';
+                }}
+            }} catch (e) {{
+                if (st) st.textContent = '❌ Tatizo la mtandao';
+            }}
+        }}
+        </script>
+        {FOOTER}
+    </body>
+    </html>
+    """
+
+
 @app.post("/author/restaurants/upload-file/{product_id}")
 async def author_upload_restaurant_menu_csv(request: Request, product_id: int, sheet_file: UploadFile = File(...)):
     import csv
@@ -4387,7 +4493,6 @@ async def author_upload_restaurant_menu_csv(request: Request, product_id: int, s
         url=f"/author/restaurants/edit/{product_id}?msg={quote(f'Vipengele {created} vya menyu vimepakiwa! Sasa pakia picha moja moja kwa kila chakula/kinywaji.')}",
         status_code=303,
     )
-
 
 @app.post("/author/restaurants/menu-photo-ajax/{item_id}")
 def author_upload_menu_item_photo_ajax(request: Request, item_id: int, item_photo: UploadFile = File(...)):
@@ -9274,6 +9379,7 @@ def author_delete_restaurant(request: Request, product_id: int):
             session.delete(rest)
             session.commit()
     return RedirectResponse(url="/author/restaurants", status_code=303)
+    
 @app.get("/author/restaurants/edit/{product_id}", response_class=HTMLResponse)
 def author_edit_restaurant_page(request: Request, product_id: int, msg: str = "", err: str = ""):
     author_email = get_signed_cookie(request, "author_email")
