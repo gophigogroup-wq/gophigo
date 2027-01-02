@@ -1,7 +1,7 @@
 import asyncio  
 import base64
 from datetime import date, datetime, timedelta, timezone
-from io import BytesIO          
+from io import BytesIO           
 import json          
 import os                               
 import random                                       
@@ -1061,7 +1061,10 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
     footer_html = globals().get("FOOTER", "")
 
     with Session(engine) as session:
-        product = session.exec(select(Product).where(Product.product_code == product_code)).first()
+        clean_code = (product_code or "").strip()
+        product = session.exec(select(Product).where(Product.product_code == clean_code)).first()
+        if not product and clean_code.isdigit():
+            product = session.get(Product, int(clean_code))
         if not product:
             return HTMLResponse(content="<h1>Item not found</h1>", status_code=404)
 
@@ -1090,7 +1093,8 @@ def direct_item_link(request: Request, product_code: str, ref: int = None):
         price_label = f"TZS {price_val:,.0f}"
         desc_text = f"Bei: {price_label} — {author_text}"
         buy_url = f"/checkout-product/{product.id}"
-        full_item_url = f"{str(request.base_url).rstrip('/')}/item/{product.product_code}"
+        item_slug = product.product_code or str(product.id)
+        full_item_url = f"{str(request.base_url).rstrip('/')}/item/{item_slug}"
         checkout_url = f"{str(request.base_url).rstrip('/')}/checkout-product/{product.id}"
         html = f"""<!DOCTYPE html>
 <html>
