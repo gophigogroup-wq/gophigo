@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO           
 import json          
 import os                                
-import random                                       
+import random                                        
 from typing import Optional                       
 import uuid               
 import cloudinary 
@@ -10239,19 +10239,26 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
 
         media_cards = ""
         missing_photos = 0
-        for it in items:
-            if not it.image_url:
+        for shop_it in items:
+            if not shop_it.image_url:
                 missing_photos += 1
-            initials = "".join([w[0].upper() for w in it.item_name.split()[:2]]) or "GP"
+            initials = "".join([w[0].upper() for w in shop_it.item_name.split()[:2]]) or "GP"
             preview_inner = (
-                f'<img src="{it.image_url}" alt="{it.item_name}" style="width:100%; height:100%; object-fit:contain;">'
-                if it.image_url
+                f'<img src="{shop_it.image_url}" alt="{shop_it.item_name}" style="width:100%; height:100%; object-fit:contain;">'
+                if shop_it.image_url
                 else f'<span>{initials}</span>'
             )
-            variant_label = it.variants if (it.variants and it.variants.lower() != "standard") else "Standard"
-            sku_badge = f" • {it.sku}" if getattr(it, "sku", None) else ""
-            status_dot = "✅ Picha Ipo" if it.image_url else "📷 Bado Picha"
-            btn_bg = "#0f172a" if it.image_url else "#16a34a"
+            variant_label = shop_it.variants if (shop_it.variants and shop_it.variants.lower() != "standard") else "Standard"
+            sku_badge = f" • {shop_it.sku}" if getattr(shop_it, "sku", None) else ""
+            status_dot = "✅ Picha Ipo" if shop_it.image_url else "📷 Bado Picha"
+            btn_bg = "#0f172a" if shop_it.image_url else "#16a34a"
+
+            js_name = str(shop_it.item_name or "").replace("\\", "\\\\").replace("'", "\\'").replace('"', "&quot;")
+            js_cat = str(shop_it.category_tag or "General").replace("\\", "\\\\").replace("'", "\\'").replace('"', "&quot;")
+            js_unit = str(shop_it.unit or "Pcs").replace("\\", "\\\\").replace("'", "\\'").replace('"', "&quot;")
+            js_var = str(shop_it.variants or "Standard").replace("\\", "\\\\").replace("'", "\\'").replace('"', "&quot;")
+            it_price_val = float(shop_it.price or 0)
+            it_stock_val = int(shop_it.stock_qty or 0)
 
             media_cards += f"""
             <div style="display:flex; gap:5px; justify-content:center; margin-top:6px; flex-wrap:wrap;">
