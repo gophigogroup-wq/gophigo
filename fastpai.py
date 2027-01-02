@@ -10237,7 +10237,7 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
             select(ShopItem).where(ShopItem.product_id == shop.id).order_by(ShopItem.id.desc())
         ).all()
 
-       media_cards = ""
+        media_cards = ""
         missing_photos = 0
         for shop_it in items:
             if not shop_it.image_url:
