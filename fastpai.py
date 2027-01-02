@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO       
 import json          
-import os                           
+import os                            
 import random                                     
 from typing import Optional                     
 import uuid              
@@ -9165,6 +9165,82 @@ def author_delete_restaurant(request: Request, product_id: int):
             session.delete(rest)
             session.commit()
     return RedirectResponse(url="/author/restaurants", status_code=303)
+
+@app.post("/author/restaurants/delete-photo/{product_id}")
+async def author_delete_restaurant_photo(request: Request, product_id: int):
+    from urllib.parse import quote
+
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    form = await request.form()
+    photo_url = str(form.get("photo_url") or "").strip()
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        rest = session.get(Product, product_id)
+        if not author or not rest or rest.author_id != author.id or rest.category != "Restaurant":
+            return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
+
+        try:
+            pics = json.loads(rest.gallery_images or "[]")
+            if not isinstance(pics, list):
+                pics = []
+        except Exception:
+            pics = []
+
+        if rest.cover_image and rest.cover_image not in pics:
+            pics.insert(0, rest.cover_image)
+
+        remaining = [u for u in pics if u and u != photo_url]
+        rest.gallery_images = json.dumps(remaining)
+        rest.cover_image = remaining[0] if remaining else None
+
+        session.add(rest)
+        session.commit()
+
+    return RedirectResponse(
+        url=f"/author/restaurants/edit/{product_id}?msg={quote('Picha ya mgahawa imeondolewa.')}",
+        status_code=303,
+    )
+
+
+@app.post("/author/restaurants/set-cover/{product_id}")
+async def author_set_restaurant_cover(request: Request, product_id: int):
+    from urllib.parse import quote
+
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    form = await request.form()
+    photo_url = str(form.get("photo_url") or "").strip()
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        rest = session.get(Product, product_id)
+        if not author or not rest or rest.author_id != author.id or rest.category != "Restaurant":
+            return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
+
+        try:
+            pics = json.loads(rest.gallery_images or "[]")
+            if not isinstance(pics, list):
+                pics = []
+        except Exception:
+            pics = []
+
+        if photo_url:
+            ordered = [photo_url] + [u for u in pics if u and u != photo_url]
+            rest.gallery_images = json.dumps(ordered)
+            rest.cover_image = photo_url
+            session.add(rest)
+            session.commit()
+
+    return RedirectResponse(
+        url=f"/author/restaurants/edit/{product_id}?msg={quote('Picha kuu (Cover) ya mgahawa imesasishwa.')}",
+        status_code=303,
+    )
 @app.get("/author/restaurants/edit/{product_id}", response_class=HTMLResponse)
 def author_edit_restaurant_page(request: Request, product_id: int, msg: str = "", err: str = ""):
     author_email = get_signed_cookie(request, "author_email")
@@ -9180,6 +9256,44 @@ def author_edit_restaurant_page(request: Request, product_id: int, msg: str = ""
         meta = session.execute(text("SELECT contact_phone FROM product WHERE id = :pid"), {"pid": rest.id}).first()
         c_phone = (meta[0] if meta else "") or rest.payout_account or ""
         menu_items = session.exec(select(RestaurantMenuItem).where(RestaurantMenuItem.product_id == rest.id)).all()
+
+        try:
+            rest_pics = json.loads(rest.gallery_images or "[]")
+            if not isinstance(rest_pics, list):
+                rest_pics = []
+        except Exception:
+            rest_pics = []
+        if rest.cover_image and rest.cover_image not in rest_pics:
+            rest_pics.insert(0, rest.cover_image)
+
+        rest_photo_cards = ""
+        for idx_p, p_url in enumerate(rest_pics):
+            safe_url = str(p_url).replace('"', "&quot;")
+            is_cover = (rest.cover_image == p_url) or (not rest.cover_image and idx_p == 0)
+            cover_badge = (
+                '<span style="display:inline-block; background:#16a34a; color:white; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; margin-bottom:6px;">⭐ Cover Kuu</span>'
+                if is_cover
+                else f"""
+                <form action="/author/restaurants/set-cover/{rest.id}" method="POST" style="margin:0 0 5px;">
+                    <input type="hidden" name="photo_url" value="{safe_url}">
+                    <button type="submit" style="width:100%; background:#0f172a; color:#facc15; border:none; padding:5px 8px; border-radius:5px; font-size:11px; font-weight:700; cursor:pointer;">⭐ Weka Cover</button>
+                </form>
+                """
+            )
+            rest_photo_cards += f"""
+            <div style="border:1px solid #cbd5e1; border-radius:10px; padding:8px; background:#f8fafc; display:flex; flex-direction:column; justify-content:space-between;">
+                <div>
+                    <img src="{safe_url}" style="width:100%; height:110px; object-fit:cover; border-radius:7px; margin-bottom:6px; background:#e2e8f0;">
+                </div>
+                <div>
+                    {cover_badge}
+                    <form action="/author/restaurants/delete-photo/{rest.id}" method="POST" style="margin:0;">
+                        <input type="hidden" name="photo_url" value="{safe_url}">
+                        <button type="submit" style="width:100%; background:#dc2626; color:white; border:none; padding:5px 8px; border-radius:5px; font-size:11px; font-weight:700; cursor:pointer;">✕ Ondoa</button>
+                    </form>
+                </div>
+            </div>
+            """
 
         region_opts = "".join(
             f'<option value="{reg}" {"selected" if rest.region == reg else ""}>{reg}</option>'
@@ -9232,7 +9346,7 @@ def author_edit_restaurant_page(request: Request, product_id: int, msg: str = ""
                     <a href="/author/restaurants" style="color:#2980b9; font-weight:bold; text-decoration:none; font-size:13px;">← Rudi Nyuma</a>
                 </div>
 
-                <form action="/author/restaurants/edit/{rest.id}" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px;">
+                <form action="/author/restaurants/edit/{rest.id}" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; margin-bottom:18px;">
                     <div><label style="font-size:12px; font-weight:bold;">Jina la Mgahawa:</label><input type="text" name="title" value="{str(rest.title).replace('"', '&quot;')}" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
                     <div><label style="font-size:12px; font-weight:bold;">Mkoa:</label><select name="region" id="editRegSel" onchange="loadEditRestDists()" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px;">{region_opts}</select></div>
                     <div><label style="font-size:12px; font-weight:bold;">Wilaya:</label><select name="district" id="editDistSel" required style="width:100%; padding:10px; border:1px solid #ccc; border-radius:6px;">{dist_opts}</select></div>
@@ -9243,6 +9357,13 @@ def author_edit_restaurant_page(request: Request, product_id: int, msg: str = ""
                     <div><label style="font-size:12px; font-weight:bold;">Ongeza Picha Mpya (Hiari):</label><input type="file" name="new_photos" accept="image/*" multiple style="width:100%; padding:8px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;"></div>
                     <button type="submit" style="grid-column:1 / -1; background:#27ae60; color:white; border:none; padding:12px; border-radius:8px; font-weight:bold; cursor:pointer; font-size:15px;">💾 Hifadhi Mabadiliko ya Mgahawa</button>
                 </form>
+
+                <div style="border-top:1px solid #e2e8f0; padding-top:16px;">
+                    <h4 style="margin:0 0 10px; color:#0f172a;">📸 Picha za Mgahawa ({len(rest_pics)})</h4>
+                    <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:10px;">
+                        {rest_photo_cards or '<p style="grid-column:1/-1; color:#64748b; font-size:13px; margin:0;">Hakuna picha za mgahawa zilizowekwa bado.</p>'}
+                    </div>
+                </div>
             </div>
 
             <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06);">
@@ -9321,8 +9442,7 @@ def author_edit_restaurant_page(request: Request, product_id: int, msg: str = ""
         {FOOTER}
     </body>
     </html>
-    """    
-
+    """
 
 @app.post("/author/restaurants/edit/{product_id}")
 async def author_save_edited_restaurant(request: Request, product_id: int):
