@@ -10061,8 +10061,7 @@ def author_update_shop_item(
         status_code=303,
     )
 
-        
-@app.post("/author/shops/add")
+ @app.post("/author/shops/add")
 async def author_add_shop(request: Request):
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
@@ -10070,18 +10069,14 @@ async def author_add_shop(request: Request):
 
     try:
         form = await request.form()
-        if str(form.get("accept_terms") or "") != "yes":
+        terms_accepted = str(form.get("accept_terms") or form.get("accept_driver_terms") or "")
+        if terms_accepted != "yes":
             return HTMLResponse(
-                "<script>alert('❌ Lazima ukubali Vigezo na Masharti!'); window.history.back();</script>",
+                "<script>alert('❌ Tafadhali kubali masharti ya Sera ya Zero Custody na Nauli ya Dereva kwanza.'); window.history.back();</script>",
                 status_code=400,
             )
 
         photos = [p for p in form.getlist("photos") if getattr(p, "filename", None)]
-        if str(form.get("accept_driver_terms") or "") != "yes":
-              return HTMLResponse(
-                 "<script>alert('❌ Tafadhali kubali masharti ya Sera ya Zero Custody na Nauli ya Dereva kwanza.'); window.history.back();</script>",
-                 status_code=400,
-            )
         if len(photos) < 3:
             return HTMLResponse(
                 "<script>alert('Pakia picha zisizopungua 3 za duka!'); window.history.back();</script>",
@@ -10170,7 +10165,7 @@ async def author_add_shop(request: Request):
         return HTMLResponse(
             f"<div style='max-width:600px; margin:40px auto; background:#fee2e2; color:#991b1b; padding:20px; border-radius:10px;'><h3>Hitilafu ya Kusajili Duka:</h3><pre>{exc}</pre></div>",
             status_code=500,
-        )
+        )       
 
 @app.post("/author/shops/update-full-item/{item_id}")
 async def author_update_full_shop_item(request: Request, item_id: int):
