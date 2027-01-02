@@ -97,7 +97,7 @@ TZ_REGIONS_DISTRICTS = {
     "Tabora": ["Igunga", "Kaliua", "Nzega Town", "Nzega DC", "Sikonge", "Tabora Municipal", "Urambo", "Uyui"],
     "Tanga": ["Handeni Town", "Handeni DC", "Kilindi", "Korogwe Town", "Korogwe DC", "Lushoto", "Mkinga", "Muheza", "Pangani", "Tanga City"],
     "Unguja Kaskazini": ["Kaskazini A", "Kaskazini B"],
-    "Unguja Kusini": ["Kati", "Kusini"],
+    "Unguja Kusini": ["Kati", "Kusini"], 
 }
 run_safe_schema_migrations()
 class LipaPolepoleEvent(SQLModel, table=True):
@@ -9031,11 +9031,13 @@ async def author_add_restaurant(request: Request):
         return RedirectResponse(url="/login?next=/author/restaurants", status_code=303)
 
     form = await request.form()
-    if str(form.get("accept_terms") or "") != "yes":
+    terms_ok = str(form.get("accept_terms") or form.get("accept_driver_terms") or "")
+    if terms_ok != "yes":
         return HTMLResponse(
             "<script>alert('❌ Lazima ukubali Vigezo na Masharti (Terms & Conditions) kabla ya kusajili mgahawa!'); window.history.back();</script>",
             status_code=400,
         )
+
     title = str(form.get("title") or "").strip()
     region = str(form.get("region") or "").strip()
     district = str(form.get("district") or "").strip()
@@ -9063,16 +9065,6 @@ async def author_add_restaurant(request: Request):
                     parsed_menu.append((n_clean, t_clean or "Main Dish", p_val))
             except ValueError:
                 continue
-    if str(form.get("accept_driver_terms") or "") != "yes":
-      return HTMLResponse(
-        "<script>alert('❌ Tafadhali kubali masharti ya Sera ya Zero Custody na Nauli ya Dereva kwanza.'); window.history.back();</script>",
-        status_code=400,
-       )
-    if len(parsed_menu) < 3:
-        return HTMLResponse(
-            "<script>alert('❌ Tafadhali weka angalau vyakula au vinywaji 3 kwenye menyu yako kabla ya kuhifadhi mgahawa!'); window.history.back();</script>",
-            status_code=400,
-        )
 
     photos = form.getlist("photos")
     valid_photos = [p for p in photos if getattr(p, "filename", None)]
@@ -9116,7 +9108,7 @@ async def author_add_restaurant(request: Request):
         session.add(author)
 
         full_district = f"{district} ({street_landmark})".strip(" ()") if street_landmark else district
-        min_dish_price = min(x[2] for x in parsed_menu)
+        min_dish_price = min((x[2] for x in parsed_menu), default=0.0)
 
         rest = Product(
             author_id=author.id,
