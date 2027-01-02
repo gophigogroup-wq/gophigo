@@ -5,7 +5,7 @@ from io import BytesIO
 import json          
 import os                            
 import random                                     
-from typing import Optional                     
+from typing import Optional                      
 import uuid              
 import cloudinary 
 import cloudinary.uploader
@@ -4289,36 +4289,45 @@ async def author_upload_restaurant_menu_csv(request: Request, product_id: int, s
     )
 
 @app.post("/author/restaurants/menu-photo-ajax/{item_id}")
-def author_upload_menu_item_photo_ajax(request: Request, item_id: int, item_photo: UploadFile = File(...)):
+async def author_upload_menu_item_photo_ajax(request: Request, item_id: int):
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
         return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
 
+    form = await request.form()
+    upload_obj = form.get("item_photo") or form.get("file") or form.get("photo")
+    if not upload_obj or not getattr(upload_obj, "filename", None):
+        return JSONResponse({"ok": False, "error": "Hakuna picha iliyochaguliwa"}, status_code=400)
+
     with Session(engine) as session:
         author = session.exec(select(Author).where(Author.email == author_email)).first()
-        m = session.get(RestaurantMenuItem, item_id)
-        if not author or not m:
-            return JSONResponse({"ok": False, "error": "Not found"}, status_code=404)
-        rest = session.get(Product, m.product_id)
-        if not rest or rest.author_id != author.id:
-            return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=403)
+        menu_item = session.get(RestaurantMenuItem, item_id)
+        if not author or not menu_item:
+            return JSONResponse({"ok": False, "error": "Kipengele hakijapatikana"}, status_code=404)
+
+        rest = session.get(Product, menu_item.product_id)
+        if not rest or rest.author_id != author.id or rest.category != "Restaurant":
+            return JSONResponse({"ok": False, "error": "Forbidden"}, status_code=403)
 
         up = cloudinary.uploader.upload(
-            item_photo.file,
+            upload_obj.file,
             folder="gophigo_restaurant_menu",
             resource_type="image",
         )
-        secure_url = up.get("secure_url")
-        if secure_url:
-            cur_pics = json.loads(rest.gallery_images or "[]")
-            if secure_url not in cur_pics:
-                cur_pics.append(secure_url)
-                rest.gallery_images = json.dumps(cur_pics)
-                session.add(rest)
-                session.commit()
-            return JSONResponse({"ok": True, "image_url": secure_url})
+        img_url = up.get("secure_url")
+        if not img_url:
+            return JSONResponse({"ok": False, "error": "Imeshindwa kupakia Cloudinary"}, status_code=500)
 
-    return JSONResponse({"ok": False, "error": "Upload failed"}, status_code=500)
+        for attr_name in ("image_url", "photo_url", "cover_image"):
+            if hasattr(menu_item, attr_name):
+                setattr(menu_item, attr_name, img_url)
+
+        session.add(menu_item)
+        session.commit()
+        session.refresh(menu_item)
+
+    return JSONResponse({"ok": True, "image_url": img_url})
+
 @app.get("/author/showroom", response_class=HTMLResponse)
 def author_manage_showroom(request: Request, msg: str = "", err: str = ""):
     author_email = get_signed_cookie(request, "author_email")
