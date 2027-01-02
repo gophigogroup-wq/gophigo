@@ -2,7 +2,7 @@ import asyncio
 import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO     
-import json        
+import json         
 import os                         
 import random                                    
 from typing import Optional                   
@@ -5200,7 +5200,7 @@ def author_upload_showroom_car_photo_ajax(request: Request, product_id: int, car
             return JSONResponse({"ok": True, "image_url": secure_url, "count": len(pics)})
 
     return JSONResponse({"ok": False, "error": "Upload failed"}, status_code=500)
-
+    
 @app.get("/author/hardware", response_class=HTMLResponse)
 def author_manage_hardware(request: Request, msg: str = "", err: str = ""):
     author_email = get_signed_cookie(request, "author_email")
@@ -5224,6 +5224,7 @@ def author_manage_hardware(request: Request, msg: str = "", err: str = ""):
         )
 
         store_rows = ""
+        item_photo_cards = ""
         for s in stores:
             hw_items = session.exec(
                 select(ShopItem).where(ShopItem.product_id == s.id).order_by(ShopItem.id.desc())
@@ -5251,22 +5252,46 @@ def author_manage_hardware(request: Request, msg: str = "", err: str = ""):
             </tr>
             """
 
+            for it in hw_items:
+                img_html = (
+                    f'<img id="hwimg-{it.id}" src="{it.image_url}" style="width:100%; height:115px; object-fit:contain; border-radius:8px; background:#f8fafc;">'
+                    if it.image_url
+                    else f'<div id="hwimg-{it.id}" style="width:100%; height:115px; border-radius:8px; background:#fffbeb; border:1px dashed #f59e0b; display:flex; align-items:center; justify-content:center; font-weight:800; color:#92400e; font-size:12.5px;">🧱 Bado Picha</div>'
+                )
+                item_photo_cards += f"""
+                <div style="background:white; border:1px solid #cbd5e1; border-radius:10px; padding:11px; text-align:center; display:flex; flex-direction:column; justify-content:space-between;">
+                    <div>
+                        <div style="margin-bottom:8px;">{img_html}</div>
+                        <strong style="display:block; font-size:13.5px; color:#0f172a;">{str(it.item_name).replace("<", "&lt;")}</strong>
+                        <small style="color:#64748b;">{it.unit} • {it.variants or 'Standard'} • TZS {float(it.price):,.0f}</small>
+                    </div>
+                    <div style="margin-top:8px;">
+                        <input type="file" id="hwfile-{it.id}" accept="image/*" capture="environment" style="display:none;" onchange="uploadHwItemPhoto({it.id}, this)">
+                        <button type="button" onclick="document.getElementById('hwfile-{it.id}').click()" style="width:100%; background:#0f172a; color:#facc15; border:none; padding:7px 10px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12px;">📷 Picha</button>
+                        <div id="hwstatus-{it.id}" style="font-size:11px; font-weight:700; color:#16a34a; margin-top:4px;"></div>
+                    </div>
+                </div>
+                """
+
         add_item_box = ""
         if stores:
             add_item_box = f"""
             <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-bottom:24px; border-top:4px solid #0f172a;">
                 <h3 style="margin:0 0 6px; color:#0f172a;">➕ Ongeza Vifaa / Bidhaa za Hardware</h3>
-                <p style="margin:0 0 14px; color:#64748b; font-size:13px;">Mfano: Saruji (Mfuko), Nondo 12mm (Pcs/Mita), Mabati 28G (Pcs), Rangi (Lita), Mabomba PVC.</p>
+                <p style="margin:0 0 14px; color:#64748b; font-size:13px;">Pakia vifaa vingi kwa Excel/CSV (bila picha kwanza), kisha pakia picha moja moja kwa kila kifaa hapo chini.</p>
 
-                <!-- Hardware CSV Bulk Upload (NJE YA add-item form) -->
+                <!-- Hardware Excel / CSV Bulk Upload (NJE YA add-item form) -->
                 <div style="background:#fffbeb; border:1.5px dashed #d97706; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
                     <div>
-                        <strong style="font-size:13px; color:#92400e;">Pakia Vifaa Vingi kwa CSV:</strong>
-                        <a href="/author/hardware/template.csv" style="display:inline-block; margin-left:8px; background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Hardware CSV</a>
+                        <strong style="font-size:13px; color:#92400e;">Pakia Vifaa Vingi kwa Excel / CSV:</strong>
+                        <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap;">
+                            <a href="/author/hardware/template.xlsx" style="background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Excel (.xls)</a>
+                            <a href="/author/hardware/template.csv" style="background:#334155; color:white; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua CSV</a>
+                        </div>
                     </div>
                     <form action="/author/hardware/upload-file/{stores[0].id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
-                        <input type="file" name="sheet_file" accept=".csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
-                        <button type="submit" style="background:#d97706; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia CSV ya Vifaa</button>
+                        <input type="file" name="sheet_file" accept=".xls,.csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
+                        <button type="submit" style="background:#d97706; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu ya Vifaa</button>
                     </form>
                 </div>
 
@@ -5294,7 +5319,16 @@ def author_manage_hardware(request: Request, msg: str = "", err: str = ""):
                     </button>
                 </form>
             </div>
+
+            <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-bottom:24px; border-top:4px solid #2563eb;">
+                <h3 style="margin:0 0 6px; color:#1e3a8a;">📷 Pakia Picha Moja Moja kwa Kila Kifaa</h3>
+                <p style="margin:0 0 14px; color:#64748b; font-size:13px;">Bonyeza <strong>📷 Picha</strong> kupiga au kuchagua picha ya kifaa husika moja kwa moja.</p>
+                <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(195px, 1fr)); gap:12px;">
+                    {item_photo_cards or '<p style="grid-column:1/-1; color:#64748b; text-align:center;">Hakuna vifaa vilivyohifadhiwa bado.</p>'}
+                </div>
+            </div>
             """
+
         saved_phone = str(author.payout_account or author.phone_number or "").replace('"', "&quot;")
         saved_name = str(author.payout_account_name or author.fullname or "").replace('"', "&quot;")
 
@@ -5365,6 +5399,13 @@ def author_manage_hardware(request: Request, msg: str = "", err: str = ""):
                     <input type="file" name="photos" accept="image/*" multiple required style="width:100%; padding:8px; background:white; border:1px solid #cbd5e1; border-radius:7px; box-sizing:border-box;">
                 </div>
 
+                <div style="grid-column:1 / -1; background:#fff8e1; border:1.5px solid #f59e0b; padding:12px 14px; border-radius:8px; display:flex; align-items:flex-start; gap:10px;">
+                    <input type="checkbox" id="acceptHwTerms" name="accept_driver_terms" value="yes" required style="margin-top:4px; width:18px; height:18px; cursor:pointer;">
+                    <label for="acceptHwTerms" style="font-size:12.5px; color:#78350f; line-height:1.5; cursor:pointer;">
+                        <strong>Sera ya Zero Custody &amp; Nauli ya Dereva:</strong> Ninakubali masharti ya <strong>GOPHIGO</strong> na nitawajibika kwa uhalisia wa vifaa, bei, na uthibitisho wa Delivery PIN.
+                    </label>
+                </div>
+
                 <button type="submit" style="grid-column:1 / -1; background:#16a34a; color:white; border:none; padding:13px; border-radius:8px; font-weight:800; font-size:15px; cursor:pointer;">
                     💾 Hifadhi Duka la Hardware
                 </button>
@@ -5401,10 +5442,42 @@ def author_manage_hardware(request: Request, msg: str = "", err: str = ""):
             distSel.appendChild(opt);
         }});
     }}
+
+    async function uploadHwItemPhoto(itemId, input) {{
+        if (!input.files || !input.files.length) return;
+        const st = document.getElementById('hwstatus-' + itemId);
+        if (st) st.textContent = '⏳ Inapakia...';
+        const fd = new FormData();
+        fd.append('item_photo', input.files[0]);
+        try {{
+            const res = await fetch('/author/hardware/item-photo-ajax/' + itemId, {{
+                method: 'POST',
+                body: fd
+            }});
+            const data = await res.json();
+            if (data.ok && data.image_url) {{
+                const imgBox = document.getElementById('hwimg-' + itemId);
+                if (imgBox) {{
+                    if (imgBox.tagName === 'IMG') {{
+                        imgBox.src = data.image_url;
+                    }} else {{
+                        imgBox.outerHTML = '<img id="hwimg-' + itemId + '" src="' + data.image_url + '" style="width:100%; height:115px; object-fit:contain; border-radius:8px; background:#f8fafc;">';
+                    }}
+                }}
+                if (st) st.textContent = '✅ Imepanda';
+            }} else {{
+                if (st) st.textContent = '❌ Imeshindwa';
+            }}
+        }} catch (e) {{
+            if (st) st.textContent = '❌ Tatizo la mtandao';
+        }}
+    }}
     </script>
     {FOOTER}
 </body>
 </html>"""
+
+
 @app.post("/author/hardware/add")
 async def author_add_hardware(
     request: Request,
@@ -11587,6 +11660,49 @@ def check_track_payment_status(reference: str):
             "status": st_now,
             "otp_pin": otp_pin if is_paid else "",
         })
+@app.get("/author/hardware/template.xlsx")
+def download_hardware_excel_template():
+    xml_content = """<?xml version="1.0"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+ <Worksheet ss:Name="Vifaa_Hardware">
+  <Table>
+   <Row>
+    <Cell><Data ss:Type="String">SKU</Data></Cell>
+    <Cell><Data ss:Type="String">Jina_la_Kifaa</Data></Cell>
+    <Cell><Data ss:Type="String">Kipimo</Data></Cell>
+    <Cell><Data ss:Type="String">Saizi_Rangi</Data></Cell>
+    <Cell><Data ss:Type="String">Uzito_Kg</Data></Cell>
+    <Cell><Data ss:Type="String">Bei_TZS</Data></Cell>
+    <Cell><Data ss:Type="String">Idadi_Stock</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">HW-001</Data></Cell>
+    <Cell><Data ss:Type="String">Saruji Twiga</Data></Cell>
+    <Cell><Data ss:Type="String">Mfuko</Data></Cell>
+    <Cell><Data ss:Type="String">42.5N</Data></Cell>
+    <Cell><Data ss:Type="Number">50.0</Data></Cell>
+    <Cell><Data ss:Type="Number">18500</Data></Cell>
+    <Cell><Data ss:Type="Number">100</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">HW-002</Data></Cell>
+    <Cell><Data ss:Type="String">Nondo 12mm</Data></Cell>
+    <Cell><Data ss:Type="String">Pcs</Data></Cell>
+    <Cell><Data ss:Type="String">D12 x 12m</Data></Cell>
+    <Cell><Data ss:Type="Number">10.5</Data></Cell>
+    <Cell><Data ss:Type="Number">19500</Data></Cell>
+    <Cell><Data ss:Type="Number">80</Data></Cell>
+   </Row>
+  </Table>
+ </Worksheet>
+</Workbook>"""
+    return Response(
+        content=xml_content.strip(),
+        media_type="application/vnd.ms-excel",
+        headers={"Content-Disposition": "attachment; filename=Gophigo_Hardware_Custom_Form.xls"},
+    )
 
 @app.get("/author/hardware/template.csv")
 def download_hardware_csv_template():
@@ -11607,6 +11723,7 @@ async def author_upload_hardware_csv(request: Request, product_id: int, sheet_fi
     import csv
     import io
     from urllib.parse import quote
+    import xml.etree.ElementTree as ET
 
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
@@ -11614,10 +11731,34 @@ async def author_upload_hardware_csv(request: Request, product_id: int, sheet_fi
 
     raw_bytes = await sheet_file.read()
     text_data = raw_bytes.decode("utf-8-sig", errors="ignore").strip()
-    lines = [ln for ln in text_data.splitlines() if ln.strip()]
-    if lines and lines[0].lower().startswith("sep="):
-        lines = lines[1:]
-    delim = ";" if ("\n".join(lines[:5])).count(";") > ("\n".join(lines[:5])).count(",") else ","
+    rows_to_process = []
+
+    if text_data.startswith("<?xml") or "<Workbook" in text_data[:400]:
+        try:
+            root = ET.fromstring(text_data)
+            ns = {"ss": "urn:schemas-microsoft-com:office:spreadsheet"}
+            for idx_r, row_el in enumerate(root.findall(".//ss:Worksheet/ss:Table/ss:Row", ns)):
+                cells_vals = []
+                for cell_el in row_el.findall("ss:Cell", ns):
+                    data_el = cell_el.find("ss:Data", ns)
+                    cells_vals.append((data_el.text or "").strip() if data_el is not None else "")
+                if not any(cells_vals):
+                    continue
+                if idx_r == 0 and any(k in "".join(cells_vals).lower() for k in ("jina", "kifaa", "name", "bei", "price", "sku")):
+                    continue
+                rows_to_process.append(cells_vals)
+        except Exception as xml_err:
+            print("Hardware Excel XML parse error:", xml_err)
+
+    if not rows_to_process:
+        lines = [ln for ln in text_data.splitlines() if ln.strip()]
+        if lines and lines[0].lower().startswith("sep="):
+            lines = lines[1:]
+        delim = ";" if ("\n".join(lines[:5])).count(";") > ("\n".join(lines[:5])).count(",") else ","
+        for idx_r, r in enumerate(csv.reader(io.StringIO("\n".join(lines)), delimiter=delim)):
+            if idx_r == 0 and any(k in "".join(r).lower() for k in ("jina", "kifaa", "name", "bei", "price", "sku")):
+                continue
+            rows_to_process.append(r)
 
     created = 0
     with Session(engine) as session:
@@ -11626,12 +11767,9 @@ async def author_upload_hardware_csv(request: Request, product_id: int, sheet_fi
         if not author or not hw or hw.author_id != author.id or hw.category != "Hardware":
             return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
 
-        for idx_r, r in enumerate(csv.reader(io.StringIO("\n".join(lines)), delimiter=delim)):
+        for r in rows_to_process:
             if not r or len(r) < 6:
                 continue
-            if idx_r == 0 and any(k in "".join(r).lower() for k in ("jina", "kifaa", "name", "bei", "price", "sku")):
-                continue
-
             sku_v = str(r[0] or "").strip() or f"HW-{uuid.uuid4().hex[:5].upper()}"
             name_v = str(r[1] or "").strip()
             unit_v = str(r[2] or "Mfuko").strip() or "Mfuko"
@@ -11673,7 +11811,6 @@ async def author_upload_hardware_csv(request: Request, product_id: int, sheet_fi
         url=f"/author/hardware?msg={quote(f'Vifaa {created} vimepakiwa! Sasa pakia au piga picha moja moja kwa kila kifaa.')}",
         status_code=303,
     )
-
 
 @app.post("/author/hardware/item-photo-ajax/{item_id}")
 def author_upload_hardware_item_photo_ajax(request: Request, item_id: int, item_photo: UploadFile = File(...)):
