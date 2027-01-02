@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO      
 import json          
-import os                          
+import os                           
 import random                                     
 from typing import Optional                     
 import uuid              
@@ -3853,7 +3853,7 @@ async def author_add_stay_property(
     return RedirectResponse(url="/author/stays", status_code=303)
 
 @app.get("/author/restaurants", response_class=HTMLResponse)
-def author_manage_restaurants(request: Request):
+def author_manage_restaurants(request: Request, msg: str = "", err: str = ""):
     author_email = get_signed_cookie(request, "author_email")
     if not author_email:
         return RedirectResponse(url="/login?next=/author/restaurants", status_code=303)
@@ -3864,101 +3864,96 @@ def author_manage_restaurants(request: Request):
             return RedirectResponse(url="/login?next=/author/restaurants", status_code=303)
 
         restaurants = session.exec(
-            select(Product).where(Product.author_id == author.id, Product.category == "Restaurant")
+            select(Product)
+            .where(Product.author_id == author.id, Product.category == "Restaurant")
+            .order_by(Product.id.desc())
         ).all()
 
-        rows = ""
+        target_rest_id = restaurants[0].id if restaurants else 0
+
+        rest_rows = ""
+        menu_photo_cards = ""
         for r in restaurants:
-            menu_items = session.exec(select(RestaurantMenuItem).where(RestaurantMenuItem.product_id == r.id)).all()
-            menu_summary = ", ".join([f"{m.item_name} (TZS {m.price:,.0f})" for m in menu_items]) or "Hakuna menyu"
-            pics = json.loads(r.gallery_images or "[]")
-            pay_info = f"{r.payout_method or '-'}: {r.payout_account or '-'}"
-            st_color = "#27ae60" if r.status == "Approved" else "#e67e22"
-            rows += f"""
-            <tr>
-                <td style="padding:10px; border-bottom:1px solid #eee;">
-                    <span style="background:#d35400; color:white; padding:3px 8px; border-radius:4px; font-size:11px;">Restaurant</span>
-                    <strong style="margin-left:6px;">{r.title}</strong>
-                    <div style="font-size:11px; color:#7f8c8d; margin-top:3px;">📸 Picha {len(pics)} • 💳 {pay_info}</div>
+            m_items = session.exec(
+                select(RestaurantMenuItem).where(RestaurantMenuItem.product_id == r.id).order_by(RestaurantMenuItem.id.desc())
+            ).all()
+            menu_preview = ", ".join(
+                f"{m.item_name} [{m.category_tag or 'Main Dish'} @ TZS {float(m.price or 0):,.0f}]"
+                for m in m_items[:5]
+            ) or "Hakuna menyu bado"
+            pics = json.loads(r.gallery_images or "[]") or ([r.cover_image] if r.cover_image else [])
+            st_color = "#16a34a" if r.status == "Approved" else ("#dc2626" if r.status == "Rejected" else "#d97706")
+            rest_rows += f"""
+            <tr style="border-bottom:1px solid #e2e8f0;">
+                <td style="padding:10px; vertical-align:top;">
+                    <strong>{str(r.title).replace("<", "&lt;")}</strong><br>
+                    <small style="color:#64748b;">📍 {r.region or '-'} ({r.district or '-'}) • 📸 {len(pics)}</small><br>
+                    <small style="color:#334155;">💳 {r.payout_method or '-'}: <strong>{r.payout_account or '-'}</strong></small>
                 </td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">{r.region or r.region_code} ({r.district or '-'})</td>
-                <td style="padding:10px; border-bottom:1px solid #eee; font-size:12.5px;">{menu_summary}</td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">
-                    <div style="color:{st_color}; font-weight:bold; margin-bottom:6px;">{r.status}</div>
-                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                        <a href="/author/restaurants/edit/{r.id}" style="background:#2980b9; color:white; padding:5px 10px; border-radius:5px; text-decoration:none; font-size:11.5px; font-weight:bold;">✏️ Edit Mgahawa &amp; Menyu</a>
-                        <form action="/author/restaurants/delete/{r.id}" method="POST" onsubmit="return confirm('Una uhakika unataka kufuta mgahawa huu?');" style="margin:0;">
-                            <button type="submit" style="background:#e74c3c; color:white; border:none; padding:5px 9px; border-radius:5px; font-size:11.5px; font-weight:bold; cursor:pointer;">🗑️ Futa</button>
-                        </form>
-                    </div>
+                <td style="padding:10px; vertical-align:top; font-size:12.5px; color:#334155;">
+                    <strong>Menyu ({len(m_items)}):</strong><br>{menu_preview}
+                </td>
+                <td style="padding:10px; vertical-align:top;">
+                    <span style="color:{st_color}; font-weight:800;">{r.status}</span><br>
+                    <a href="/restaurant/{r.id}" target="_blank" style="display:inline-block; margin-top:4px; font-size:12px; color:#2563eb; text-decoration:none; font-weight:700;">👁️ Fungua Mgahawa</a><br>
+                    <a href="/author/restaurants/edit/{r.id}" style="display:inline-block; margin-top:4px; font-size:12px; color:#d97706; text-decoration:none; font-weight:700;">✏️ Hariri &amp; Menyu</a>
                 </td>
             </tr>
             """
 
-        orders_rows = ""
-        raw_orders = session.exec(
-            select(Purchase)
-            .where(Purchase.author_id == author.id, Purchase.format_bought == "Restaurant")
-            .order_by(Purchase.id.desc())
-        ).all()
-
-        for o in raw_orders[:30]:
-            extra = session.execute(
-                text("SELECT fulfillment_type, vehicle_type, delivery_address, order_details, rider_name, rider_phone, delivery_status, delivery_fare FROM purchase WHERE id = :pid"),
-                {"pid": o.id},
-            ).first()
-            f_type = (extra[0] if extra else "Delivery") or "Delivery"
-            v_type = (extra[1] if extra else "Bodaboda") or "Bodaboda"
-            addr = (extra[2] if extra else "-") or "-"
-            details = (extra[3] if extra else o.book_title) or o.book_title
-            r_name = extra[4] if extra else None
-            r_phone = extra[5] if extra else None
-            d_status = (extra[6] if extra else "preparing") or "preparing"
-            d_fare = float((extra[7] if extra else 0) or 0)
-
-            adv_amt = round(float(o.partner_share or 0) * 0.25, 0)
-            esc_amt = round(float(o.partner_share or 0) * 0.75, 0)
-
-            if d_status == "delivered":
-                action_cell = '<span style="color:#27ae60; font-weight:bold;">✅ Imefika (100% Imelipwa)</span>'
-            elif r_phone:
-                action_cell = (
-                    f'<div style="font-size:12px;">🏍️ <strong>{r_name}</strong> ({v_type})<br>📞 {r_phone}</div>'
-                    f'<a href="/track/{o.reference}" target="_blank" style="display:inline-block; margin-top:4px; background:#2980b9; color:white; padding:4px 8px; border-radius:5px; text-decoration:none; font-size:11px;">📍 Fuatilia GPS</a>'
+            for m in m_items:
+                img_html = (
+                    f'<img id="menuimg-{m.id}" src="{m.image_url}" style="width:100%; height:115px; object-fit:cover; border-radius:8px; background:#f8fafc;">'
+                    if getattr(m, "image_url", None)
+                    else f'<div id="menuimg-{m.id}" style="width:100%; height:115px; border-radius:8px; background:#fffbeb; border:1px dashed #f59e0b; display:flex; align-items:center; justify-content:center; font-weight:800; color:#92400e; font-size:12.5px;">🍽️ Bado Picha</div>'
                 )
-            else:
-                action_cell = f"""
-                <form action="/author/restaurants/dispatch/{o.id}" method="POST" style="display:grid; gap:5px; min-width:190px;">
-                    <select name="vehicle_type" style="padding:5px; border:1px solid #ccc; border-radius:5px; font-size:12px;">
-                        <option value="{v_type}">Chombo: {v_type}</option>
-                        <option value="Bodaboda">🏍️ Bodaboda</option>
-                        <option value="Bajaji">🛺 Bajaji</option>
-                        <option value="Daladala">🚐 Daladala / Van</option>
-                    </select>
-                    <input type="text" name="rider_name" placeholder="Jina la Dereva" required style="padding:5px; border:1px solid #ccc; border-radius:5px; font-size:12px;">
-                    <input type="tel" name="rider_phone" placeholder="Simu ya Dereva (07...)" required style="padding:5px; border:1px solid #ccc; border-radius:5px; font-size:12px;">
-                    <button type="submit" style="background:#27ae60; color:white; border:none; padding:6px; border-radius:5px; font-weight:bold; cursor:pointer; font-size:11.5px;">🚀 Kabidhi Dereva &amp; Tuma GPS</button>
-                </form>
+                menu_photo_cards += f"""
+                <div style="background:white; border:1px solid #cbd5e1; border-radius:10px; padding:11px; text-align:center; display:flex; flex-direction:column; justify-content:space-between;">
+                    <div>
+                        <div style="margin-bottom:8px;">{img_html}</div>
+                        <strong style="display:block; font-size:13.5px; color:#0f172a;">{str(m.item_name).replace("<", "&lt;")}</strong>
+                        <small style="color:#64748b;">{str(m.category_tag or 'Main Dish').replace("<", "&lt;")} • TZS {float(m.price or 0):,.0f}</small>
+                    </div>
+                    <div style="margin-top:8px;">
+                        <input type="file" id="menufile-{m.id}" accept="image/*" capture="environment" style="display:none;" onchange="uploadMenuItemPhoto({m.id}, this)">
+                        <button type="button" onclick="document.getElementById('menufile-{m.id}').click()" style="width:100%; background:#0f172a; color:#facc15; border:none; padding:7px 10px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12px;">📷 Picha</button>
+                        <div id="menustatus-{m.id}" style="font-size:11px; font-weight:700; color:#16a34a; margin-top:4px;"></div>
+                    </div>
+                </div>
                 """
 
-            orders_rows += f"""
-            <tr>
-                <td style="padding:10px; border-bottom:1px solid #eee;">
-                    <strong>#{o.reference}</strong><br>
-                    <small style="color:#7f8c8d;">{f_type} • {addr}</small>
-                    <div style="font-size:12px; margin-top:3px;">{details}</div>
-                </td>
-                <td style="padding:10px; border-bottom:1px solid #eee; font-size:12.5px;">
-                    Advance (25%): <strong style="color:#27ae60;">TZS {adv_amt:,.0f}</strong><br>
-                    Escrow (75%): <strong>TZS {esc_amt:,.0f}</strong><br>
-                    Nauli Dereva: TZS {d_fare:,.0f}
-                </td>
-                <td style="padding:10px; border-bottom:1px solid #eee;">{action_cell}</td>
-            </tr>
+        bulk_menu_box = ""
+        menu_photo_section = ""
+        if restaurants:
+            bulk_menu_box = f"""
+            <div style="background:#fffbeb; border:1.5px dashed #d97706; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:22px;">
+                <div>
+                    <strong style="font-size:13px; color:#92400e;">📋 Pakia Menyu Nyingi kwa Excel / CSV (Bila Picha Kwanza):</strong>
+                    <div style="font-size:12px; color:#78350f;">Pakua fomu, ijaze, pakia hapa, kisha tumia kitufe cha <strong>📷 Picha</strong> kwenye kadi za chini.</div>
+                    <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap;">
+                        <a href="/author/restaurants/template.xlsx" style="background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Excel (.xls)</a>
+                        <a href="/author/restaurants/template.csv" style="background:#334155; color:white; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua CSV</a>
+                    </div>
+                </div>
+                <form action="/author/restaurants/upload-file/{target_rest_id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
+                    <input type="file" name="sheet_file" accept=".xls,.csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
+                    <button type="submit" style="background:#d97706; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu ya Menyu</button>
+                </form>
+            </div>
             """
 
-        saved_phone = author.payout_account or author.phone_number or ""
-        saved_name = author.payout_account_name or author.fullname or ""
+            menu_photo_section = f"""
+            <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-bottom:24px; border-top:4px solid #2563eb;">
+                <h3 style="margin:0 0 6px; color:#1e3a8a;">📷 Pakia Picha Moja Moja kwa Kila Chakula / Kinywaji</h3>
+                <p style="margin:0 0 14px; color:#64748b; font-size:13px;">Bonyeza <strong>📷 Picha</strong> kupiga au kuchagua picha ya chakula/kinywaji moja kwa moja.</p>
+                <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(195px, 1fr)); gap:12px;">
+                    {menu_photo_cards or '<p style="grid-column:1/-1; color:#64748b; text-align:center;">Hakuna vipengele vya menyu vilivyohifadhiwa bado.</p>'}
+                </div>
+            </div>
+            """
+
+        saved_phone = str(author.payout_account or author.phone_number or "").replace('"', "&quot;")
+        saved_name = str(author.payout_account_name or author.fullname or "").replace('"', "&quot;")
 
     region_options = "".join(
         f'<option value="{reg}" {"selected" if reg == "Dar es Salaam" else ""}>{reg}</option>'
@@ -3970,290 +3965,145 @@ def author_manage_restaurants(request: Request):
     )
     regions_json = json.dumps(TZ_REGIONS_DISTRICTS)
 
-    return f"""
-    <!DOCTYPE html>
-    <html>
-    <head>
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Sajili Mgahawa Wako — Gophigo</title>
-    </head>
-    <body style="font-family:Poppins, Arial, sans-serif; background:#f4f6f9; margin:0;">
-        {get_navbar(request)}
-        <div style="max-width:980px; margin:30px auto; padding:0 15px;">
-            <div style="background:white; padding:24px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:20px;">
-                <h2 style="margin:0 0 6px; color:#2c3e50;">🍽️ Sajili Mgahawa Wako (Delivery, Take-Away &amp; Table Booking)</h2>
-                <p style="color:#7f8c8d; font-size:13px; margin-top:0;">Unapokea <strong>25% Advance</strong> mara oda ikilipwa na <strong>75%</strong> mteja akipokea chakula (PIN ya tarakimu 4).</p>
-                <form action="/author/restaurants/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px; margin-top:16px;">
-                    <input type="text" name="title" placeholder="Jina la Mgahawa (mfano: Gophigo Kitchen)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                    <select name="region" id="restRegionSelect" onchange="updateRestDistricts()" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                        {region_options}
-                    </select>
-                    <select name="district" id="restDistrictSelect" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                        {default_districts}
-                    </select>
-                    <input type="text" name="street_landmark" placeholder="Mtaa / Kata (mfano: Kasulu Mjini / Mjimwema)" style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                    <input type="tel" name="contact_phone" value="{saved_phone}" placeholder="Simu ya Mgahawa (Kwa Wateja)" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
+    banner = ""
+    if msg:
+        banner = f'<div style="background:#dcfce7; color:#166534; padding:12px 16px; border-radius:10px; margin-bottom:16px; font-weight:700;">✅ {str(msg).replace("<", "&lt;")}</div>'
+    elif err:
+        banner = f'<div style="background:#fee2e2; color:#991b1b; padding:12px 16px; border-radius:10px; margin-bottom:16px; font-weight:700;">⚠️ {str(err).replace("<", "&lt;")}</div>'
 
-                    <!-- MENYU YA LAZIMA WAKATI WA USAJILI (ANGALAU VYAKULA/VINYWAJI 3) -->
-                    <div style="grid-column: 1 / -1; background:#fff8f1; padding:14px; border-radius:10px; border:1.5px solid #f39c12;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-                            <div>
-                                <strong style="font-size:14px; color:#d35400;">🍲 Menyu ya Mgahawa (LAZIMA — Weka Angalau Vyakula/Vinywaji 3):</strong>
-                                <div style="font-size:12px; color:#7f8c8d;">Mfumo hautaruhusu kusajili mgahawa bila angalau vitu 3 kwenye menyu.</div>
-                            </div>
-                            <button type="button" onclick="addRegMenuRow()" style="background:#2c3e50; color:#f1c40f; border:none; padding:7px 12px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12px;">
-                                + Ongeza Mstari
-                            </button>
-                        </div>
-                        <div id="regMenuContainer" style="display:grid; gap:8px;">
-                            <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
-                                <input type="text" name="menu_names" placeholder="1. Chakula / Kinywaji (Lazima)" required style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                                <select name="menu_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                                    <option value="Main Dish">Chakula Kikuu</option>
-                                    <option value="Nyama & Bites">Nyama &amp; Bites</option>
-                                    <option value="Breakfast">Supu / Breakfast</option>
-                                    <option value="Drinks">Vinywaji</option>
-                                </select>
-                                <input type="number" name="menu_prices" placeholder="Bei TZS" min="500" required style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                            </div>
-                            <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
-                                <input type="text" name="menu_names" placeholder="2. Chakula / Kinywaji (Lazima)" required style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                                <select name="menu_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                                    <option value="Main Dish">Chakula Kikuu</option>
-                                    <option value="Nyama & Bites">Nyama &amp; Bites</option>
-                                    <option value="Breakfast">Supu / Breakfast</option>
-                                    <option value="Drinks">Vinywaji</option>
-                                </select>
-                                <input type="number" name="menu_prices" placeholder="Bei TZS" min="500" required style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                            </div>
-                            <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
-                                <input type="text" name="menu_names" placeholder="3. Chakula / Kinywaji (Lazima)" required style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                                <select name="menu_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                                    <option value="Drinks">Vinywaji</option>
-                                    <option value="Main Dish">Chakula Kikuu</option>
-                                    <option value="Nyama & Bites">Nyama &amp; Bites</option>
-                                    <option value="Breakfast">Supu / Breakfast</option>
-                                </select>
-                                <input type="number" name="menu_prices" placeholder="Bei TZS" min="500" required style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                            </div>
-                            <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
-                                <input type="text" name="menu_names" placeholder="4. Chakula / Kinywaji (Hiari)" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                                <select name="menu_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                                    <option value="Main Dish">Chakula Kikuu</option>
-                                    <option value="Nyama & Bites">Nyama &amp; Bites</option>
-                                    <option value="Breakfast">Supu / Breakfast</option>
-                                    <option value="Drinks">Vinywaji</option>
-                                </select>
-                                <input type="number" name="menu_prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                            </div>
-                            <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;">
-                                <input type="text" name="menu_names" placeholder="5. Chakula / Kinywaji (Hiari)" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                                <select name="menu_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                                    <option value="Drinks">Vinywaji</option>
-                                    <option value="Main Dish">Chakula Kikuu</option>
-                                    <option value="Nyama & Bites">Nyama &amp; Bites</option>
-                                    <option value="Breakfast">Supu / Breakfast</option>
-                                </select>
-                                <input type="number" name="menu_prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">
-                            </div>
-                        </div>
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Migahawa — Gophigo</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body style="font-family:'Poppins', Arial, sans-serif; background:#f4f6f9; margin:0; color:#1e293b;">
+    {get_navbar(request)}
+    <div style="max-width:980px; margin:28px auto; padding:0 15px;">
+        {banner}
+
+        <div style="background:white; padding:24px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-bottom:24px;">
+            <h2 style="margin:0 0 6px; color:#0f172a;">🍽️ Sajili Mgahawa (Delivery, Take-Away &amp; Table Booking)</h2>
+            <p style="margin:0 0 16px; color:#64748b; font-size:13px;">Weka taarifa za mgahawa, GPS/eneo, Lipa Namba/akaunti yako, na picha angalau 3 za mgahawa/vyakula.</p>
+
+            <form action="/author/restaurants/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:10px;">
+                <input type="text" name="title" placeholder="Jina la Mgahawa (mfano: Gophigo Kitchen Kigamboni)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+                <select name="region" id="restRegSel" onchange="updateRestDists()" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
+                    {region_options}
+                </select>
+                <select name="district" id="restDistSel" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
+                    {default_districts}
+                </select>
+                <input type="text" name="street_landmark" placeholder="Mtaa / Eneo (mfano: Mjimwema)" style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+                <input type="tel" name="contact_phone" value="{saved_phone}" placeholder="Simu ya Mgahawa (07...)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+
+                <div style="grid-column:1 / -1; background:#f8fafc; padding:12px; border-radius:8px; border:1px solid #e2e8f0;">
+                    <strong style="font-size:13px; color:#0f172a; display:block; margin-bottom:8px;">💳 Taarifa za Kupokea Malipo:</strong>
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:10px;">
+                        <select name="payout_method" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
+                            <option value="Lipa Namba - M-Pesa">Lipa Namba - M-Pesa</option>
+                            <option value="Lipa Namba - Mixx by Yas">Lipa Namba - Mixx by Yas</option>
+                            <option value="Lipa Namba - Airtel Money">Lipa Namba - Airtel Money</option>
+                            <option value="Lipa Namba - Benki (TANQR)">Lipa Namba - Benki (TANQR)</option>
+                            <option value="Simu - M-Pesa">Simu - M-Pesa</option>
+                            <option value="Benki - CRDB">Benki - CRDB</option>
+                            <option value="Benki - NMB">Benki - NMB</option>
+                        </select>
+                        <input type="text" name="payout_account" value="{saved_phone}" placeholder="Lipa Namba / Simu / Akaunti" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
+                        <input type="text" name="payout_account_name" value="{saved_name}" placeholder="Jina la Mpokeaji" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
                     </div>
+                </div>
 
-                    <div style="grid-column: 1 / -1; background:#eef9f1; padding:12px; border-radius:8px; border:1px solid #b7e4c7; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-                        <div>
-                            <strong style="font-size:13px; color:#1b4332;">📍 Mahali Ulipo Mgahawa (GPS Kwa Ajili ya Kupima Nauli):</strong>
-                            <div id="restGpsStatus" style="font-size:12px; color:#2d6a4f;">Bonyeza kitufe kupima eneo la mgahawa wako</div>
-                        </div>
-                        <input type="hidden" name="latitude" id="restLatInput">
-                        <input type="hidden" name="longitude" id="restLngInput">
-                        <button type="button" onclick="captureRestGps()" style="background:#2d6a4f; color:white; border:none; padding:9px 14px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:12.5px;">
-                            📍 Chukua GPS ya Mgahawa
-                        </button>
-                    </div>
+                <div style="grid-column:1 / -1; background:#fffbeb; padding:14px; border-radius:8px; border:1.5px dashed #d97706;">
+                    <label style="display:block; font-size:13px; font-weight:700; color:#92400e; margin-bottom:6px;">
+                        📸 Picha za Mgahawa &amp; Vyakula (Chagua Picha Angalau 3):
+                    </label>
+                    <input type="file" name="photos" accept="image/*" multiple required style="width:100%; padding:8px; background:white; border:1px solid #cbd5e1; border-radius:7px; box-sizing:border-box;">
+                </div>
 
-                    <div style="grid-column: 1 / -1; background:#f8f9fa; padding:12px; border-radius:8px; border:1px solid #e1e8ed;">
-                        <strong style="font-size:13px; color:#2c3e50; display:block; margin-bottom:8px;">💳 Taarifa za Kupokea Malipo (Lipa Namba, Simu au Benki):</strong>
-                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px;">
-                            <select name="payout_method" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                                <optgroup label="🏪 Lipa Namba (Merchant Till / TANQR)">
-                                    <option value="Lipa Namba - M-Pesa">Lipa Namba - M-Pesa</option>
-                                    <option value="Lipa Namba - Mixx by Yas">Lipa Namba - Mixx by Yas (Tigo)</option>
-                                    <option value="Lipa Namba - Airtel Money">Lipa Namba - Airtel Money</option>
-                                    <option value="Lipa Namba - Halopesa">Lipa Namba - Halopesa</option>
-                                    <option value="Lipa Namba - Benki (TANQR)">Lipa Namba - Benki (TANQR)</option>
-                                </optgroup>
-                                <optgroup label="📱 Namba ya Simu ya Kawaida">
-                                    <option value="Simu - M-Pesa">Simu - Vodacom M-Pesa</option>
-                                    <option value="Simu - Mixx by Yas">Simu - Mixx by Yas</option>
-                                    <option value="Simu - Airtel Money">Simu - Airtel Money</option>
-                                    <option value="Simu - Halopesa">Simu - Halopesa</option>
-                                </optgroup>
-                                <optgroup label="🏦 Akaunti ya Benki">
-                                    <option value="Benki - CRDB">Benki - CRDB</option>
-                                    <option value="Benki - NMB">Benki - NMB</option>
-                                    <option value="Benki - NBC">Benki - NBC</option>
-                                    <option value="Benki - TCB">Benki - TCB</option>
-                                </optgroup>
-                            </select>
-                            <input type="text" name="payout_account" value="{saved_phone}" placeholder="Weka Lipa Namba, Simu au Akaunti" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                            <input type="text" name="payout_account_name" value="{saved_name}" placeholder="Jina la Lipa Namba / Mpokeaji" required style="padding:10px; border:1px solid #ccc; border-radius:6px;">
-                        </div>
-                    </div>
+                <div style="grid-column:1 / -1; background:#fff8e1; border:1.5px solid #f59e0b; padding:12px 14px; border-radius:8px; display:flex; align-items:flex-start; gap:10px;">
+                    <input type="checkbox" id="acceptRestTerms" name="accept_driver_terms" value="yes" required style="margin-top:4px; width:18px; height:18px; cursor:pointer;">
+                    <label for="acceptRestTerms" style="font-size:12.5px; color:#78350f; line-height:1.5; cursor:pointer;">
+                        <strong>Masharti ya Huduma &amp; Delivery PIN:</strong> Ninakubali masharti ya <strong>GOPHIGO</strong> na nitawajibika kwa ubora wa chakula/vinywaji, bei, na uthibitisho wa Delivery PIN.
+                    </label>
+                </div>
 
-                    <div style="grid-column: 1 / -1; background:#fffaf5; padding:14px; border-radius:8px; border:1.5px dashed #e67e22;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-                            <label style="font-size:13px; font-weight:bold; color:#2c3e50;">
-                                📸 Picha za Mgahawa &amp; Vyakula (Angalau 3):
-                            </label>
-                            <span id="restCounterBadge" style="background:#e74c3c; color:white; padding:4px 10px; border-radius:12px; font-size:12px; font-weight:bold;">
-                                Picha zilizochaguliwa: 0 (Zinahitajika 3+)
-                            </span>
-                        </div>
-                        <input type="file" id="restHiddenPhotos" name="photos" accept="image/*" multiple style="display:none;">
-                        <input type="file" id="restPickerBtn" accept="image/*" multiple style="display:none;">
-                        <button type="button" onclick="document.getElementById('restPickerBtn').click()" style="background:#e67e22; color:white; border:none; padding:9px 16px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:13px;">
-                            + Chagua / Ongeza Picha (Moja moja au Nyingi)
-                        </button>
-                        <div id="restPreviewGrid" style="display:flex; flex-wrap:wrap; gap:10px; margin-top:12px;"></div>
-                    </div>
-                    <div style="grid-column: 1 / -1; background:#fff8e1; border:1.5px solid #f59e0b; padding:12px 14px; border-radius:8px; display:flex; align-items:flex-start; gap:10px;">
-                        <input type="checkbox" id="acceptRestTerms" name="accept_terms" value="yes" required style="margin-top:4px; width:18px; height:18px; cursor:pointer;">
-                        <label for="acceptRestTerms" style="font-size:12.5px; color:#78350f; line-height:1.5; cursor:pointer;">
-                            <strong>Mkataba &amp; Uwajibikaji (Terms &amp; Conditions):</strong> Ninakubali Vigezo na Masharti ya <strong>GOPHIGO</strong>. Ninathibitisha kuwa taarifa, bei, na picha nilizopakia ni sahihi, na nitawajibika kikamilifu kwa hasara, ucheleweshaji, au kasoro yoyote itakayosababishwa na upande wangu kwa mteja.
-                        </label>
-                    </div>
-                    
-                    <button type="submit" id="saveRestSubmitBtn" style="background:#2ecc71; color:white; border:none; padding:13px; border-radius:6px; font-weight:bold; cursor:pointer; grid-column: 1 / -1; font-size:15px;">
-                        Hifadhi Mgahawa &amp; Menyu Yangu
-                    </button>
-                </form>
-            </div>
-
-            <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto; margin-bottom:20px;">
-                <h3 style="margin-top:0; color:#2c3e50;">Migahawa Yako Iliyosajiliwa</h3>
-                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:14px;">
-                    <thead>
-                        <tr style="background:#f8f9fa;">
-                            <th style="padding:10px;">Mgahawa</th>
-                            <th style="padding:10px;">Mahali</th>
-                            <th style="padding:10px;">Menyu ya Vyakula</th>
-                            <th style="padding:10px;">Hali &amp; Hariri</th>
-                        </tr>
-                    </thead>
-                    <tbody>{rows or '<tr><td colspan="4" style="padding:20px; text-align:center; color:#7f8c8d;">Bado hujasajili mgahawa wowote.</td></tr>'}</tbody>
-                </table>
-            </div>
-
-            <div style="background:white; padding:20px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.06); overflow-x:auto;">
-                <h3 style="margin-top:0; color:#2c3e50;">🛵 Oda za Wateja &amp; Kukabidhi Madereva (Bodaboda / Bajaji / Daladala)</h3>
-                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
-                    <thead>
-                        <tr style="background:#f8f9fa;">
-                            <th style="padding:10px;">Oda &amp; Maelezo</th>
-                            <th style="padding:10px;">Mgao (25% / 75%)</th>
-                            <th style="padding:10px;">Dereva &amp; Tracking</th>
-                        </tr>
-                    </thead>
-                    <tbody>{orders_rows or '<tr><td colspan="3" style="padding:18px; text-align:center; color:#7f8c8d;">Bado hakuna oda ya chakula.</td></tr>'}</tbody>
-                </table>
-            </div>
+                <button type="submit" style="grid-column:1 / -1; background:#16a34a; color:white; border:none; padding:13px; border-radius:8px; font-weight:800; font-size:15px; cursor:pointer;">
+                    💾 Hifadhi Mgahawa
+                </button>
+            </form>
         </div>
 
-        <script>
-        const TZ_DATA = {regions_json};
-        function updateRestDistricts() {{
-            const reg = document.getElementById('restRegionSelect').value;
-            const distSel = document.getElementById('restDistrictSelect');
-            distSel.innerHTML = '';
-            (TZ_DATA[reg] || []).forEach(function(d) {{
-                const opt = document.createElement('option');
-                opt.value = d;
-                opt.textContent = d;
-                distSel.appendChild(opt);
+        {bulk_menu_box}
+        {menu_photo_section}
+
+        <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); overflow-x:auto;">
+            <h3 style="margin:0 0 12px; color:#0f172a;">🍽️ Migahawa Yako Iliyosajiliwa</h3>
+            <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13.5px;">
+                <thead>
+                    <tr style="background:#f8fafc; border-bottom:2px solid #e2e8f0;">
+                        <th style="padding:10px;">Mgahawa &amp; Malipo</th>
+                        <th style="padding:10px;">Menyu Iliyopo</th>
+                        <th style="padding:10px;">Hali</th>
+                    </tr>
+                </thead>
+                <tbody>{rest_rows or '<tr><td colspan="3" style="padding:18px; text-align:center; color:#64748b;">Bado hujasajili mgahawa.</td></tr>'}</tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+    const REST_TZ_DATA = {regions_json};
+    function updateRestDists() {{
+        const reg = document.getElementById('restRegSel').value;
+        const distSel = document.getElementById('restDistSel');
+        distSel.innerHTML = '';
+        (REST_TZ_DATA[reg] || []).forEach(d => {{
+            const opt = document.createElement('option');
+            opt.value = d;
+            opt.textContent = d;
+            distSel.appendChild(opt);
+        }});
+    }}
+
+    async function uploadMenuItemPhoto(itemId, input) {{
+        if (!input.files || !input.files.length) return;
+        const st = document.getElementById('menustatus-' + itemId);
+        if (st) st.textContent = '⏳ Inapakia...';
+        const fd = new FormData();
+        fd.append('item_photo', input.files[0]);
+        try {{
+            const res = await fetch('/author/restaurants/menu-photo-ajax/' + itemId, {{
+                method: 'POST',
+                body: fd
             }});
-        }}
-
-        function addRegMenuRow() {{
-            const box = document.getElementById('regMenuContainer');
-            const idx = box.children.length + 1;
-            const row = document.createElement('div');
-            row.style.cssText = 'display:grid; grid-template-columns:2fr 1.2fr 1fr; gap:8px;';
-            row.innerHTML =
-                '<input type="text" name="menu_names" placeholder="' + idx + '. Chakula / Kinywaji" style="padding:9px; border:1px solid #ccc; border-radius:6px;">' +
-                '<select name="menu_tags" style="padding:9px; border:1px solid #ccc; border-radius:6px;"><option value="Main Dish">Chakula Kikuu</option><option value="Nyama & Bites">Nyama &amp; Bites</option><option value="Breakfast">Supu / Breakfast</option><option value="Drinks">Vinywaji</option></select>' +
-                '<input type="number" name="menu_prices" placeholder="Bei TZS" min="500" style="padding:9px; border:1px solid #ccc; border-radius:6px;">';
-            box.appendChild(row);
-        }}
-
-        function captureRestGps() {{
-            const st = document.getElementById('restGpsStatus');
-            if (!navigator.geolocation) {{
-                st.textContent = 'Kivinjari hakina GPS.';
-                return;
-            }}
-            st.textContent = 'Inatafuta GPS...';
-            navigator.geolocation.getCurrentPosition(function(pos) {{
-                document.getElementById('restLatInput').value = pos.coords.latitude.toFixed(6);
-                document.getElementById('restLngInput').value = pos.coords.longitude.toFixed(6);
-                st.textContent = '✅ GPS Imepatikana: ' + pos.coords.latitude.toFixed(5) + ', ' + pos.coords.longitude.toFixed(5);
-            }}, function() {{
-                st.textContent = '⚠️ Imeshindwa kupata GPS. Ruhusu Location kwenye simu/kompyuta.';
-            }});
-        }}
-
-        (function() {{
-            const picker = document.getElementById('restPickerBtn');
-            const hiddenInput = document.getElementById('restHiddenPhotos');
-            const grid = document.getElementById('restPreviewGrid');
-            const badge = document.getElementById('restCounterBadge');
-            let storedFiles = [];
-
-            function syncAndRender() {{
-                const dt = new DataTransfer();
-                storedFiles.forEach(function(f) {{ dt.items.add(f); }});
-                hiddenInput.files = dt.files;
-
-                const count = storedFiles.length;
-                if (count >= 3) {{
-                    badge.style.background = '#27ae60';
-                    badge.textContent = '✅ Picha zilizochaguliwa: ' + count + ' (Tayari kuhifadhi!)';
-                }} else {{
-                    badge.style.background = '#e74c3c';
-                    badge.textContent = 'Picha zilizochaguliwa: ' + count + ' (Bado ' + (3 - count) + ' kufika 3)';
-                }}
-
-                grid.innerHTML = '';
-                storedFiles.forEach(function(file, idx) {{
-                    const url = URL.createObjectURL(file);
-                    const card = document.createElement('div');
-                    card.style.cssText = 'position:relative; width:88px; height:88px; border-radius:8px; overflow:hidden; border:1px solid #cbd5e1; background:white;';
-                    card.innerHTML =
-                        '<img src="' + url + '" style="width:100%; height:100%; object-fit:cover;">' +
-                        '<span style="position:absolute; bottom:2px; left:4px; background:rgba(0,0,0,0.65); color:white; font-size:10px; padding:1px 5px; border-radius:4px;">#' + (idx + 1) + '</span>' +
-                        '<button type="button" style="position:absolute; top:2px; right:2px; background:#e74c3c; color:white; border:none; width:20px; height:20px; border-radius:50%; font-size:11px; cursor:pointer; line-height:1;">✕</button>';
-                    card.querySelector('button').onclick = function() {{
-                        storedFiles.splice(idx, 1);
-                        syncAndRender();
-                    }};
-                    grid.appendChild(card);
-                }});
-            }}
-
-            picker.addEventListener('change', function() {{
-                Array.from(picker.files).forEach(function(file) {{
-                    if (storedFiles.length < 8) {{
-                        storedFiles.push(file);
+            const data = await res.json();
+            if (data.ok) {{
+                if (data.image_url) {{
+                    const imgBox = document.getElementById('menuimg-' + itemId);
+                    if (imgBox) {{
+                        if (imgBox.tagName === 'IMG') {{
+                            imgBox.src = data.image_url;
+                        }} else {{
+                            imgBox.outerHTML = '<img id="menuimg-' + itemId + '" src="' + data.image_url + '" style="width:100%; height:115px; object-fit:cover; border-radius:8px; background:#f8fafc;">';
+                        }}
                     }}
-                }});
-                picker.value = '';
-                syncAndRender();
-            }});
-        }})();
-        </script>
-        {FOOTER}
-    </body>
-    </html>
-    """
+                }}
+                if (st) st.textContent = '✅ Imepanda';
+            }} else {{
+                if (st) st.textContent = '❌ Imeshindwa';
+            }}
+        }} catch (e) {{
+            if (st) st.textContent = '❌ Tatizo la mtandao';
+        }}
+    }}
+    </script>
+    {FOOTER}
+</body>
+</html>"""
+
 @app.get("/author/restaurants/template.xlsx")
 def download_restaurant_excel_template():
     xml_content = """<?xml version="1.0"?>
