@@ -1,7 +1,7 @@
 import asyncio  
 import base64
 from datetime import date, datetime, timedelta, timezone
-from io import BytesIO      
+from io import BytesIO       
 import json          
 import os                           
 import random                                     
@@ -3998,7 +3998,20 @@ def author_manage_restaurants(request: Request, msg: str = "", err: str = ""):
                 </select>
                 <input type="text" name="street_landmark" placeholder="Mtaa / Eneo (mfano: Mjimwema)" style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
                 <input type="tel" name="contact_phone" value="{saved_phone}" placeholder="Simu ya Mgahawa (07...)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
-
+                <div style="background:#fffbeb; border:1.5px dashed #d97706; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:22px;">
+    <div>
+        <strong style="font-size:13px; color:#92400e;">📋 Pakia Menyu Nyingi kwa Standard Excel / CSV (Bila Picha Kwanza):</strong>
+        <div style="font-size:12px; color:#78350f;">Sajili mgahawa kwanza (au chagua mgahawa wako), pakua fomu, ijaze, pakia hapa, kisha tumia <strong>📷 Picha</strong> kwa kila chakula/kinywaji.</div>
+        <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap;">
+            <a href="/author/restaurants/template.xlsx" style="background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Excel (.xls)</a>
+            <a href="/author/restaurants/template.csv" style="background:#334155; color:white; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua CSV</a>
+        </div>
+    </div>
+    <form action="/author/restaurants/upload-file/{target_rest_id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
+        <input type="file" name="sheet_file" accept=".xls,.csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
+        <button type="submit" style="background:#d97706; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu ya Menyu</button>
+    </form>
+</div>
                 <div style="grid-column:1 / -1; background:#f8fafc; padding:12px; border-radius:8px; border:1px solid #e2e8f0;">
                     <strong style="font-size:13px; color:#0f172a; display:block; margin-bottom:8px;">💳 Taarifa za Kupokea Malipo:</strong>
                     <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:10px;">
