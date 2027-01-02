@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO           
 import json          
-import os                               
+import os                                
 import random                                       
 from typing import Optional                       
 import uuid               
@@ -10172,6 +10172,60 @@ async def author_add_shop(request: Request):
             status_code=500,
         )
 
+@app.post("/author/shops/update-full-item/{item_id}")
+async def author_update_full_shop_item(request: Request, item_id: int):
+    from urllib.parse import quote
+
+    author_email = get_signed_cookie(request, "author_email")
+    if not author_email:
+        return RedirectResponse(url="/login", status_code=303)
+
+    form = await request.form()
+    new_name = str(form.get("item_name") or "").strip()
+    new_cat = str(form.get("category_tag") or "General").strip()
+    new_unit = str(form.get("unit") or "Pcs").strip()
+    new_var = str(form.get("variants") or "Standard").strip()
+    raw_price = str(form.get("price") or "0").strip()
+    raw_stock = str(form.get("stock_qty") or "0").strip()
+
+    with Session(engine) as session:
+        author = session.exec(select(Author).where(Author.email == author_email)).first()
+        it = session.get(ShopItem, item_id)
+        if not author or not it:
+            return HTMLResponse("<h1>Not found</h1>", status_code=404)
+
+        shop = session.get(Product, it.product_id)
+        if not shop or shop.author_id != author.id or shop.category != "Shop":
+            return HTMLResponse("<h1>Unauthorized</h1>", status_code=403)
+
+        try:
+            p_val = float(raw_price)
+        except ValueError:
+            p_val = float(it.price or 0)
+
+        try:
+            s_val = max(0, int(float(raw_stock)))
+        except ValueError:
+            s_val = int(it.stock_qty or 0)
+
+        if new_name:
+            it.item_name = new_name
+        it.category_tag = new_cat or "General"
+        it.unit = new_unit or "Pcs"
+        it.variants = new_var or "Standard"
+        if p_val > 0:
+            it.price = p_val
+        it.stock_qty = s_val
+
+        session.add(it)
+        session.commit()
+        shop_id = shop.id
+
+    return RedirectResponse(
+        url=f"/author/shops/manage/{shop_id}?msg={quote('Bidhaa imesasishwa kikamilifu!')}",
+        status_code=303,
+    )
+
 @app.get("/author/shops/manage/{product_id}", response_class=HTMLResponse)
 def author_manage_shop_items_page(request: Request, product_id: int, msg: str = "", err: str = ""):
     author_email = get_signed_cookie(request, "author_email")
@@ -10205,6 +10259,18 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
             btn_bg = "#0f172a" if it.image_url else "#16a34a"
 
             media_cards += f"""
+            <div style="display:flex; gap:5px; justify-content:center; margin-top:6px; flex-wrap:wrap;">
+                    <input type="file" id="file-{it.id}" accept="image/*" capture="environment" style="display:none;" onchange="uploadShopItemPhoto({it.id}, this)">
+                    <button type="button" onclick="document.getElementById('file-{it.id}').click()" style="flex:1; min-width:95px; background:{btn_bg}; color:white; border:none; padding:7px 8px; border-radius:7px; font-weight:bold; cursor:pointer; font-size:12px;">
+                        Picha
+                    </button>
+                    <button type="button" onclick="openShopItemModal({it.id}, '{js_name}', '{js_cat}', '{js_unit}', '{js_var}', {it_price_val}, {it_stock_val})" style="background:#2563eb; color:white; border:none; padding:7px 9px; border-radius:7px; font-weight:bold; cursor:pointer; font-size:12px;">
+                        Edit
+                    </button>
+                    <form action="/author/shops/delete-item/{it.id}" method="POST" onsubmit="return confirm('Futa bidhaa hii kabisa?');" style="margin:0;">
+                        <button type="submit" style="background:#fee2e2; color:#dc2626; border:none; padding:7px 9px; border-radius:7px; font-weight:bold; cursor:pointer; font-size:12px;">&times;</button>
+                    </form>
+                </div>
             <div style="background:white; border:1px solid #cbd5e1; border-radius:10px; padding:12px; text-align:center; display:flex; flex-direction:column; justify-content:space-between;">
                 <div>
                     <div id="preview-{it.id}" style="width:100%; height:135px; background:#ecfdf5; border:1px dashed #6ee7b7; border-radius:8px; display:flex; align-items:center; justify-content:center; overflow:hidden; margin-bottom:8px; color:#065f46; font-weight:900; font-size:26px;">
@@ -10227,7 +10293,12 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
                 </div>
             </div>
             """
-
+        js_name = str(it.item_name or "").replace("\\", "\\\\").replace("'", "\\'").replace('"', "&quot;")
+        js_cat = str(it.category_tag or "General").replace("\\", "\\\\").replace("'", "\\'").replace('"', "&quot;")
+        js_unit = str(it.unit or "Pcs").replace("\\", "\\\\").replace("'", "\\'").replace('"', "&quot;")
+        js_var = str(it.variants or "Standard").replace("\\", "\\\\").replace("'", "\\'").replace('"', "&quot;")
+        it_price_val = float(it.price or 0)
+        it_stock_val = int(it.stock_qty or 0)
         shop_status = getattr(shop, "status", None) or "Draft"
         status_color = "#16a34a" if str(shop_status).lower() == "approved" else ("#d97706" if "pending" in str(shop_status).lower() else "#334155")
 
@@ -10452,6 +10523,69 @@ def author_manage_shop_items_page(request: Request, product_id: int, msg: str = 
             }} else {{
                 box.innerHTML = "<span style='font-size:12px; color:#dc2626;'>Imeshindwa, jaribu tena</span>";
             }}
+        }}
+        </script>
+        <div id="shopItemModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:9999; align-items:center; justify-content:center; padding:15px;">
+            <div style="background:white; max-width:440px; width:100%; border-radius:12px; padding:22px; box-shadow:0 12px 30px rgba(0,0,0,0.22);">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                    <h3 style="margin:0; font-size:17px; color:#0f172a;">Hariri au Futa Bidhaa</h3>
+                    <button type="button" onclick="closeShopItemModal()" style="background:none; border:none; font-size:20px; cursor:pointer; color:#64748b;">&times;</button>
+                </div>
+
+                <form id="editShopItemForm" method="POST" style="display:grid; gap:9px; margin-bottom:14px;">
+                    <div>
+                        <label style="font-size:12px; font-weight:bold;">Jina la Bidhaa:</label>
+                        <input type="text" id="shopModName" name="item_name" required style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
+                    </div>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                        <div>
+                            <label style="font-size:12px; font-weight:bold;">Kundi:</label>
+                            <input type="text" id="shopModCat" name="category_tag" style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
+                        </div>
+                        <div>
+                            <label style="font-size:12px; font-weight:bold;">Kipimo:</label>
+                            <input type="text" id="shopModUnit" name="unit" style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
+                        </div>
+                    </div>
+                    <div>
+                        <label style="font-size:12px; font-weight:bold;">Rangi / Aina:</label>
+                        <input type="text" id="shopModVar" name="variants" style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
+                    </div>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                        <div>
+                            <label style="font-size:12px; font-weight:bold;">Bei (TZS):</label>
+                            <input type="number" id="shopModPrice" name="price" min="100" step="any" required style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
+                        </div>
+                        <div>
+                            <label style="font-size:12px; font-weight:bold;">Stock:</label>
+                            <input type="number" id="shopModStock" name="stock_qty" min="0" required style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
+                        </div>
+                    </div>
+                    <button type="submit" style="background:#16a34a; color:white; border:none; padding:10px 14px; border-radius:7px; font-weight:bold; cursor:pointer;">Hifadhi Mabadiliko</button>
+                </form>
+
+                <form id="deleteShopItemForm" method="POST" style="margin:0; border-top:1px solid #e2e8f0; padding-top:12px; display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                    <span style="font-size:12px; color:#64748b;">Au ondoa kabisa kwenye duka:</span>
+                    <button type="submit" style="background:#dc2626; color:white; border:none; padding:9px 14px; border-radius:7px; font-weight:bold; cursor:pointer;">Futa Kabisa</button>
+                </form>
+            </div>
+        </div>
+
+        <script>
+        function openShopItemModal(itemId, nameVal, catVal, unitVal, varVal, priceVal, stockVal) {{
+            document.getElementById('shopModName').value = nameVal || '';
+            document.getElementById('shopModCat').value = catVal || 'General';
+            document.getElementById('shopModUnit').value = unitVal || 'Pcs';
+            document.getElementById('shopModVar').value = varVal || 'Standard';
+            document.getElementById('shopModPrice').value = priceVal || 0;
+            document.getElementById('shopModStock').value = stockVal || 0;
+            document.getElementById('editShopItemForm').action = '/author/shops/update-full-item/' + itemId;
+            document.getElementById('deleteShopItemForm').action = '/author/shops/delete-item/' + itemId;
+            document.getElementById('shopItemModal').style.display = 'flex';
+        }}
+
+        function closeShopItemModal() {{
+            document.getElementById('shopItemModal').style.display = 'none';
         }}
         </script>
         {FOOTER}
