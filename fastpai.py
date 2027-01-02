@@ -3,7 +3,7 @@ import base64
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO      
 import json         
-import os                         
+import os                          
 import random                                    
 from typing import Optional                    
 import uuid              
@@ -5218,6 +5218,8 @@ def author_manage_hardware(request: Request, msg: str = "", err: str = ""):
             .order_by(Product.id.desc())
         ).all()
 
+        target_store_id = stores[0].id if stores else 0
+
         store_opts = "".join(
             f'<option value="{s.id}">{str(s.title).replace("<", "&lt;")} ({s.district or s.region or "-"})</option>'
             for s in stores
@@ -5273,26 +5275,8 @@ def author_manage_hardware(request: Request, msg: str = "", err: str = ""):
                 </div>
                 """
 
-        bulk_hw_box = ""
         add_item_box = ""
         if stores:
-            bulk_hw_box = f"""
-            <div style="background:#fffbeb; border:1.5px dashed #d97706; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:20px;">
-                <div>
-                    <strong style="font-size:13px; color:#92400e;">📋 Pakia Vifaa Vingi kwa Excel / CSV (Bila Picha Kwanza):</strong>
-                    <div style="font-size:12px; color:#78350f;">Pakua fomu, jaza vifaa vyako, pakia hapa, kisha tumia kitufe cha <strong>📷 Picha</strong> kwenye kadi za chini.</div>
-                    <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap;">
-                        <a href="/author/hardware/template.xlsx" style="background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Excel (.xls)</a>
-                        <a href="/author/hardware/template.csv" style="background:#334155; color:white; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua CSV</a>
-                    </div>
-                </div>
-                <form action="/author/hardware/upload-file/{stores[0].id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
-                    <input type="file" name="sheet_file" accept=".xls,.csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
-                    <button type="submit" style="background:#d97706; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu ya Vifaa</button>
-                </form>
-            </div>
-            """
-
             add_item_box = f"""
             <div style="background:white; padding:22px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-bottom:24px; border-top:4px solid #0f172a;">
                 <h3 style="margin:0 0 6px; color:#0f172a;">➕ Ongeza Kifaa Kimoja Kimoja</h3>
@@ -5363,26 +5347,28 @@ def author_manage_hardware(request: Request, msg: str = "", err: str = ""):
     {get_navbar(request)}
     <div style="max-width:980px; margin:28px auto; padding:0 15px;">
         {banner}
-        {bulk_hw_box}
+
         <div style="background:white; padding:24px; border-radius:14px; box-shadow:0 4px 16px rgba(15,23,42,0.06); margin-bottom:24px;">
             <h2 style="margin:0 0 6px; color:#0f172a;">🧱 Sajili Duka la Hardware (Vifaa vya Ujenzi &amp; Mafundi)</h2>
             <p style="margin:0 0 16px; color:#64748b; font-size:13px;">Weka taarifa za duka la hardware, Lipa Namba/akaunti yako, na picha angalau 3 za duka/vifaa.</p>
 
+            <!-- Standardised Excel / CSV Form kwa Hardware (NJE YA add form) -->
+            <div style="background:#fffbeb; border:1.5px dashed #d97706; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px;">
+                <div>
+                    <strong style="font-size:13px; color:#92400e;">📋 Pakia Vifaa Vingi kwa Standard Excel / CSV (Bila Picha Kwanza):</strong>
+                    <div style="font-size:12px; color:#78350f;">Pakua fomu, jaza vifaa vyako, pakia hapa, kisha tumia kitufe cha <strong>📷 Picha</strong> kupakia picha moja moja kwa kila kifaa.</div>
+                    <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap;">
+                        <a href="/author/hardware/template.xlsx" style="background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Excel (.xls)</a>
+                        <a href="/author/hardware/template.csv" style="background:#334155; color:white; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua CSV</a>
+                    </div>
+                </div>
+                <form action="/author/hardware/upload-file/{target_store_id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
+                    <input type="file" name="sheet_file" accept=".xls,.csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
+                    <button type="submit" style="background:#d97706; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu ya Vifaa</button>
+                </form>
+            </div>
+
             <form action="/author/hardware/add" method="POST" enctype="multipart/form-data" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:10px;">
-          <div style="background:#fffbeb; border:1.5px dashed #d97706; padding:14px; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:20px;">
-    <div>
-        <strong style="font-size:13px; color:#92400e;">📋 Pakia Vifaa Vingi kwa Standard Excel / CSV (Bila Picha Kwanza):</strong>
-        <div style="font-size:12px; color:#78350f;">Pakua fomu, jaza vifaa vyako, pakia hapa, kisha tumia kitufe cha <strong>📷 Picha</strong> kupakia picha moja moja kwa kila kifaa.</div>
-        <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap;">
-            <a href="/author/hardware/template.xlsx" style="background:#0f172a; color:#facc15; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua Excel (.xls)</a>
-            <a href="/author/hardware/template.csv" style="background:#334155; color:white; padding:7px 13px; border-radius:7px; text-decoration:none; font-weight:700; font-size:12.5px;">⬇️ Pakua CSV</a>
-        </div>
-    </div>
-    <form action="/author/hardware/upload-file/{stores[0].id}" method="POST" enctype="multipart/form-data" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0;">
-        <input type="file" name="sheet_file" accept=".xls,.csv,.txt" required style="background:white; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
-        <button type="submit" style="background:#d97706; color:white; border:none; padding:9px 15px; border-radius:7px; font-weight:700; cursor:pointer; font-size:12.5px;">⬆️ Pakia Fomu ya Vifaa</button>
-    </form>
-</div>  
                 <input type="text" name="title" placeholder="Jina la Hardware (mfano: Gophigo Hardware Kigamboni)" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px;">
                 <select name="region" id="hwRegSel" onchange="updateHwDists()" required style="padding:10px; border:1px solid #cbd5e1; border-radius:7px; background:white;">
                     {region_options}
